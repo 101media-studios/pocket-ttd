@@ -1,5 +1,9 @@
 import type { CargoId } from '../../data/cargos';
-import { ECONOMY, getVehicleRunningCost } from '../../data/economy';
+import {
+  ECONOMY,
+  getCargoWeightPerUnit,
+  getVehicleRunningCost
+} from '../../data/economy';
 import { getVehicleDef } from '../../data/vehicles';
 import type { IndustrySystem } from '../economy/IndustrySystem';
 import type { StationCargoSystem } from '../economy/StationCargoSystem';
@@ -76,14 +80,23 @@ export interface Train {
   progress: number;
   speed: number;
   maxSpeed: number;
+  /** Total mass in metric tons (loco + empty wagons + loaded cargo) */
+  totalWeightTons: number;
+  /** True when the locomotive lacks power to climb the current uphill slope */
+  stalledOnHill: boolean;
   /** -1 downhill, 0 flat, 1 uphill */
   currentSlope: TrainSlope;
   /** Live multiplier over base annual running cost */
   runningCostMultiplier: number;
   /** Instantaneous equivalent annual running cost at current effort */
   liveAnnualRunningCost: number;
-  /** Accumulated fractional cost during the current month */
+  /** Accumulated fractional running cost during the current month */
   accruedRunningCost: number;
+  /** Per-train financial history */
+  incomeThisYear: number;
+  incomeLastYear: number;
+  runningCostThisYear: number;
+  runningCostLastYear: number;
   state: 'in_depot' | 'running' | 'loading';
   loadingElapsed: number;
   activeLoadAction: OrderAction;
@@ -170,7 +183,7 @@ function getConsistMassAndPower(locoId: string, wagons: readonly TrainWagon[]): 
       baseSpeedLimit = Math.min(baseSpeedLimit, def.maxSpeed);
       totalWeightTons += def.weightTons;
     }
-    totalWeightTons += w.cargoAmount * ECONOMY.trainOperation.cargoTonPerUnit;
+    totalWeightTons += w.cargoAmount * getCargoWeightPerUnit(w.cargoType);
     totalCargo += w.cargoAmount;
     totalCapacity += w.capacity;
   }
@@ -185,10 +198,8 @@ function getConsistMassAndPower(locoId: string, wagons: readonly TrainWagon[]): 
 
 function computeConsistMaxSpeed(locoId: string, wagons: readonly TrainWagon[]): number {
   const { baseSpeedLimit, powerHp, totalWeightTons } = getConsistMassAndPower(locoId, wagons);
-  const ratio = Math.min(
-    1,
-    Math.max(0.45, powerHp / (totalWeightTons * ECONOMY.trainOperation.flatPowerFactor))
-  );
+  const requiredFlatPower = totalWeightTons * ECONOMY.trainOperation.flatPowerPerTon;
+  const ratio = Math.min(1, Math.max(0.35, powerHp / Math.max(1, requiredFlatPower)));
   return baseSpeedLimit * ratio;
 }
 
@@ -207,11 +218,11 @@ function detectEffectiveGrade(
     return Math.max(-1, Math.min(1, locoGrade));
   }
 
-  // Even after the locomotive crests a hill, trailing wagons still pull back until they clear it
+  // Trailing wagons still create drag while finishing a climb
   if (train.cars.length > 1) {
     const diff = train.cars[0].elev - train.cars[train.cars.length - 1].elev;
-    if (Math.abs(diff) > 0.15) {
-      return Math.max(-1, Math.min(1, diff));
+    if (Math.abs(diff) > 0.18) {
+      return Math.max(-1, Math.min(1, diff * 0.7));
     }
   }
 
@@ -240,14 +251,27 @@ export class TrainSystem {
     return this.trains.filter((tr) => !tr.inDepot && tr.homeDepotId === depotId);
   }
 
-  /** Consumes and returns the accumulated slope- & effort-adjusted running costs for the month. */
+  /** Consumes monthly running costs and updates each train's own annual expense ledger. */
   public consumeMonthlyRunningCosts(): number {
     let total = 0;
     for (const tr of this.trains) {
-      total += tr.accruedRunningCost;
+      const trainCost = Math.round(tr.accruedRunningCost);
       tr.accruedRunningCost = 0;
+      if (trainCost > 0) {
+        tr.runningCostThisYear += trainCost;
+        total += trainCost;
+      }
     }
-    return Math.round(total);
+    return total;
+  }
+
+  public onNewYear(): void {
+    for (const tr of this.trains) {
+      tr.incomeLastYear = tr.incomeThisYear;
+      tr.runningCostLastYear = tr.runningCostThisYear;
+      tr.incomeThisYear = 0;
+      tr.runningCostThisYear = 0;
+    }
   }
 
   public findTrainNearWorldPoint(wx: number, wz: number, maxDist = 0.75): Train | null {
@@ -297,10 +321,16 @@ export class TrainSystem {
       progress: 0.5,
       speed: 0,
       maxSpeed: loco.maxSpeed,
+      totalWeightTons: loco.weightTons,
+      stalledOnHill: false,
       currentSlope: 0,
       runningCostMultiplier: 0,
       liveAnnualRunningCost: 0,
       accruedRunningCost: 0,
+      incomeThisYear: 0,
+      incomeLastYear: 0,
+      runningCostThisYear: 0,
+      runningCostLastYear: 0,
       state: 'in_depot',
       loadingElapsed: 0,
       activeLoadAction: 'normal',
@@ -335,6 +365,9 @@ export class TrainSystem {
     };
     train.wagons.push(wagon);
     train.maxSpeed = computeConsistMaxSpeed(train.locoId, train.wagons);
+    train.totalWeightTons = Math.round(
+      getConsistMassAndPower(train.locoId, train.wagons).totalWeightTons
+    );
     train.consistVersion++;
     return wagon;
   }
@@ -348,6 +381,9 @@ export class TrainSystem {
 
     const [removed] = train.wagons.splice(idx, 1);
     train.maxSpeed = computeConsistMaxSpeed(train.locoId, train.wagons);
+    train.totalWeightTons = Math.round(
+      getConsistMassAndPower(train.locoId, train.wagons).totalWeightTons
+    );
     train.consistVersion++;
     return removed;
   }
@@ -435,6 +471,7 @@ export class TrainSystem {
     if (train.stopped) {
       train.speed = 0;
       train.currentSlope = 0;
+      train.stalledOnHill = false;
     }
     return true;
   }
@@ -447,6 +484,7 @@ export class TrainSystem {
     const train = this.getTrainById(trainId);
     if (!train || train.inDepot) return false;
     train.state = 'running';
+    train.stalledOnHill = false;
     train.loadingElapsed = 0;
     train.reverseAfterLoad = false;
     train.speed = Math.min(train.speed, 0.45);
@@ -498,6 +536,7 @@ export class TrainSystem {
 
     if (found.reverseImmediately) {
       train.state = 'running';
+      train.stalledOnHill = false;
       train.loadingElapsed = 0;
       train.reverseAfterLoad = false;
       train.speed = Math.min(train.speed, 0.45);
@@ -534,7 +573,11 @@ export class TrainSystem {
     train.exitEdge = exitEdge;
     train.progress = 0.5;
     train.maxSpeed = computeConsistMaxSpeed(train.locoId, train.wagons);
+    train.totalWeightTons = Math.round(
+      getConsistMassAndPower(train.locoId, train.wagons).totalWeightTons
+    );
     train.speed = Math.min(0.6, train.maxSpeed);
+    train.stalledOnHill = false;
     train.currentSlope = 0;
     train.runningCostMultiplier = ECONOMY.trainOperation.costMultiplierFlat;
     train.liveAnnualRunningCost = Math.round(
@@ -579,6 +622,7 @@ export class TrainSystem {
     train.enteringDepotId = null;
     train.state = 'in_depot';
     train.speed = 0;
+    train.stalledOnHill = false;
     train.currentSlope = 0;
     train.runningCostMultiplier = 0;
     train.liveAnnualRunningCost = 0;
@@ -601,7 +645,7 @@ export class TrainSystem {
     stationCargo: StationCargoSystem,
     industrySystem: IndustrySystem,
     townSystem: TownSystem,
-    onDeliveryRevenue?: (amount: number) => void
+    onDeliveryRevenue?: (amount: number, trainId: number) => void
   ): void {
     if (dt <= 0) return;
 
@@ -612,10 +656,13 @@ export class TrainSystem {
       if (train.inDepot || train.state === 'in_depot') continue;
 
       const baseAnnualCost = getBaseAnnualRunningCost(train);
+      const massInfo = getConsistMassAndPower(train.locoId, train.wagons);
+      train.totalWeightTons = Math.round(massInfo.totalWeightTons);
 
       if (train.stopped) {
         train.speed = 0;
         train.currentSlope = 0;
+        train.stalledOnHill = false;
         train.runningCostMultiplier = op.costMultiplierIdle;
         train.liveAnnualRunningCost = Math.round(baseAnnualCost * train.runningCostMultiplier);
         train.accruedRunningCost += (train.liveAnnualRunningCost / simSecondsPerYear) * dt;
@@ -625,6 +672,7 @@ export class TrainSystem {
       if (train.state === 'loading') {
         train.speed = 0;
         train.currentSlope = 0;
+        train.stalledOnHill = false;
         train.runningCostMultiplier = op.costMultiplierIdle;
         train.liveAnnualRunningCost = Math.round(baseAnnualCost * train.runningCostMultiplier);
         train.accruedRunningCost += (train.liveAnnualRunningCost / simSecondsPerYear) * dt;
@@ -690,30 +738,36 @@ export class TrainSystem {
         continue;
       }
 
-      // Compute slope physics, target speed & live running cost multiplier
+      // Compute slope physics, stall check, target speed & dynamic running cost multiplier
       const grade = detectEffectiveGrade(train, terrain, bridgeGrid);
       const slope: TrainSlope = grade > 0.1 ? 1 : grade < -0.1 ? -1 : 0;
       train.currentSlope = slope;
 
-      const { baseSpeedLimit, powerHp, totalWeightTons, loadRatio } = getConsistMassAndPower(
-        train.locoId,
-        train.wagons
-      );
+      const { baseSpeedLimit, powerHp, totalWeightTons, loadRatio } = massInfo;
       train.maxSpeed = computeConsistMaxSpeed(train.locoId, train.wagons);
 
       let targetSpeed = train.maxSpeed;
-      let accel = op.accelRate;
+      let accel = op.accelRate * Math.min(1, Math.max(0.35, powerHp / (totalWeightTons * 3.5)));
       let costMult: number;
+      train.stalledOnHill = false;
 
       if (slope === 1) {
-        const effectiveWeight = totalWeightTons * (1 + Math.abs(grade) * op.uphillResistance);
-        const uphillRatio = Math.min(
-          0.85,
-          Math.max(op.minUphillSpeedRatio, powerHp / (effectiveWeight * op.flatPowerFactor))
-        );
-        targetSpeed = baseSpeedLimit * uphillRatio;
-        accel = op.accelRate * 0.65;
-        costMult = op.costMultiplierUphill + loadRatio * op.cargoUphillCostBonus;
+        const requiredUphillHp = totalWeightTons * op.uphillPowerPerTon * Math.abs(grade);
+        const pullRatio = powerHp / Math.max(1, requiredUphillHp);
+
+        if (pullRatio < op.uphillStallRatio) {
+          // Overloaded on hill: locomotive stalls to a stop!
+          train.stalledOnHill = true;
+          targetSpeed = 0;
+          costMult = op.costMultiplierStalled;
+        } else {
+          // Scales smoothly from minUphillSpeedRatio right above stall up to 85% max speed
+          const norm = Math.min(1, (pullRatio - op.uphillStallRatio) / 0.85);
+          const uphillRatio = op.minUphillSpeedRatio + norm * (0.85 - op.minUphillSpeedRatio);
+          targetSpeed = baseSpeedLimit * uphillRatio;
+          accel *= 0.6;
+          costMult = op.costMultiplierUphill + loadRatio * op.cargoUphillCostBonus;
+        }
       } else if (slope === -1) {
         targetSpeed = baseSpeedLimit * op.downhillSpeedBonus;
         accel = op.accelRate * 1.45;
@@ -731,6 +785,10 @@ export class TrainSystem {
       train.runningCostMultiplier = Number(costMult.toFixed(2));
       train.liveAnnualRunningCost = Math.round(baseAnnualCost * costMult);
       train.accruedRunningCost += (train.liveAnnualRunningCost / simSecondsPerYear) * dt;
+
+      if (train.speed <= 0.001) {
+        continue;
+      }
 
       const stepDist = train.speed * dt;
       train.progress += stepDist;
@@ -779,6 +837,7 @@ export class TrainSystem {
           train.lastStationId = curStation.id;
           train.state = 'loading';
           train.speed = 0;
+          train.stalledOnHill = false;
           train.loadingElapsed = 0;
           train.activeLoadAction = activeOrder?.action ?? 'normal';
           train.reverseAfterLoad = aheadExits.length === 0;
@@ -792,7 +851,8 @@ export class TrainSystem {
             currentDay
           );
           if (delivery.revenue > 0) {
-            onDeliveryRevenue?.(delivery.revenue);
+            train.incomeThisYear += delivery.revenue;
+            onDeliveryRevenue?.(delivery.revenue, train.id);
           }
 
           if (train.activeLoadAction !== 'unload_only') {
