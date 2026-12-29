@@ -1,11 +1,30 @@
 import { ECONOMY } from '../data/economy';
-import type { FinanceSystem, YearLedger } from '../core/economy/FinanceSystem';
+import {
+  TRANSPORT_CATEGORIES,
+  type FinanceSystem,
+  type TransportCategory,
+  type YearLedger
+} from '../core/economy/FinanceSystem';
 import { formatCurrency, t } from '../i18n';
 
 function formatSignedCell(value: number): string {
   const cls = value > 0 ? 'fin-pos' : value < 0 ? 'fin-neg' : 'fin-zero';
-  const prefix = value > 0 ? '+' : '';
-  return `<td class="${cls}">${prefix}${formatCurrency(value)}</td>`;
+  const abs = formatCurrency(Math.abs(value));
+  const text = value > 0 ? `+${abs}` : value < 0 ? `-${abs}` : abs;
+  return `<td class="${cls}">${text}</td>`;
+}
+
+function getCategoryLabel(cat: TransportCategory): string {
+  switch (cat) {
+    case 'rail':
+      return `🚂 ${t('finance.incomeRail')}`;
+    case 'road':
+      return `🚚 ${t('finance.incomeRoad')}`;
+    case 'ship':
+      return `🚢 ${t('finance.incomeShip')}`;
+    case 'air':
+      return `✈️ ${t('finance.incomeAir')}`;
+  }
 }
 
 export function renderFinanceSheetHtml(finance: FinanceSystem): string {
@@ -19,11 +38,15 @@ export function renderFinanceSheetHtml(finance: FinanceSystem): string {
   const buildRow = (
     label: string,
     pick: (l: YearLedger) => number,
-    isTotal = false
+    rowClass = ''
   ): string => {
     const cells = ledgers.map((l) => formatSignedCell(pick(l))).join('');
-    return `<tr class="${isTotal ? 'fin-total' : ''}"><td>${label}</td>${cells}</tr>`;
+    return `<tr class="${rowClass}"><td>${label}</td>${cells}</tr>`;
   };
+
+  const incomeSubRows = TRANSPORT_CATEGORIES.map((cat) =>
+    buildRow(getCategoryLabel(cat), (l) => l.incomeByCategory[cat], 'fin-subrow')
+  ).join('');
 
   return `
     <div class="depot-sheet">
@@ -46,12 +69,13 @@ export function renderFinanceSheetHtml(finance: FinanceSystem): string {
             </tr>
           </thead>
           <tbody>
-            ${buildRow(t('finance.deliveryIncome'), (l) => l.deliveryIncome)}
+            ${buildRow(t('finance.deliveryIncome'), (l) => l.deliveryIncome, 'fin-group')}
+            ${incomeSubRows}
             ${buildRow(t('finance.construction'), (l) => l.construction)}
             ${buildRow(t('finance.vehicles'), (l) => l.vehicles)}
             ${buildRow(t('finance.runningCosts'), (l) => l.runningCosts)}
             ${buildRow(t('finance.loanInterest'), (l) => l.loanInterest)}
-            ${buildRow(t('finance.netTotal'), (l) => finance.getNetTotal(l), true)}
+            ${buildRow(t('finance.netTotal'), (l) => finance.getNetTotal(l), 'fin-total')}
           </tbody>
         </table>
 
