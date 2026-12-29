@@ -119,7 +119,6 @@ export class TerrainMesh {
         const ySE = se * HEIGHT_SCALE;
         const ySW = sw * HEIGHT_SCALE;
 
-        // Split along diagonal matching TTD heightfold
         if (Math.abs(nw - se) <= Math.abs(ne - sw)) {
           pushTri(tx, yNW, ty, tx, ySW, ty + 1, tx + 1, ySE, ty + 1, tmp);
           pushTri(tx, yNW, ty, tx + 1, ySE, ty + 1, tx + 1, yNE, ty, tmp);
@@ -148,26 +147,34 @@ export class TerrainMesh {
   }
 
   private buildGridLines(grid: TerrainGrid): THREE.LineSegments {
-    const segs: number[] = [];
+    const segCount = (grid.height + 1) * grid.width + (grid.width + 1) * grid.height;
+    const positions = new Float32Array(segCount * 6);
     const lift = 0.015;
+    let idx = 0;
 
     for (let cy = 0; cy <= grid.height; cy++) {
       for (let cx = 0; cx < grid.width; cx++) {
-        const y1 = grid.getCorner(cx, cy) * HEIGHT_SCALE + lift;
-        const y2 = grid.getCorner(cx + 1, cy) * HEIGHT_SCALE + lift;
-        segs.push(cx, y1, cy, cx + 1, y2, cy);
+        positions[idx++] = cx;
+        positions[idx++] = grid.getCorner(cx, cy) * HEIGHT_SCALE + lift;
+        positions[idx++] = cy;
+        positions[idx++] = cx + 1;
+        positions[idx++] = grid.getCorner(cx + 1, cy) * HEIGHT_SCALE + lift;
+        positions[idx++] = cy;
       }
     }
     for (let cx = 0; cx <= grid.width; cx++) {
       for (let cy = 0; cy < grid.height; cy++) {
-        const y1 = grid.getCorner(cx, cy) * HEIGHT_SCALE + lift;
-        const y2 = grid.getCorner(cx, cy + 1) * HEIGHT_SCALE + lift;
-        segs.push(cx, y1, cy, cx, y2, cy + 1);
+        positions[idx++] = cx;
+        positions[idx++] = grid.getCorner(cx, cy) * HEIGHT_SCALE + lift;
+        positions[idx++] = cy;
+        positions[idx++] = cx;
+        positions[idx++] = grid.getCorner(cx, cy + 1) * HEIGHT_SCALE + lift;
+        positions[idx++] = cy + 1;
       }
     }
 
     const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(segs, 3));
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     const material = new THREE.LineBasicMaterial({
       color: 0x1b2b18,
       transparent: true,
