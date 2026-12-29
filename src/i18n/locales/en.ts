@@ -148,6 +148,22 @@ export const en = {
     shortSawmill: 'Sawmill',
     shortCoalMine: 'Mine',
     shortPowerPlant: 'Plant'
+  },
+  finance: {
+    title: 'Company Finances',
+    cash: 'Cash',
+    loan: 'Loan',
+    interestRate: 'Interest rate: {rate}% / year',
+    category: 'Category',
+    deliveryIncome: 'Cargo Income',
+    construction: 'Construction',
+    vehicles: 'Vehicles',
+    runningCosts: 'Running Costs',
+    loanInterest: 'Loan Interest',
+    netTotal: 'Net Profit',
+    borrow: 'Borrow +{amount}',
+    repay: 'Repay -{amount}',
+    deliveredToast: 'Cargo delivered +{amount}'
   }
 } as const;
 
