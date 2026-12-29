@@ -1,9 +1,11 @@
+import { ECONOMY } from '../../data/economy';
+import { IndustrySystem } from '../economy/IndustrySystem';
+import { TownSystem } from '../economy/TownSystem';
 import { RailGrid } from '../rail/RailGrid';
 import { StationGrid } from '../rail/StationGrid';
 import { BridgeGrid } from './BridgeGrid';
 import { TerrainGrid } from './TerrainGrid';
 import { TreeSystem } from './TreeSystem';
-import { ECONOMY } from '../../data/economy';
 
 export interface DemolishContext {
   terrain: TerrainGrid;
@@ -11,8 +13,8 @@ export interface DemolishContext {
   railGrid: RailGrid;
   bridgeGrid: BridgeGrid;
   stationGrid: StationGrid;
-  /** Future hook: returns true if tile contains an indestructible industry/factory */
-  isProtectedTile?: (tx: number, ty: number) => boolean;
+  industrySystem: IndustrySystem;
+  townSystem: TownSystem;
 }
 
 export interface DemolishPlan {
@@ -24,6 +26,8 @@ export interface DemolishPlan {
   removeBridgeId: number | null;
   removeStationId: number | null;
   removeDepotId: number | null;
+  removeHouseId: number | null;
+  removeTownStructId: number | null;
   removeTrees: boolean;
   totalCost: number;
 }
@@ -38,13 +42,16 @@ export function planDemolishTile(tx: number, ty: number, ctx: DemolishContext): 
     removeBridgeId: null,
     removeStationId: null,
     removeDepotId: null,
+    removeHouseId: null,
+    removeTownStructId: null,
     removeTrees: false,
     totalCost: 0
   };
 
   if (!ctx.terrain.isValidTile(tx, ty)) return empty;
 
-  if (ctx.isProtectedTile?.(tx, ty)) {
+  // Map industries are indestructible!
+  if (ctx.industrySystem.hasIndustryAt(tx, ty)) {
     return { ...empty, reason: 'protected' };
   }
 
@@ -52,8 +59,22 @@ export function planDemolishTile(tx: number, ty: number, ctx: DemolishContext): 
   let removeBridgeId: number | null = null;
   let removeStationId: number | null = null;
   let removeDepotId: number | null = null;
+  let removeHouseId: number | null = null;
+  let removeTownStructId: number | null = null;
   let removeRail = false;
   let removeTrees = false;
+
+  const house = ctx.townSystem.getHouseAt(tx, ty);
+  if (house) {
+    removeHouseId = house.id;
+    totalCost += ECONOMY.demolish.townHouse;
+  }
+
+  const townStruct = ctx.townSystem.getPlayerStructureAt(tx, ty);
+  if (townStruct) {
+    removeTownStructId = townStruct.id;
+    totalCost += ECONOMY.demolish.playerTownStructure;
+  }
 
   const station = ctx.stationGrid.getStationAt(tx, ty);
   if (station) {
@@ -89,6 +110,8 @@ export function planDemolishTile(tx: number, ty: number, ctx: DemolishContext): 
   }
 
   if (
+    removeHouseId === null &&
+    removeTownStructId === null &&
     removeStationId === null &&
     removeDepotId === null &&
     removeBridgeId === null &&
@@ -106,6 +129,8 @@ export function planDemolishTile(tx: number, ty: number, ctx: DemolishContext): 
     removeBridgeId,
     removeStationId,
     removeDepotId,
+    removeHouseId,
+    removeTownStructId,
     removeTrees,
     totalCost
   };
@@ -114,6 +139,12 @@ export function planDemolishTile(tx: number, ty: number, ctx: DemolishContext): 
 export function applyDemolishPlan(plan: DemolishPlan, ctx: DemolishContext): void {
   if (!plan.valid) return;
 
+  if (plan.removeHouseId !== null) {
+    ctx.townSystem.removeHouse(plan.removeHouseId);
+  }
+  if (plan.removeTownStructId !== null) {
+    ctx.townSystem.removePlayerStructure(plan.removeTownStructId);
+  }
   if (plan.removeStationId !== null) {
     ctx.stationGrid.removeStation(plan.removeStationId);
   }
