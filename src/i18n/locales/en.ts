@@ -23,8 +23,9 @@ export const en = {
     blockedFlat: 'Requires flat empty land',
     nothingToDemolish: 'Nothing to demolish',
     protectedStructure: 'Cannot demolish industry',
-    tileInfo: 'Tile ({x}, {y}) · Elev {h}'
+    tileInfo: 'Tile ({x}, {y}) · Elev {h}',
     buyTrain: 'Buy Steam Train',
+    en.ts: blockedBuilding: 'Blocked by building',
   },
   tools: {
     inspect: 'Inspect',
@@ -34,7 +35,8 @@ export const en = {
     demolish: 'Demolish',
     terraform: 'Terraform',
     signal: 'Signal',
-    finance: 'Finance'
+    finance: 'Finance',
+    en.ts: track: 'Track',
   },
   terrain: {
     water: 'Water',
