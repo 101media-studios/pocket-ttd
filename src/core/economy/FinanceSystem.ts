@@ -1,8 +1,18 @@
 import { ECONOMY } from '../../data/economy';
 
+export type TransportCategory = 'rail' | 'road' | 'ship' | 'air';
+
+export const TRANSPORT_CATEGORIES: readonly TransportCategory[] = [
+  'rail',
+  'road',
+  'ship',
+  'air'
+];
+
 export interface YearLedger {
   year: number;
   deliveryIncome: number;
+  incomeByCategory: Record<TransportCategory, number>;
   construction: number;
   vehicles: number;
   runningCosts: number;
@@ -13,6 +23,12 @@ function createEmptyLedger(year: number): YearLedger {
   return {
     year,
     deliveryIncome: 0,
+    incomeByCategory: {
+      rail: 0,
+      road: 0,
+      ship: 0,
+      air: 0
+    },
     construction: 0,
     vehicles: 0,
     runningCosts: 0,
@@ -99,10 +115,15 @@ export class FinanceSystem {
     this.getCurrentLedger().vehicles += refund;
   }
 
-  public recordDeliveryIncome(amount: number): void {
+  public recordDeliveryIncome(
+    amount: number,
+    category: TransportCategory = 'rail'
+  ): void {
     if (amount <= 0) return;
     this.cash += amount;
-    this.getCurrentLedger().deliveryIncome += amount;
+    const ledger = this.getCurrentLedger();
+    ledger.deliveryIncome += amount;
+    ledger.incomeByCategory[category] += amount;
   }
 
   public recordRunningCosts(amount: number): void {
@@ -125,7 +146,6 @@ export class FinanceSystem {
     if (!this.ledgers.has(year)) {
       this.ledgers.set(year, createEmptyLedger(year));
     }
-    // Keep at most 4 recent years in memory
     const sortedYears = Array.from(this.ledgers.keys()).sort((a, b) => a - b);
     while (sortedYears.length > 4) {
       const oldest = sortedYears.shift();
