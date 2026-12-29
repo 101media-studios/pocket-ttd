@@ -104,7 +104,13 @@ export const ECONOMY = {
     wagon_passenger_1930: { cost: 340, runningCostPerYear: 25 },
     wagon_mail_1930: { cost: 300, runningCostPerYear: 20 },
     wagon_goods_1930: { cost: 280, runningCostPerYear: 18 },
+    road_logging_1935: { cost: 520, runningCostPerYear: 75 },
+    road_bus_1930: { cost: 420, runningCostPerYear: 60 },
+    road_timber_1930: { cost: 480, runningCostPerYear: 68 },
+    road_coal_1930: { cost: 500, runningCostPerYear: 72 },
+    road_goods_1930: { cost: 490, runningCostPerYear: 70 },
     road_logging_1935: { cost: 520, runningCostPerYear: 75 }
+
   } satisfies Record<string, VehiclePriceSpec>,
 
   /** Train slope physics, cargo mass, stall thresholds & dynamic running costs */
