@@ -9,6 +9,7 @@ export class TerrainMesh {
   private gridLines: THREE.LineSegments;
   private waterMesh: THREE.Mesh;
   private cursorLines: THREE.LineLoop;
+  private cornerMarker: THREE.Mesh;
   private grid: TerrainGrid;
 
   constructor(grid: TerrainGrid) {
@@ -17,8 +18,32 @@ export class TerrainMesh {
     this.gridLines = this.buildGridLines(grid);
     this.waterMesh = this.buildWater(grid);
     this.cursorLines = this.buildCursor();
+    this.cornerMarker = this.buildCornerMarker();
 
-    this.group.add(this.terrainSurface, this.gridLines, this.waterMesh, this.cursorLines);
+    this.group.add(
+      this.terrainSurface,
+      this.gridLines,
+      this.waterMesh,
+      this.cursorLines,
+      this.cornerMarker
+    );
+  }
+
+  public rebuild(grid: TerrainGrid): void {
+    const keepGridVisible = this.gridLines.visible;
+    this.grid = grid;
+
+    this.group.remove(this.terrainSurface, this.gridLines);
+    this.terrainSurface.geometry.dispose();
+    (this.terrainSurface.material as THREE.Material).dispose();
+    this.gridLines.geometry.dispose();
+    (this.gridLines.material as THREE.Material).dispose();
+
+    this.terrainSurface = this.buildSurface(grid);
+    this.gridLines = this.buildGridLines(grid);
+    this.gridLines.visible = keepGridVisible;
+
+    this.group.add(this.terrainSurface, this.gridLines);
   }
 
   public setGridVisible(visible: boolean): void {
@@ -49,6 +74,26 @@ export class TerrainMesh {
     this.cursorLines.visible = true;
   }
 
+  public clearTileHighlight(): void {
+    this.cursorLines.visible = false;
+  }
+
+  public highlightCorner(cx: number, cy: number, valid: boolean): void {
+    if (!this.grid.isValidCorner(cx, cy)) {
+      this.cornerMarker.visible = false;
+      return;
+    }
+    const y = this.grid.getCorner(cx, cy) * HEIGHT_SCALE + 0.12;
+    this.cornerMarker.position.set(cx, y, cy);
+    const mat = this.cornerMarker.material as THREE.MeshBasicMaterial;
+    mat.color.setHex(valid ? 0x38bdf8 : 0xef4444);
+    this.cornerMarker.visible = true;
+  }
+
+  public clearCornerHighlight(): void {
+    this.cornerMarker.visible = false;
+  }
+
   public dispose(): void {
     this.terrainSurface.geometry.dispose();
     (this.terrainSurface.material as THREE.Material).dispose();
@@ -58,6 +103,8 @@ export class TerrainMesh {
     (this.waterMesh.material as THREE.Material).dispose();
     this.cursorLines.geometry.dispose();
     (this.cursorLines.material as THREE.Material).dispose();
+    this.cornerMarker.geometry.dispose();
+    (this.cornerMarker.material as THREE.Material).dispose();
   }
 
   private buildSurface(grid: TerrainGrid): THREE.Mesh {
@@ -212,5 +259,17 @@ export class TerrainMesh {
     const loop = new THREE.LineLoop(geometry, material);
     loop.visible = false;
     return loop;
+  }
+
+  private buildCornerMarker(): THREE.Mesh {
+    const geometry = new THREE.OctahedronGeometry(0.24, 0);
+    const material = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.9
+    });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.visible = false;
+    return mesh;
   }
 }
