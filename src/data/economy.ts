@@ -29,6 +29,7 @@ export interface TownStructureEconomySpec {
 
 export const ECONOMY = {
   startingCash: 18400,
+  startingLoan: 0,
   maxLoan: 30000,
   loanStep: 2000,
   loanInterestRateAnnual: 0.06,
@@ -97,6 +98,7 @@ export const ECONOMY = {
     baseMonthlyPopGrowth: 4,
     maxTownRadius: 7
   },
+
   /** Station catchment, waiting cargo & loading balance */
   stationCargo: {
     catchmentRadius: 4,
@@ -109,6 +111,7 @@ export const ECONOMY = {
     distanceDivisor: 4,
     minPayout: 45
   },
+
   /** Player-built town civic & entertainment buildings keyed by PlayerTownStructureDef.id */
   townStructures: {
     park: {
