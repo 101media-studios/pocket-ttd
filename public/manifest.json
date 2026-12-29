@@ -1,0 +1,11 @@
+{
+  "name": "Pocket Transport Tycoon",
+  "short_name": "PocketTTD",
+  "description": "Mobile-first isometric low-poly transport management game.",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#141a18",
+  "theme_color": "#141a18",
+  "icons": []
+}
