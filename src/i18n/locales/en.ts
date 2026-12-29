@@ -41,6 +41,19 @@ export const en = {
     finance: 'Finance',
     track: 'Track'
   },
+  signals: {
+    modeTwoWay: '2-Way',
+    modeOneWayA: '1-Way A',
+    modeOneWayB: '1-Way B',
+    applyDir: 'Update',
+    needTrack: 'Place on an existing track tile',
+    noJunction: 'Cannot place signal on a switch or crossing',
+    noStationDepot: 'Cannot place signal on a station or depot',
+    demolishSignal: 'Remove Signal',
+    inspectInfo: 'Signal ({dir}) · Block #{a} / #{b} · {state}',
+    stateClear: 'Clear',
+    stateOccupied: 'Occupied'
+  },
   terrain: {
     water: 'Water',
     flat: 'Flat',
