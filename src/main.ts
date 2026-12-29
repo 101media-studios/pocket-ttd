@@ -56,6 +56,7 @@ import {
 import { generateRiverValleyMap } from './core/world/MapGen';
 import { TerrainGrid, type TerraformPlan } from './core/world/TerrainGrid';
 import { TreeSystem } from './core/world/TreeSystem';
+import { CrashMesh } from './render/CrashMesh';
 import { IndustryMesh } from './render/IndustryMesh';
 import { IsoCamera } from './render/IsoCamera';
 import { RailMesh } from './render/RailMesh';
@@ -251,6 +252,7 @@ const signalMesh = new SignalMesh();
 const industryMesh = new IndustryMesh();
 const townMesh = new TownMesh();
 const trainMesh = new TrainMesh();
+const crashMesh = new CrashMesh();
 
 function refreshSignals(): void {
   signalGrid.pruneInvalidSignals(railGrid, bridgeGrid, stationGrid);
@@ -271,7 +273,8 @@ scene.add(
   signalMesh.group,
   industryMesh.group,
   townMesh.group,
-  trainMesh.group
+  trainMesh.group,
+  crashMesh.group
 );
 
 const isoCamera = new IsoCamera(currentSize, currentSize, window.innerWidth / window.innerHeight);
@@ -316,6 +319,8 @@ let lastObservedInDepot = false;
 let lastObservedCargoTotal = -1;
 let lastObservedStalled = false;
 let lastObservedWaitingSignal = false;
+let lastObservedCrashed = false;
+let lastObservedTrainCount = 0;
 
 // Pending ghost plans
 let pendingCorner: { cx: number; cy: number } | null = null;
@@ -727,6 +732,7 @@ function rebuildMap(newSeed: number): void {
 
   trainSystem.clear();
   trainMesh.clear();
+  crashMesh.clear();
 
   terrainMesh = new TerrainMesh(terrainGrid);
   terrainMesh.setGridVisible(keepGridVisible);
@@ -1047,6 +1053,7 @@ function renderHud(): void {
   const speed = SPEEDS[speedIndex];
   const speedLabel = speed === 0 ? `⏸ ${t('hud.pause')}` : `${speed}x`;
   const allTrains = trainSystem.getAllTrains();
+  lastObservedTrainCount = allTrains.length;
 
   let badgeText = '';
   let badgeClass = 'tile-badge hidden';
@@ -1740,6 +1747,7 @@ function animate(now: number): void {
     }
   }
 
+  let crashOccurredThisFrame = false;
   trainSystem.tick(
     simDt,
     terrainGrid,
@@ -1755,11 +1763,21 @@ function animate(now: number): void {
       finance.recordDeliveryIncome(revenue, 'rail');
       showRevenueToast(revenue);
       renderHud();
+    },
+    () => {
+      crashOccurredThisFrame = true;
     }
   );
-  trainMesh.sync(trainSystem.getAllTrains(), simDt);
 
-  const signalAspectsChanged = signalGrid.updateOccupancy(trainSystem.getAllTrains());
+  const currentTrains = trainSystem.getAllTrains();
+  trainMesh.sync(currentTrains, simDt);
+  crashMesh.sync(currentTrains, simDt, terrainGrid, terrainMesh.terrainSurface);
+
+  if (crashOccurredThisFrame || currentTrains.length !== lastObservedTrainCount) {
+    renderHud();
+  }
+
+  const signalAspectsChanged = signalGrid.updateOccupancy(currentTrains);
   signalMesh.sync(signalGrid, dt);
 
   if (
@@ -1787,7 +1805,7 @@ function animate(now: number): void {
     uiStatusTimer += dt;
     if (uiStatusTimer >= 0.35) {
       uiStatusTimer = 0;
-      for (const tr of trainSystem.getAllTrains()) {
+      for (const tr of currentTrains) {
         const el = uiRoot.querySelector<HTMLElement>(`[data-fleet-status="${tr.id}"]`);
         if (el) el.textContent = formatTrainLiveStatus(tr, stationGrid);
       }
@@ -1801,13 +1819,15 @@ function animate(now: number): void {
         tr.inDepot !== lastObservedInDepot ||
         cargoTotal !== lastObservedCargoTotal ||
         tr.stalledOnHill !== lastObservedStalled ||
-        tr.waitingAtSignal !== lastObservedWaitingSignal
+        tr.waitingAtSignal !== lastObservedWaitingSignal ||
+        tr.crashed !== lastObservedCrashed
       ) {
         lastObservedOrderIdx = tr.currentOrderIndex;
         lastObservedInDepot = tr.inDepot;
         lastObservedCargoTotal = cargoTotal;
         lastObservedStalled = tr.stalledOnHill;
         lastObservedWaitingSignal = tr.waitingAtSignal;
+        lastObservedCrashed = tr.crashed;
         renderHud();
       } else {
         uiStatusTimer += dt;
