@@ -315,6 +315,7 @@ let lastObservedOrderIdx = -1;
 let lastObservedInDepot = false;
 let lastObservedCargoTotal = -1;
 let lastObservedStalled = false;
+let lastObservedWaitingSignal = false;
 
 // Pending ghost plans
 let pendingCorner: { cx: number; cy: number } | null = null;
@@ -956,7 +957,8 @@ function wireTrainModalEvents(): void {
         terrainGrid,
         railGrid,
         bridgeGrid,
-        stationGrid
+        stationGrid,
+        signalGrid
       );
       trainNotice = res === 'unreachable' ? t('orders.noDepotFound') : null;
       renderHud();
@@ -1744,6 +1746,7 @@ function animate(now: number): void {
     railGrid,
     bridgeGrid,
     stationGrid,
+    signalGrid,
     getCurrentDay(),
     stationCargo,
     industrySystem,
@@ -1797,12 +1800,14 @@ function animate(now: number): void {
         tr.currentOrderIndex !== lastObservedOrderIdx ||
         tr.inDepot !== lastObservedInDepot ||
         cargoTotal !== lastObservedCargoTotal ||
-        tr.stalledOnHill !== lastObservedStalled
+        tr.stalledOnHill !== lastObservedStalled ||
+        tr.waitingAtSignal !== lastObservedWaitingSignal
       ) {
         lastObservedOrderIdx = tr.currentOrderIndex;
         lastObservedInDepot = tr.inDepot;
         lastObservedCargoTotal = cargoTotal;
         lastObservedStalled = tr.stalledOnHill;
+        lastObservedWaitingSignal = tr.waitingAtSignal;
         renderHud();
       } else {
         uiStatusTimer += dt;
