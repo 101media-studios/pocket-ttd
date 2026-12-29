@@ -249,7 +249,7 @@ export class TerrainMesh {
     });
 
     const water = new THREE.Mesh(geometry, material);
-    water.position.set(grid.width * 0.5, WATER_LEVEL * HEIGHT_SCALE - 0.12, grid.height * 0.5);
+    water.position.set(grid.width * 0.5, WATER_LEVEL * HEIGHT_SCALE - 0.14, grid.height * 0.5);
     return water;
   }
 
