@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Train } from '../core/vehicles/TrainSystem';
 import type { TerrainGrid } from '../core/world/TerrainGrid';
+import type { TunnelGrid } from '../core/world/TunnelGrid';
 
 interface HeightMapping {
   offset: number;
@@ -48,7 +49,8 @@ export class CrashMesh {
     trains: readonly Train[],
     dt: number,
     terrain: TerrainGrid,
-    terrainSurface?: THREE.Object3D
+    terrainSurface?: THREE.Object3D,
+    tunnelGrid?: TunnelGrid
   ): void {
     const crashedTrains = trains.filter((tr) => tr.crashed && !tr.inDepot);
 
@@ -62,12 +64,13 @@ export class CrashMesh {
     const mapping = this.resolveHeightMapping(terrain, terrainSurface);
     this.pulseTime += Math.max(0.016, dt);
 
-    // Rebuild immediate flame clusters on crashed cars so wrecks stay visible even while paused
     this.flamesGroup.clear();
     for (const tr of crashedTrains) {
       const fireCars = Math.min(tr.cars.length, 3);
       for (let i = 0; i < fireCars; i++) {
         const car = tr.cars[i];
+        if (tunnelGrid?.isPoseUnderground(car.x, car.z, car.elev)) continue;
+
         const worldY = mapping.offset + car.elev * mapping.scale;
         const flicker =
           0.85 + 0.25 * Math.sin(this.pulseTime * 13 + tr.id * 2.1 + i * 1.7);
@@ -88,7 +91,6 @@ export class CrashMesh {
 
     if (dt <= 0) return;
 
-    // Spawn rising black smoke & orange embers while simulation runs
     if (crashedTrains.length > 0) {
       this.spawnAccum += dt;
       while (this.spawnAccum >= 0.09) {
@@ -97,6 +99,8 @@ export class CrashMesh {
           if (tr.cars.length === 0) continue;
           const pickIdx = Math.floor(Math.random() * Math.min(tr.cars.length, 4));
           const car = tr.cars[pickIdx];
+          if (tunnelGrid?.isPoseUnderground(car.x, car.z, car.elev)) continue;
+
           const worldY = mapping.offset + car.elev * mapping.scale;
           const isEmber = Math.random() < 0.24;
 
@@ -125,7 +129,6 @@ export class CrashMesh {
       }
     }
 
-    // Update and expire smoke puffs
     for (let i = this.puffs.length - 1; i >= 0; i--) {
       const p = this.puffs[i];
       p.age += dt;
