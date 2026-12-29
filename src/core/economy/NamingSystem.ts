@@ -1,52 +1,25 @@
 import type { IndustryDef } from '../../data/industries';
 import type { Station } from '../rail/StationGrid';
-import type { Locale } from '../../i18n';
 import type { IndustryInstance } from './IndustrySystem';
 import type { TownSystem } from './TownSystem';
 
-function getCompassLabel(
-  dx: number,
-  dy: number,
-  locale: Locale
-): string {
-  if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) {
-    return locale === 'fi' ? 'Keskusta' : 'Central';
-  }
-  if (Math.abs(dx) >= Math.abs(dy)) {
-    if (dx > 0) return locale === 'fi' ? 'Itä' : 'East';
-    return locale === 'fi' ? 'Länsi' : 'West';
-  }
-  if (dy > 0) return locale === 'fi' ? 'Etelä' : 'South';
-  return locale === 'fi' ? 'Pohjoinen' : 'North';
+export type CompassDir = 'central' | 'north' | 'east' | 'south' | 'west';
+
+export interface NamingFormatter {
+  fallbackTown: () => string;
+  compass: (dir: CompassDir) => string;
+  industryShort: (def: IndustryDef) => string;
+  formatIndustry: (town: string, industry: string) => string;
+  formatStationIndustry: (town: string, industry: string) => string;
+  formatStationCompass: (town: string, compass: string) => string;
 }
 
-function getIndustryShortLabel(defId: string, locale: Locale): string {
-  if (locale === 'fi') {
-    switch (defId) {
-      case 'forest':
-        return 'Metsä';
-      case 'sawmill':
-        return 'Saha';
-      case 'coal_mine':
-        return 'Kaivos';
-      case 'power_plant':
-        return 'Voimala';
-      default:
-        return defId;
-    }
+function getCompassDir(dx: number, dy: number): CompassDir {
+  if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) return 'central';
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    return dx > 0 ? 'east' : 'west';
   }
-  switch (defId) {
-    case 'forest':
-      return 'Forest';
-    case 'sawmill':
-      return 'Sawmill';
-    case 'coal_mine':
-      return 'Mine';
-    case 'power_plant':
-      return 'Plant';
-    default:
-      return defId;
-  }
+  return dy > 0 ? 'south' : 'north';
 }
 
 export function formatIndustryName(
@@ -56,7 +29,7 @@ export function formatIndustryName(
   height: number,
   def: IndustryDef,
   townSystem: TownSystem,
-  locale: Locale
+  fmt: NamingFormatter
 ): string {
   const cx = tx + width * 0.5;
   const cy = ty + height * 0.5;
@@ -72,9 +45,9 @@ export function formatIndustryName(
     }
   }
 
-  const shortLabel = getIndustryShortLabel(def.id, locale);
+  const shortLabel = fmt.industryShort(def);
   if (!nearest) return shortLabel;
-  return `${nearest.name} ${shortLabel}`;
+  return fmt.formatIndustry(nearest.name, shortLabel);
 }
 
 export function formatStationName(
@@ -83,7 +56,7 @@ export function formatStationName(
   industries: readonly IndustryInstance[],
   industryDefs: (id: string) => IndustryDef | undefined,
   existingNames: ReadonlySet<string>,
-  locale: Locale
+  fmt: NamingFormatter
 ): string {
   const w = station.axis === 'x' ? station.length : station.platforms;
   const h = station.axis === 'y' ? station.length : station.platforms;
@@ -101,10 +74,9 @@ export function formatStationName(
     }
   }
 
-  const townName = nearestTown?.name ?? 'Valley';
+  const townName = nearestTown?.name ?? fmt.fallbackTown();
 
-  // If the station is right next to a processing/primary industry, include it
-  let nearbyIndustryLabel: string | null = null;
+  let nearbyIndustryDef: IndustryDef | null = null;
   let bestIndDist = 7.5;
   for (const ind of industries) {
     const icx = ind.tx + ind.width * 0.5;
@@ -114,19 +86,22 @@ export function formatStationName(
       const def = industryDefs(ind.defId);
       if (def) {
         bestIndDist = d;
-        nearbyIndustryLabel = getIndustryShortLabel(def.id, locale);
+        nearbyIndustryDef = def;
       }
     }
   }
 
-  const suffix = locale === 'fi' ? 'asema' : 'Station';
-  const baseName = nearbyIndustryLabel
-    ? `${townName} ${nearbyIndustryLabel} ${suffix}`
-    : `${townName} ${getCompassLabel(
-        cx - (nearestTown?.centerX ?? cx),
-        cy - (nearestTown?.centerY ?? cy),
-        locale
-      )} ${suffix}`;
+  const baseName = nearbyIndustryDef
+    ? fmt.formatStationIndustry(townName, fmt.industryShort(nearbyIndustryDef))
+    : fmt.formatStationCompass(
+        townName,
+        fmt.compass(
+          getCompassDir(
+            cx - (nearestTown?.centerX ?? cx),
+            cy - (nearestTown?.centerY ?? cy)
+          )
+        )
+      );
 
   if (!existingNames.has(baseName)) return baseName;
 
