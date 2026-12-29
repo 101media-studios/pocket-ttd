@@ -150,5 +150,21 @@ export const fi: TranslationDict = {
     shortSawmill: 'Saha',
     shortCoalMine: 'Kaivos',
     shortPowerPlant: 'Voimala'
+  },
+  finance: {
+    title: 'Yrityksen talous',
+    cash: 'Kassa',
+    loan: 'Laina',
+    interestRate: 'Korko: {rate}% / vuosi',
+    category: 'Erä',
+    deliveryIncome: 'Rahtitulot',
+    construction: 'Rakentaminen',
+    vehicles: 'Kalusto',
+    runningCosts: 'Käyttökulut',
+    loanInterest: 'Lainakorot',
+    netTotal: 'Tulos',
+    borrow: 'Lainaa +{amount}',
+    repay: 'Lyhennä -{amount}',
+    deliveredToast: 'Toimitus +{amount}'
   }
 };
