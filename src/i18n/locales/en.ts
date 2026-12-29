@@ -21,6 +21,8 @@ export const en = {
     blockedWater: 'Cannot cross water here',
     blockedBridge: 'Blocked by bridge',
     blockedFlat: 'Requires flat empty land',
+    blockedOutsideTown: 'Must build near a town',
+    blockedTownLimit: 'Max built in this town',
     nothingToDemolish: 'Nothing to demolish',
     protectedStructure: 'Cannot demolish industry',
     tileInfo: 'Tile ({x}, {y}) · Elev {h}',
@@ -29,6 +31,7 @@ export const en = {
   tools: {
     inspect: 'Inspect',
     rail: 'Rail',
+    town: 'Civic',
     station: 'Station',
     depot: 'Depot',
     demolish: 'Demolish',
@@ -63,6 +66,27 @@ export const en = {
     mailVan: 'Mail Van',
     goodsBoxcar: 'Goods Boxcar',
     loggingTruck1935: '1935 Logging Truck'
+  },
+  industries: {
+    forest: 'Logging Forest',
+    sawmill: 'Sawmill',
+    coalMine: 'Coal Mine',
+    powerPlant: 'Power Plant',
+    accepts: 'Accepts',
+    production: 'Output & Storage',
+    none: 'None',
+    monthlyOutput: '{n} / month',
+    powerSinkHint: 'Consumes delivered coal to power regional growth.'
+  },
+  towns: {
+    park: 'City Park',
+    cinema: 'Cinema',
+    hotel: 'Grand Hotel',
+    pop: 'Pop {n}',
+    mo: 'mo',
+    builtServices: 'Player-Built Town Buildings',
+    buildNewService: 'Build Entertainment & Civic',
+    noStructuresYet: 'None built yet. Add buildings below to boost passengers & growth.'
   },
   depot: {
     title: 'Train Depot',
