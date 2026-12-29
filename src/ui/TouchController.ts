@@ -10,7 +10,7 @@ export class TouchController {
   private readonly canvas: HTMLCanvasElement;
   private readonly isoCamera: IsoCamera;
   private readonly getPickTarget: () => THREE.Object3D;
-  private readonly onTileTap: (tx: number, ty: number) => void;
+  private readonly onTileTap: (tx: number, ty: number, wx: number, wz: number) => void;
 
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointers = new Map<number, PointerPos>();
@@ -22,7 +22,7 @@ export class TouchController {
     canvas: HTMLCanvasElement,
     isoCamera: IsoCamera,
     getPickTarget: () => THREE.Object3D,
-    onTileTap: (tx: number, ty: number) => void
+    onTileTap: (tx: number, ty: number, wx: number, wz: number) => void
   ) {
     this.canvas = canvas;
     this.isoCamera = isoCamera;
@@ -107,7 +107,7 @@ export class TouchController {
     const hits = this.raycaster.intersectObject(this.getPickTarget(), false);
     if (hits.length > 0) {
       const p = hits[0].point;
-      this.onTileTap(Math.floor(p.x), Math.floor(p.z));
+      this.onTileTap(Math.floor(p.x), Math.floor(p.z), p.x, p.z);
     }
   }
 }
