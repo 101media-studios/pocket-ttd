@@ -1,4 +1,5 @@
 import { CARGOS } from '../data/cargos';
+import { ECONOMY } from '../data/economy';
 import { getVehicleDef } from '../data/vehicles';
 import type { Station, StationGrid } from '../core/rail/StationGrid';
 import type { OrderAction } from '../core/vehicles/Orders';
@@ -27,7 +28,20 @@ function formatSlopeBadge(train: Train): string {
   return '';
 }
 
+export function isTrainDeadlocked(train: Train): boolean {
+  return (
+    !train.crashed &&
+    train.waitingAtSignal &&
+    train.signalWaitElapsed >= ECONOMY.signals.deadlockWarningSeconds
+  );
+}
+
 export function formatTrainLiveStatus(train: Train, stationGrid: StationGrid): string {
+  if (train.crashed) {
+    return `💥 ${t('orders.statusCrashed', {
+      seconds: Math.max(1, Math.ceil(train.crashTimer))
+    })}`;
+  }
   if (train.inDepot) {
     return t('orders.statusInDepot', { id: train.homeDepotId });
   }
@@ -36,6 +50,12 @@ export function formatTrainLiveStatus(train: Train, stationGrid: StationGrid): s
   }
   if (train.stalledOnHill) {
     return `⚠️ ${t('orders.statusStalled')}`;
+  }
+  if (train.waitingAtSignal) {
+    const icon = isTrainDeadlocked(train) ? '⚠️' : '🚦';
+    return `${icon} ${t('orders.statusWaitingSignal', {
+      seconds: Math.floor(train.signalWaitElapsed)
+    })}`;
   }
   const kmh = Math.round(train.speed * 28);
   const slopeTag = formatSlopeBadge(train);
@@ -58,7 +78,7 @@ export function formatTrainLiveUpkeep(train: Train): string {
   const loco = getVehicleDef(train.locoId);
   const hp = loco?.powerHp ?? 0;
   const massText = `⚖️ ${t('orders.massAndPower', { tons: train.totalWeightTons, hp })}`;
-  if (train.inDepot) return massText;
+  if (train.inDepot || train.crashed) return massText;
   return `${massText} · 🔥 ${t('orders.liveUpkeep', {
     cost: formatCurrency(train.liveAnnualRunningCost),
     mult: train.runningCostMultiplier.toFixed(2)
@@ -94,11 +114,19 @@ export function renderTrainSheetHtml(state: TrainModalState): string {
   const train = state.selectedTrain;
   const locoDef = getVehicleDef(train.locoId);
   const locoName = locoDef ? t(locoDef.nameKey) : train.locoId;
+  const deadlocked = isTrainDeadlocked(train);
 
   const profitThisYear = train.incomeThisYear - train.runningCostThisYear;
   const profitLastYear = train.incomeLastYear - train.runningCostLastYear;
   const clsThis = profitThisYear > 0 ? 'fin-pos' : profitThisYear < 0 ? 'fin-neg' : 'fin-zero';
   const clsLast = profitLastYear > 0 ? 'fin-pos' : profitLastYear < 0 ? 'fin-neg' : 'fin-zero';
+
+  const bannerClass =
+    train.crashed || train.stalledOnHill
+      ? 'stalled'
+      : deadlocked
+        ? 'deadlock'
+        : '';
 
   const consistChips = train.wagons
     .map((w) => {
@@ -107,17 +135,19 @@ export function renderTrainSheetHtml(state: TrainModalState): string {
     })
     .join('');
 
-  const controlButtons = train.inDepot
-    ? `<button class="hud-btn build" data-open-train-depot="${train.homeDepotId}">🏭 ${t('orders.openDepot')}</button>`
-    : `
-      <button class="hud-btn ${train.stopped ? 'build' : ''}" data-train-toggle-stop="${train.id}">
-        ${train.stopped ? `▶ ${t('orders.run')}` : `⏸ ${t('orders.stop')}`}
-      </button>
-      <button class="hud-btn" data-train-reverse="${train.id}">⇄ ${t('orders.reverse')}</button>
-      <button class="hud-btn ${train.returnToDepot ? 'active' : ''}" data-train-depot="${train.id}">
-        🏠 ${train.returnToDepot ? t('orders.cancelDepot') : t('orders.goToDepot')}
-      </button>
-    `;
+  const controlButtons = train.crashed
+    ? ''
+    : train.inDepot
+      ? `<button class="hud-btn build" data-open-train-depot="${train.homeDepotId}">🏭 ${t('orders.openDepot')}</button>`
+      : `
+        <button class="hud-btn ${train.stopped ? 'build' : ''}" data-train-toggle-stop="${train.id}">
+          ${train.stopped ? `▶ ${t('orders.run')}` : `⏸ ${t('orders.stop')}`}
+        </button>
+        <button class="hud-btn" data-train-reverse="${train.id}">⇄ ${t('orders.reverse')}</button>
+        <button class="hud-btn ${train.returnToDepot ? 'active' : ''}" data-train-depot="${train.id}">
+          🏠 ${train.returnToDepot ? t('orders.cancelDepot') : t('orders.goToDepot')}
+        </button>
+      `;
 
   const ordersRows =
     train.orders.length === 0
@@ -131,18 +161,19 @@ export function renderTrainSheetHtml(state: TrainModalState): string {
               <div class="order-row ${isCurrent ? 'current' : ''}">
                 <span class="order-title">${isCurrent ? '▶' : `${idx + 1}.`} 🏛 ${stName}</span>
                 <div class="order-actions">
-                  <button class="hud-btn order-mini-btn" data-cycle-order="${ord.uid}">
+                  <button class="hud-btn order-mini-btn" data-cycle-order="${ord.uid}" ${train.crashed ? 'disabled' : ''}>
                     ${formatOrderActionLabel(ord.action)}
                   </button>
-                  <button class="hud-btn order-mini-btn cancel" data-del-order="${ord.uid}">✕</button>
+                  <button class="hud-btn order-mini-btn cancel" data-del-order="${ord.uid}" ${train.crashed ? 'disabled' : ''}>✕</button>
                 </div>
               </div>
             `;
           })
           .join('');
 
-  const stationQuickAdd =
-    state.stations.length === 0
+  const stationQuickAdd = train.crashed
+    ? ''
+    : state.stations.length === 0
       ? `<div class="depot-empty">${t('orders.noStationsBuilt')}</div>`
       : `
         <div class="station-quick-strip">
@@ -163,13 +194,13 @@ export function renderTrainSheetHtml(state: TrainModalState): string {
       <div class="depot-header">
         <div class="order-actions">
           <button id="btn-back-fleet" class="hud-btn order-mini-btn">← ${t('fleet.backToFleet')}</button>
-          <strong>🚂 ${t('orders.windowTitle', { name: train.name })} · ${locoName}</strong>
+          <strong>${train.crashed ? '💥' : '🚂'} ${t('orders.windowTitle', { name: train.name })} · ${locoName}</strong>
         </div>
         <button id="btn-close-train" class="hud-btn">✕</button>
       </div>
 
       <div class="depot-body">
-        <div id="train-live-status" class="train-status-banner ${train.stalledOnHill ? 'stalled' : ''}">
+        <div id="train-live-status" class="train-status-banner ${bannerClass}">
           ${formatTrainLiveStatus(train, state.stationGrid)}
         </div>
 
@@ -177,7 +208,9 @@ export function renderTrainSheetHtml(state: TrainModalState): string {
           ${formatTrainLiveUpkeep(train)}
         </div>
 
-        ${train.stalledOnHill ? `<div class="train-notice">⚠️ ${t('orders.stalledWarning')}</div>` : ''}
+        ${train.crashed ? `<div class="train-notice">💥 ${t('orders.crashedWarning')}</div>` : ''}
+        ${!train.crashed && train.stalledOnHill ? `<div class="train-notice">⚠️ ${t('orders.stalledWarning')}</div>` : ''}
+        ${deadlocked ? `<div class="train-notice">⚠️ ${t('orders.deadlockWarning')}</div>` : ''}
         ${state.notice ? `<div class="train-notice">${state.notice}</div>` : ''}
 
         <div class="train-finance-box">
@@ -196,18 +229,16 @@ export function renderTrainSheetHtml(state: TrainModalState): string {
         </div>
 
         <div class="consist-strip">
-          <span class="consist-chip engine">🚂</span>
+          <span class="consist-chip engine">${train.crashed ? '💥' : '🚂'}</span>
           ${consistChips}
         </div>
 
-        <div class="depot-train-actions">
-          ${controlButtons}
-        </div>
+        ${controlButtons ? `<div class="depot-train-actions">${controlButtons}</div>` : ''}
 
         <div class="orders-header-row">
           <span class="depot-section-label">📋 ${t('orders.ordersTitle')}</span>
           ${
-            train.orders.length > 1
+            !train.crashed && train.orders.length > 1
               ? `<button class="hud-btn order-mini-btn" data-skip-order="${train.id}">⏭ ${t('orders.skipOrder')}</button>`
               : ''
           }
