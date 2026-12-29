@@ -20,6 +20,7 @@ export const en = {
     blockedSlope: 'Slope too steep',
     blockedWater: 'Cannot cross water here',
     blockedBridge: 'Blocked by bridge',
+    blockedFlat: 'Requires flat empty land',
     nothingToDemolish: 'Nothing to demolish',
     protectedStructure: 'Cannot demolish industry',
     tileInfo: 'Tile ({x}, {y}) · Elev {h}'
@@ -27,11 +28,11 @@ export const en = {
   tools: {
     inspect: 'Inspect',
     rail: 'Rail',
+    station: 'Station',
+    depot: 'Depot',
     demolish: 'Demolish',
     terraform: 'Terraform',
     signal: 'Signal',
-    station: 'Station',
-    depot: 'Depot',
     finance: 'Finance'
   },
   terrain: {
