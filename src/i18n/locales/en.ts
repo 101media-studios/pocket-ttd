@@ -17,6 +17,7 @@ export const en = {
     lower: 'Lower',
     notEnoughCash: 'Not enough cash',
     selectEndTile: 'Tap end tile for track',
+    selectRoadEndTile: 'Tap end tile for road',
     blockedSlope: 'Slope too steep',
     blockedWater: 'Cannot cross water here',
     blockedBridge: 'Blocked by bridge',
@@ -28,20 +29,32 @@ export const en = {
     protectedStructure: 'Cannot demolish industry',
     tileInfo: 'Tile ({x}, {y}) · Elev {h}',
     blockedBuilding: 'Blocked by building',
-    blockedTrack: 'Track or bridge in the way'
+    blockedTrack: 'Track, road or bridge in the way',
+    blockedRail: 'Must cross straight flat track at 90°'
   },
   tools: {
     inspect: 'Inspect',
     rail: 'Rail',
+    road: 'Road',
     town: 'Civic',
     station: 'Station',
     depot: 'Depot',
     tunnel: 'Tunnel',
+    crossingLight: 'Lights',
     demolish: 'Demolish',
     terraform: 'Terraform',
     signal: 'Signal',
     finance: 'Finance',
     track: 'Track'
+  },
+  roads: {
+    needCrossing: 'Place on a road/rail level crossing',
+    alreadyHasLights: 'Crossing already has warning lights',
+    demolishRoad: 'Demolish Road',
+    demolishLights: 'Remove Crossing Lights',
+    inspectCrossing: 'Level Crossing · {lights}',
+    lightsInstalled: 'Warning Lights',
+    lightsNone: 'Unprotected (No Lights)'
   },
   tunnels: {
     needSlope: 'Tap a straight hillside slope to bore a tunnel',
@@ -51,7 +64,8 @@ export const en = {
     conflict: 'Intersects another tunnel',
     trainInside: 'Train inside tunnel',
     demolishTunnel: 'Demolish Tunnel ({len} tiles)',
-    inspectInfo: 'Rail Tunnel · {len} tiles · Elev {h}'
+    inspectInfo: 'Rail Tunnel · {len} tiles · Elev {h}',
+    inspectRoadInfo: 'Road Tunnel · {len} tiles · Elev {h}'
   },
   signals: {
     modeTwoWay: '2-Way',
