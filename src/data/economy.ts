@@ -74,6 +74,32 @@ export const ECONOMY = {
     road_logging_1935: { cost: 520, runningCostPerYear: 75 }
   } satisfies Record<string, VehiclePriceSpec>,
 
+  /** Train slope physics, cargo weight & dynamic running cost multipliers */
+  trainOperation: {
+    /** Extra weight (tons) added per 1 loaded cargo unit */
+    cargoTonPerUnit: 0.65,
+    /** Power-to-weight divisor on flat ground (lower = stronger pull) */
+    flatPowerFactor: 6.0,
+    /** Extra weight resistance multiplier when climbing uphill */
+    uphillResistance: 1.85,
+    /** Minimum crawl speed on steep climbs (fraction of consist maxSpeed) */
+    minUphillSpeedRatio: 0.25,
+    /** Speed boost multiplier when coasting downhill (1.18 = +18%) */
+    downhillSpeedBonus: 1.18,
+    /** Acceleration / deceleration rates in tiles/sec^2 */
+    accelRate: 1.35,
+    decelRate: 2.6,
+    /** Running cost multipliers relative to base annual running cost */
+    costMultiplierFlat: 1.0,
+    cargoFlatCostBonus: 0.15,
+    costMultiplierUphill: 1.75,
+    cargoUphillCostBonus: 0.55,
+    costMultiplierDownhill: 0.45,
+    costMultiplierIdle: 0.35,
+    /** Pathfinder cost penalty for climbing uphill when choosing between branches */
+    pathfinderUphillPenalty: 0.65
+  },
+
   /** Cargo delivery payout balance parameters */
   cargos: {
     timber: { baseRate: 14, graceDays: 14, decayPerDay: 0.008 },
