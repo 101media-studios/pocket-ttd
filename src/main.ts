@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import './style.css';
-import { ECONOMY } from './data/economy';
 import {
   formatCurrency,
   formatGameDate,
@@ -9,6 +8,8 @@ import {
   setLocale,
   t
 } from './i18n';
+import { ECONOMY } from './data/economy';
+import { getConsistCost } from './data/vehicles';
 import { RailGrid } from './core/rail/RailGrid';
 import { applyRailPlan, planRailRoute, type RailPlan } from './core/rail/RailPlanner';
 import {
@@ -16,8 +17,10 @@ import {
   MIN_STATION_LENGTH,
   StationGrid,
   type BuildingAxis,
+  type Depot,
   type StationPlan
 } from './core/rail/StationGrid';
+import { TrainSystem } from './core/vehicles/TrainSystem';
 import { BridgeGrid } from './core/world/BridgeGrid';
 import {
   applyDemolishPlan,
@@ -31,13 +34,16 @@ import { IsoCamera } from './render/IsoCamera';
 import { RailMesh } from './render/RailMesh';
 import { StationMesh } from './render/StationMesh';
 import { TerrainMesh } from './render/TerrainMesh';
+import { TrainMesh } from './render/TrainMesh';
 import { TreeMesh } from './render/TreeMesh';
 import { TouchController } from './ui/TouchController';
 
 type ToolMode = 'inspect' | 'rail' | 'station' | 'depot' | 'demolish' | 'raise' | 'lower';
 
 const MAP_SIZES = [64, 128, 256, 512] as const;
+const SPEEDS = [0, 1, 2, 4] as const;
 let mapSizeIndex = 1; // Default 128x128
+let speedIndex = 1; // Default 1x
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui-root') as HTMLDivElement;
@@ -62,12 +68,14 @@ treeSystem.populateInitialForests(terrainGrid, mapSeed);
 let railGrid = new RailGrid(currentSize, currentSize);
 let bridgeGrid = new BridgeGrid(currentSize, currentSize);
 let stationGrid = new StationGrid(currentSize, currentSize);
+const trainSystem = new TrainSystem();
 
 let terrainMesh = new TerrainMesh(terrainGrid);
 let treeMesh = new TreeMesh(terrainGrid, treeSystem);
 const railMesh = new RailMesh();
 const stationMesh = new StationMesh();
-scene.add(terrainMesh.group, treeMesh.group, railMesh.group, stationMesh.group);
+const trainMesh = new TrainMesh();
+scene.add(terrainMesh.group, treeMesh.group, railMesh.group, stationMesh.group, trainMesh.group);
 
 const isoCamera = new IsoCamera(currentSize, currentSize, window.innerWidth / window.innerHeight);
 
@@ -75,6 +83,7 @@ let toolMode: ToolMode = 'inspect';
 let buildAxis: BuildingAxis = 'x';
 let stationLength = 3;
 let selectedTile: { tx: number; ty: number } | null = null;
+let selectedDepot: Depot | null = null;
 
 // Pending terraform state
 let pendingCorner: { cx: number; cy: number } | null = null;
@@ -113,6 +122,7 @@ function clearPendingAll(): void {
   stationMesh.clearGhost();
 
   pendingDemolish = null;
+  selectedDepot = null;
   terrainMesh.clearTileHighlight();
 }
 
@@ -172,6 +182,23 @@ function commitBuilding(): void {
   pendingStationPlan = null;
   pendingDepotValid = false;
   stationMesh.clearGhost();
+  renderHud();
+}
+
+function buySteamTrain(): void {
+  if (!selectedDepot) return;
+  const cost = getConsistCost('steam_1930', 'timber_1930', 2);
+  if (cash < cost) return;
+
+  cash -= cost;
+  trainSystem.spawnFromDepot(
+    selectedDepot,
+    'steam_1930',
+    'timber_1930',
+    2,
+    terrainGrid,
+    bridgeGrid
+  );
   renderHud();
 }
 
@@ -260,6 +287,8 @@ function rebuildMap(newSeed: number): void {
   railGrid = new RailGrid(currentSize, currentSize);
   bridgeGrid = new BridgeGrid(currentSize, currentSize);
   stationGrid = new StationGrid(currentSize, currentSize);
+  trainSystem.clear();
+  trainMesh.clear();
 
   terrainMesh = new TerrainMesh(terrainGrid);
   terrainMesh.setGridVisible(keepGridVisible);
@@ -283,6 +312,9 @@ function setTool(next: ToolMode): void {
 function renderHud(): void {
   const locale = getLocale();
   const gridActive = terrainMesh.isGridVisible();
+  const speed = SPEEDS[speedIndex];
+  const speedLabel =
+    speed === 0 ? `⏸ ${t('hud.pause')}` : `${speed}x`;
 
   let badgeText = '';
   let badgeClass = 'tile-badge hidden';
@@ -290,7 +322,11 @@ function renderHud(): void {
   let canConfirm = false;
   let confirmLabel = `✓ ${t('hud.build')}`;
 
-  if (toolMode === 'station' && pendingStationPlan) {
+  if (toolMode === 'inspect' && selectedDepot) {
+    const trainCost = getConsistCost('steam_1930', 'timber_1930', 2);
+    badgeClass = cash >= trainCost ? 'tile-badge cost' : 'tile-badge error';
+    badgeText = `🚂 ${t('vehicles.steam1930')} + 2× · ${formatCurrency(trainCost)}`;
+  } else if (toolMode === 'station' && pendingStationPlan) {
     showConfirmBar = true;
     if (!pendingStationPlan.valid) {
       badgeClass = 'tile-badge error';
@@ -309,7 +345,7 @@ function renderHud(): void {
     if (!pendingDepotValid) {
       badgeClass = 'tile-badge error';
       badgeText = t('hud.blockedFlat');
-    } else if (cash < DEPOT_BUILD_COST) {
+    } else if (cash < ECONOMY.rail.depot) {
       badgeClass = 'tile-badge error';
       badgeText = `${formatCurrency(ECONOMY.rail.depot)} · ${t('hud.notEnoughCash')}`;
     } else {
@@ -385,13 +421,14 @@ function renderHud(): void {
 
   const showAxisBtn = toolMode === 'station' || toolMode === 'depot';
   const showLenBtn = toolMode === 'station';
+  const trainCost = getConsistCost('steam_1930', 'timber_1930', 2);
 
   uiRoot.innerHTML = `
     <div class="hud-row">
       <div class="hud-pill grow">
         <span>${formatCurrency(cash)}</span>
         <span>${formatGameDate(startYear, startMonth)}</span>
-        <span>${t('hud.speed1x')}</span>
+        <button id="btn-speed" class="hud-btn" style="min-height:32px;padding:0 10px;">${speedLabel}</button>
       </div>
       <button id="btn-lang" class="hud-btn">${locale.toUpperCase()}</button>
     </div>
@@ -399,18 +436,23 @@ function renderHud(): void {
     <div class="bottom-stack">
       <div class="${badgeClass}">${badgeText}</div>
       ${
-        showConfirmBar || showAxisBtn
+        toolMode === 'inspect' && selectedDepot
           ? `<div class="hud-row">
-              ${showAxisBtn ? `<button id="btn-axis" class="hud-btn">⇄ ${buildAxis.toUpperCase()}</button>` : ''}
-              ${showLenBtn ? `<button id="btn-len" class="hud-btn">📏 ${stationLength}</button>` : ''}
-              ${
-                showConfirmBar
-                  ? `<button id="btn-build" class="hud-btn ${toolMode === 'demolish' ? 'cancel' : 'build'}" ${canConfirm ? '' : 'disabled'}>${confirmLabel}</button>
-                     <button id="btn-cancel" class="hud-btn">✕</button>`
-                  : ''
-              }
+              <button id="btn-buy-train" class="hud-btn build" ${cash >= trainCost ? '' : 'disabled'}>🚂 ${t('hud.buyTrain')}</button>
+              <button id="btn-cancel" class="hud-btn">✕</button>
             </div>`
-          : ''
+          : showConfirmBar || showAxisBtn
+            ? `<div class="hud-row">
+                ${showAxisBtn ? `<button id="btn-axis" class="hud-btn">⇄ ${buildAxis.toUpperCase()}</button>` : ''}
+                ${showLenBtn ? `<button id="btn-len" class="hud-btn">📏 ${stationLength}</button>` : ''}
+                ${
+                  showConfirmBar
+                    ? `<button id="btn-build" class="hud-btn ${toolMode === 'demolish' ? 'cancel' : 'build'}" ${canConfirm ? '' : 'disabled'}>${confirmLabel}</button>
+                       <button id="btn-cancel" class="hud-btn">✕</button>`
+                    : ''
+                }
+              </div>`
+            : ''
       }
       <div class="toolbar-scroll">
         <button id="btn-rail" class="hud-btn ${toolMode === 'rail' ? 'active' : ''}">🛤 ${t('tools.rail')}</button>
@@ -427,6 +469,11 @@ function renderHud(): void {
     </div>
   `;
 
+  document.getElementById('btn-speed')?.addEventListener('click', () => {
+    speedIndex = (speedIndex + 1) % SPEEDS.length;
+    renderHud();
+  });
+
   document.getElementById('btn-lang')?.addEventListener('click', () => {
     setLocale(getLocale() === 'en' ? 'fi' : 'en');
   });
@@ -437,6 +484,10 @@ function renderHud(): void {
   document.getElementById('btn-demolish')?.addEventListener('click', () => setTool('demolish'));
   document.getElementById('btn-raise')?.addEventListener('click', () => setTool('raise'));
   document.getElementById('btn-lower')?.addEventListener('click', () => setTool('lower'));
+
+  document.getElementById('btn-buy-train')?.addEventListener('click', () => {
+    buySteamTrain();
+  });
 
   document.getElementById('btn-axis')?.addEventListener('click', () => {
     buildAxis = buildAxis === 'x' ? 'y' : 'x';
@@ -556,6 +607,7 @@ new TouchController(
 
     if (!terrainGrid.isValidTile(tx, ty)) return;
     selectedTile = { tx, ty };
+    selectedDepot = stationGrid.getDepotAt(tx, ty) ?? null;
     terrainMesh.highlightTile(tx, ty);
     renderHud();
   }
@@ -574,6 +626,10 @@ function animate(now: number): void {
   requestAnimationFrame(animate);
   const dt = Math.min(0.1, (now - lastTime) / 1000);
   lastTime = now;
+
+  const simDt = dt * SPEEDS[speedIndex];
+  trainSystem.tick(simDt, terrainGrid, railGrid, bridgeGrid, stationGrid);
+  trainMesh.sync(trainSystem.getAllTrains(), simDt);
 
   isoCamera.update(dt);
   renderer.render(scene, isoCamera.camera);
