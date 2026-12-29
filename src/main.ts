@@ -14,11 +14,16 @@ import {
   getVehicleCost,
   getVehicleRunningCost
 } from './data/economy';
-import { getIndustryDef } from './data/industries';
+import { getIndustryDef, type IndustryDef } from './data/industries';
 import { getAvailableTownStructures, getPlayerTownStructureDef } from './data/towns';
 import { getVehicleDef } from './data/vehicles';
 import { IndustrySystem, type IndustryInstance } from './core/economy/IndustrySystem';
-import { formatIndustryName, formatStationName } from './core/economy/NamingSystem';
+import {
+  formatIndustryName,
+  formatStationName,
+  type CompassDir,
+  type NamingFormatter
+} from './core/economy/NamingSystem';
 import { StationCargoSystem } from './core/economy/StationCargoSystem';
 import {
   TownSystem,
@@ -136,8 +141,48 @@ function getCurrentDay(): number {
   return currentYear * 360 + currentMonth * 30 + dayInMonth;
 }
 
+function getCompassLabel(dir: CompassDir): string {
+  switch (dir) {
+    case 'central':
+      return t('naming.compassCentral');
+    case 'north':
+      return t('naming.compassNorth');
+    case 'east':
+      return t('naming.compassEast');
+    case 'south':
+      return t('naming.compassSouth');
+    case 'west':
+      return t('naming.compassWest');
+  }
+}
+
+function getIndustryShortLabel(def: IndustryDef): string {
+  switch (def.id) {
+    case 'forest':
+      return t('naming.shortForest');
+    case 'sawmill':
+      return t('naming.shortSawmill');
+    case 'coal_mine':
+      return t('naming.shortCoalMine');
+    case 'power_plant':
+      return t('naming.shortPowerPlant');
+    default:
+      return t(def.nameKey);
+  }
+}
+
+const namingFormatter: NamingFormatter = {
+  fallbackTown: () => t('naming.fallbackTown'),
+  compass: getCompassLabel,
+  industryShort: getIndustryShortLabel,
+  formatIndustry: (town, industry) => t('naming.industryPattern', { town, industry }),
+  formatStationIndustry: (town, industry) =>
+    t('naming.stationIndustryPattern', { town, industry }),
+  formatStationCompass: (town, compass) =>
+    t('naming.stationCompassPattern', { town, compass })
+};
+
 function refreshNamesAndCatchments(): void {
-  const locale = getLocale();
   const industries = industrySystem.getAllIndustries();
 
   for (const ind of industries) {
@@ -145,7 +190,15 @@ function refreshNamesAndCatchments(): void {
     if (!def) continue;
     industrySystem.setIndustryName(
       ind.id,
-      formatIndustryName(ind.tx, ind.ty, ind.width, ind.height, def, townSystem, locale)
+      formatIndustryName(
+        ind.tx,
+        ind.ty,
+        ind.width,
+        ind.height,
+        def,
+        townSystem,
+        namingFormatter
+      )
     );
   }
 
@@ -157,7 +210,7 @@ function refreshNamesAndCatchments(): void {
       industries,
       getIndustryDef,
       usedStationNames,
-      locale
+      namingFormatter
     );
     usedStationNames.add(name);
     stationGrid.setStationName(st.id, name);
