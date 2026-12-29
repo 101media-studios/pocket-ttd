@@ -95,6 +95,13 @@ export class StationGrid {
     const id = this.tileToDepot[ty * this.width + tx];
     return id > 0 ? this.depots.get(id) : undefined;
   }
+  public getStationById(id: number): Station | undefined {
+    return this.stations.get(id);
+  }
+
+  public getDepotById(id: number): Depot | undefined {
+    return this.depots.get(id);
+  }
 
   public hasStructureAt(tx: number, ty: number): boolean {
     return this.getStationAt(tx, ty) !== undefined || this.getDepotAt(tx, ty) !== undefined;
