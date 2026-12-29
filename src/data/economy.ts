@@ -97,7 +97,18 @@ export const ECONOMY = {
     baseMonthlyPopGrowth: 4,
     maxTownRadius: 7
   },
+  /** Station catchment, waiting cargo & loading balance */
+  stationCargo: {
+    catchmentRadius: 4,
+    maxWaitingPerCargo: 160,
+    fullLoadMaxWaitSeconds: 14
+  },
 
+  /** Delivery revenue scaling */
+  payout: {
+    distanceDivisor: 4,
+    minPayout: 45
+  },
   /** Player-built town civic & entertainment buildings keyed by PlayerTownStructureDef.id */
   townStructures: {
     park: {
