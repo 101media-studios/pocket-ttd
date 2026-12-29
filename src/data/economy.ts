@@ -109,7 +109,6 @@ export const ECONOMY = {
     road_timber_1930: { cost: 480, runningCostPerYear: 68 },
     road_coal_1930: { cost: 500, runningCostPerYear: 72 },
     road_goods_1930: { cost: 490, runningCostPerYear: 70 },
-    road_logging_1935: { cost: 520, runningCostPerYear: 75 }
 
   } satisfies Record<string, VehiclePriceSpec>,
 
