@@ -1,6 +1,7 @@
 import { BridgeGrid, type BridgeSpan } from '../world/BridgeGrid';
 import { TerrainGrid, WATER_LEVEL } from '../world/TerrainGrid';
 import { TreeSystem } from '../world/TreeSystem';
+import type { TunnelGrid } from '../world/TunnelGrid';
 import { ECONOMY } from '../../data/economy';
 import { StationGrid } from './StationGrid';
 import {
@@ -109,8 +110,14 @@ function getConnectedEdges(
   tx: number,
   ty: number,
   railGrid: RailGrid,
-  bridgeGrid: BridgeGrid
+  bridgeGrid: BridgeGrid,
+  tunnelGrid?: TunnelGrid
 ): EdgeDir[] {
+  const portal = tunnelGrid?.getPortalAt(tx, ty);
+  if (portal) {
+    return [portal.outerEdge];
+  }
+
   const edges = new Set<EdgeDir>();
   const mask = railGrid.getBits(tx, ty);
 
@@ -144,40 +151,47 @@ function getConnectedEdges(
   if (bridgeGrid.getSpanAt(tx, ty - 1)?.axis === 'y') edges.add('N');
   if (bridgeGrid.getSpanAt(tx, ty + 1)?.axis === 'y') edges.add('S');
 
+  if (tunnelGrid?.getPortalAt(tx - 1, ty)?.outerEdge === 'E') edges.add('W');
+  if (tunnelGrid?.getPortalAt(tx + 1, ty)?.outerEdge === 'W') edges.add('E');
+  if (tunnelGrid?.getPortalAt(tx, ty - 1)?.outerEdge === 'S') edges.add('N');
+  if (tunnelGrid?.getPortalAt(tx, ty + 1)?.outerEdge === 'N') edges.add('S');
+
   return Array.from(edges);
 }
 
-/**
- * Finds which neighbor tiles actually connect into (tx, ty) via existing rail or bridge.
- * Used to detect a dead-end stub so turning replaces it cleanly instead of leaving a spike.
- */
 function getIncomingNeighborEdges(
   tx: number,
   ty: number,
   railGrid: RailGrid,
-  bridgeGrid: BridgeGrid
+  bridgeGrid: BridgeGrid,
+  tunnelGrid?: TunnelGrid
 ): EdgeDir[] {
+  const portal = tunnelGrid?.getPortalAt(tx, ty);
+  if (portal) {
+    return [portal.innerEdge];
+  }
+
   const incoming: EdgeDir[] = [];
   if (
-    getConnectedEdges(tx - 1, ty, railGrid, bridgeGrid).includes('E') ||
+    getConnectedEdges(tx - 1, ty, railGrid, bridgeGrid, tunnelGrid).includes('E') ||
     bridgeGrid.getSpanAt(tx - 1, ty)?.axis === 'x'
   ) {
     incoming.push('W');
   }
   if (
-    getConnectedEdges(tx + 1, ty, railGrid, bridgeGrid).includes('W') ||
+    getConnectedEdges(tx + 1, ty, railGrid, bridgeGrid, tunnelGrid).includes('W') ||
     bridgeGrid.getSpanAt(tx + 1, ty)?.axis === 'x'
   ) {
     incoming.push('E');
   }
   if (
-    getConnectedEdges(tx, ty - 1, railGrid, bridgeGrid).includes('S') ||
+    getConnectedEdges(tx, ty - 1, railGrid, bridgeGrid, tunnelGrid).includes('S') ||
     bridgeGrid.getSpanAt(tx, ty - 1)?.axis === 'y'
   ) {
     incoming.push('N');
   }
   if (
-    getConnectedEdges(tx, ty + 1, railGrid, bridgeGrid).includes('N') ||
+    getConnectedEdges(tx, ty + 1, railGrid, bridgeGrid, tunnelGrid).includes('N') ||
     bridgeGrid.getSpanAt(tx, ty + 1)?.axis === 'y'
   ) {
     incoming.push('S');
@@ -185,12 +199,6 @@ function getIncomingNeighborEdges(
   return incoming;
 }
 
-/**
- * TTD slope rule:
- * - Flat tile: all 6 track bits allowed.
- * - Straight X/Y on 1-level slope: allowed only when aligned straight with the slope.
- * - Diagonal corner cuts (NW/NE/SE/SW) on 1-level slope: allowed ONLY on the flat triangle half.
- */
 function canPlaceTrackOnSlope(grid: TerrainGrid, tx: number, ty: number, bit: TrackBit): boolean {
   const { nw, ne, se, sw } = grid.getTileCorners(tx, ty);
   const minH = Math.min(nw, ne, se, sw);
@@ -228,10 +236,18 @@ function canUseDryTileBit(
   terrain: TerrainGrid,
   bridgeGrid: BridgeGrid,
   stationGrid: StationGrid,
-  isExternalBuildingAt?: (tx: number, ty: number) => boolean
+  isExternalBuildingAt?: (tx: number, ty: number) => boolean,
+  tunnelGrid?: TunnelGrid
 ): boolean {
   if (!terrain.isValidTile(tx, ty)) return false;
   if (terrain.isWaterTile(tx, ty)) return false;
+
+  const portal = tunnelGrid?.getPortalAt(tx, ty);
+  if (portal) {
+    const portalBit = portal.tunnel.axis === 'x' ? TRACK_X : TRACK_Y;
+    return bit === portalBit;
+  }
+
   if (!canPlaceTrackOnSlope(terrain, tx, ty, bit)) return false;
   if (bridgeGrid.hasBridgeAt(tx, ty)) return false;
   if (stationGrid.hasStructureAt(tx, ty)) {
@@ -245,11 +261,6 @@ function canUseDryTileBit(
   return true;
 }
 
-/**
- * Picks which existing edge on (tx, ty) to connect with `travelDir`.
- * Prefers unbuilt connections among existing edges so building opposite-side junctions
- * on an already-branched tile works cleanly on the next tap.
- */
 function pickConnectionEdge(
   existingEdges: EdgeDir[],
   travelDir: EdgeDir,
@@ -259,8 +270,14 @@ function pickConnectionEdge(
   stationGrid: StationGrid,
   tx: number,
   ty: number,
-  isExternalBuildingAt?: (tx: number, ty: number) => boolean
+  isExternalBuildingAt?: (tx: number, ty: number) => boolean,
+  tunnelGrid?: TunnelGrid
 ): EdgeDir {
+  const portal = tunnelGrid?.getPortalAt(tx, ty);
+  if (portal) {
+    return portal.innerEdge;
+  }
+
   const straight = oppositeDir(travelDir);
   const candidates = existingEdges.filter((e) => e !== travelDir);
 
@@ -272,7 +289,8 @@ function pickConnectionEdge(
       terrain,
       bridgeGrid,
       stationGrid,
-      isExternalBuildingAt
+      isExternalBuildingAt,
+      tunnelGrid
     )
   );
 
@@ -294,7 +312,8 @@ function pickConnectionEdge(
       terrain,
       bridgeGrid,
       stationGrid,
-      isExternalBuildingAt
+      isExternalBuildingAt,
+      tunnelGrid
     )
   ) {
     return straight;
@@ -310,7 +329,8 @@ function pickConnectionEdge(
         terrain,
         bridgeGrid,
         stationGrid,
-        isExternalBuildingAt
+        isExternalBuildingAt,
+        tunnelGrid
       )
   );
   return anyValid ?? straight;
@@ -445,7 +465,8 @@ function findSmartRailPath(
   bridgeGrid: BridgeGrid,
   trees: TreeSystem,
   stationGrid: StationGrid,
-  isExternalBuildingAt?: (tx: number, ty: number) => boolean
+  isExternalBuildingAt?: (tx: number, ty: number) => boolean,
+  tunnelGrid?: TunnelGrid
 ): AStarRouteResult | null {
   if (terrain.isWaterTile(startX, startY) || terrain.isWaterTile(endX, endY)) {
     return null;
@@ -471,22 +492,31 @@ function findSmartRailPath(
   const startDirMap = new Map<number, EdgeDir>();
   const heap = new MinHeap();
 
-  const startIncoming = getIncomingNeighborEdges(startX, startY, railGrid, bridgeGrid);
+  const startIncoming = getIncomingNeighborEdges(
+    startX,
+    startY,
+    railGrid,
+    bridgeGrid,
+    tunnelGrid
+  );
   const startExisting =
     startIncoming.length > 0
       ? startIncoming
-      : getConnectedEdges(startX, startY, railGrid, bridgeGrid);
+      : getConnectedEdges(startX, startY, railGrid, bridgeGrid, tunnelGrid);
 
+  const startPortal = tunnelGrid?.getPortalAt(startX, startY);
   const startDepot = stationGrid.getDepotAt(startX, startY);
   const startStation = stationGrid.getStationAt(startX, startY);
 
-  const allowedStartEnters: EdgeDir[] = startDepot
-    ? [oppositeDir(startDepot.dir)]
-    : startStation
-      ? startStation.axis === 'x'
-        ? ['W', 'E']
-        : ['N', 'S']
-      : [...ALL_DIRS];
+  const allowedStartEnters: EdgeDir[] = startPortal
+    ? [startPortal.innerEdge]
+    : startDepot
+      ? [oppositeDir(startDepot.dir)]
+      : startStation
+        ? startStation.axis === 'x'
+          ? ['W', 'E']
+          : ['N', 'S']
+        : [...ALL_DIRS];
 
   const hWeight = distTotal > 14 ? 1.04 : 1.0;
 
@@ -506,12 +536,19 @@ function findSmartRailPath(
     });
   }
 
-  const endIncoming = getIncomingNeighborEdges(endX, endY, railGrid, bridgeGrid);
+  const endIncoming = getIncomingNeighborEdges(
+    endX,
+    endY,
+    railGrid,
+    bridgeGrid,
+    tunnelGrid
+  );
   const endExisting =
     endIncoming.length > 0
       ? endIncoming
-      : getConnectedEdges(endX, endY, railGrid, bridgeGrid);
+      : getConnectedEdges(endX, endY, railGrid, bridgeGrid, tunnelGrid);
   const endMask = railGrid.getBits(endX, endY);
+  const endPortal = tunnelGrid?.getPortalAt(endX, endY);
   const endDepot = stationGrid.getDepotAt(endX, endY);
   const endStation = stationGrid.getStationAt(endX, endY);
 
@@ -524,8 +561,10 @@ function findSmartRailPath(
     const recorded = bestG.get(cur.key);
     if (recorded !== undefined && cur.g > recorded + 1e-6) continue;
 
-    // Goal reached
     if (cur.tx === endX && cur.ty === endY) {
+      if (endPortal && cur.enterEdge !== endPortal.outerEdge) {
+        continue;
+      }
       if (endDepot && cur.enterEdge !== endDepot.dir) {
         continue;
       }
@@ -537,8 +576,9 @@ function findSmartRailPath(
         if (!validEnd) continue;
       }
 
-      const endOutDir =
-        endDepot || endStation
+      const endOutDir = endPortal
+        ? endPortal.innerEdge
+        : endDepot || endStation
           ? oppositeDir(cur.enterEdge)
           : pickConnectionEdge(
               endExisting,
@@ -549,7 +589,8 @@ function findSmartRailPath(
               stationGrid,
               endX,
               endY,
-              isExternalBuildingAt
+              isExternalBuildingAt,
+              tunnelGrid
             );
 
       const endBit = pairToTrackBit(cur.enterEdge, endOutDir);
@@ -561,13 +602,13 @@ function findSmartRailPath(
           terrain,
           bridgeGrid,
           stationGrid,
-          isExternalBuildingAt
+          isExternalBuildingAt,
+          tunnelGrid
         )
       ) {
         continue;
       }
 
-      // Reconstruct tile path (expanding any straight water bridge jumps)
       const reversed: Array<{ tx: number; ty: number }> = [{ tx: endX, ty: endY }];
       let walkKey = cur.key;
       let startInDir = cur.enterEdge;
@@ -578,7 +619,6 @@ function findSmartRailPath(
           startInDir = startDirMap.get(walkKey) ?? startInDir;
           break;
         }
-        // Push intermediate bridge tiles backwards from current to link.tx/ty
         let bx = link.tx;
         let by = link.ty;
         const segment: Array<{ tx: number; ty: number }> = [];
@@ -597,8 +637,11 @@ function findSmartRailPath(
       return { path: reversed, startInDir, endOutDir };
     }
 
+    const curPortal = tunnelGrid?.getPortalAt(cur.tx, cur.ty);
+
     for (const exitEdge of ALL_DIRS) {
       if (exitEdge === cur.enterEdge) continue;
+      if (curPortal && exitEdge !== curPortal.outerEdge) continue;
 
       const curBit = pairToTrackBit(cur.enterEdge, exitEdge);
       if (
@@ -609,7 +652,8 @@ function findSmartRailPath(
           terrain,
           bridgeGrid,
           stationGrid,
-          isExternalBuildingAt
+          isExternalBuildingAt,
+          tunnelGrid
         )
       ) {
         continue;
@@ -617,7 +661,7 @@ function findSmartRailPath(
 
       const isCurve = exitEdge !== oppositeDir(cur.enterEdge);
       let tileStepCost: number;
-      if (railGrid.hasTrack(cur.tx, cur.ty, curBit)) {
+      if (curPortal || railGrid.hasTrack(cur.tx, cur.ty, curBit)) {
         tileStepCost = 0.15;
       } else if (railGrid.hasTrack(cur.tx, cur.ty)) {
         tileStepCost = 0.65;
@@ -629,13 +673,17 @@ function findSmartRailPath(
       const [nx, ny] = stepTile(cur.tx, cur.ty, exitEdge);
       if (!terrain.isValidTile(nx, ny)) continue;
 
-      // Case 1: Normal dry land step
       if (!terrain.isWaterTile(nx, ny)) {
         if (nx < minX || nx > maxX || ny < minY || ny > maxY) continue;
         if (bridgeGrid.hasBridgeAt(nx, ny)) continue;
         if (isExternalBuildingAt?.(nx, ny)) continue;
 
+        const nextPortal = tunnelGrid?.getPortalAt(nx, ny);
+        if (nextPortal && (nx !== endX || ny !== endY)) continue;
+
         const nextEnter = oppositeDir(exitEdge);
+        if (nextPortal && nextEnter !== nextPortal.outerEdge) continue;
+
         const nextKey = stateKey(nx, ny, nextEnter);
         const nextG = cur.g + tileStepCost;
         const prevBest = bestG.get(nextKey);
@@ -662,9 +710,7 @@ function findSmartRailPath(
         continue;
       }
 
-      // Case 2: Straight bridge jump across contiguous water tiles
       const bridgeBit = exitEdge === 'E' || exitEdge === 'W' ? TRACK_X : TRACK_Y;
-      // Avoid curving right on a water-level shore tile that becomes part of the bridge
       if (isShoreOrWater(terrain, cur.tx, cur.ty) && curBit !== bridgeBit) {
         continue;
       }
@@ -691,9 +737,14 @@ function findSmartRailPath(
         continue;
       }
       if (wx < minX || wx > maxX || wy < minY || wy > maxY) continue;
-      if (bridgeGrid.hasBridgeAt(wx, wy) || isExternalBuildingAt?.(wx, wy)) continue;
+      if (
+        bridgeGrid.hasBridgeAt(wx, wy) ||
+        tunnelGrid?.hasPortalAt(wx, wy) ||
+        isExternalBuildingAt?.(wx, wy)
+      ) {
+        continue;
+      }
 
-      // Ensure shore expansion won't push the bridge over MAX_BRIDGE_LENGTH
       const shoreExtra =
         (isShoreOrWater(terrain, cur.tx, cur.ty) ? 1 : 0) +
         (isShoreOrWater(terrain, wx, wy) ? 1 : 0);
@@ -738,7 +789,8 @@ function evaluatePath(
   stationGrid: StationGrid,
   isExternalBuildingAt?: (tx: number, ty: number) => boolean,
   explicitStartInDir?: EdgeDir,
-  explicitEndOutDir?: EdgeDir
+  explicitEndOutDir?: EdgeDir,
+  tunnelGrid?: TunnelGrid
 ): RailPlan {
   const items: Array<{
     tx: number;
@@ -771,17 +823,24 @@ function evaluatePath(
             terrain,
             bridgeGrid,
             stationGrid,
-            isExternalBuildingAt
+            isExternalBuildingAt,
+            tunnelGrid
           )
         ) ?? TRACK_X;
     } else if (i === 0) {
       const next = rawPath[1];
       const outDir = stepDir(cur.tx, cur.ty, next.tx, next.ty);
-      const incoming = getIncomingNeighborEdges(cur.tx, cur.ty, railGrid, bridgeGrid);
+      const incoming = getIncomingNeighborEdges(
+        cur.tx,
+        cur.ty,
+        railGrid,
+        bridgeGrid,
+        tunnelGrid
+      );
       const existing =
         incoming.length > 0
           ? incoming
-          : getConnectedEdges(cur.tx, cur.ty, railGrid, bridgeGrid);
+          : getConnectedEdges(cur.tx, cur.ty, railGrid, bridgeGrid, tunnelGrid);
       const inDir =
         explicitStartInDir ??
         pickConnectionEdge(
@@ -793,28 +852,35 @@ function evaluatePath(
           stationGrid,
           cur.tx,
           cur.ty,
-          isExternalBuildingAt
+          isExternalBuildingAt,
+          tunnelGrid
         );
       bit = pairToTrackBit(inDir, outDir);
 
-      // If start tile is a single dead-end straight stub, replace it cleanly with the turn
       const currentMask = railGrid.getBits(cur.tx, cur.ty);
       if (
         incoming.length === 1 &&
         (currentMask === TRACK_X || currentMask === TRACK_Y) &&
         currentMask !== bit &&
-        !stationGrid.hasStructureAt(cur.tx, cur.ty)
+        !stationGrid.hasStructureAt(cur.tx, cur.ty) &&
+        !tunnelGrid?.hasPortalAt(cur.tx, cur.ty)
       ) {
         replaceStubBit = currentMask as TrackBit;
       }
     } else if (i === rawPath.length - 1) {
       const prev = rawPath[i - 1];
       const inDir = oppositeDir(stepDir(prev.tx, prev.ty, cur.tx, cur.ty));
-      const incoming = getIncomingNeighborEdges(cur.tx, cur.ty, railGrid, bridgeGrid);
+      const incoming = getIncomingNeighborEdges(
+        cur.tx,
+        cur.ty,
+        railGrid,
+        bridgeGrid,
+        tunnelGrid
+      );
       const existing =
         incoming.length > 0
           ? incoming
-          : getConnectedEdges(cur.tx, cur.ty, railGrid, bridgeGrid);
+          : getConnectedEdges(cur.tx, cur.ty, railGrid, bridgeGrid, tunnelGrid);
       const outDir =
         explicitEndOutDir ??
         pickConnectionEdge(
@@ -826,7 +892,8 @@ function evaluatePath(
           stationGrid,
           cur.tx,
           cur.ty,
-          isExternalBuildingAt
+          isExternalBuildingAt,
+          tunnelGrid
         );
       bit = pairToTrackBit(inDir, outDir);
     } else {
@@ -865,6 +932,7 @@ function evaluatePath(
       items[start - 1].bit === bit &&
       isShoreOrWater(terrain, items[start - 1].tx, items[start - 1].ty) &&
       !bridgeGrid.hasBridgeAt(items[start - 1].tx, items[start - 1].ty) &&
+      !tunnelGrid?.hasPortalAt(items[start - 1].tx, items[start - 1].ty) &&
       !stationGrid.hasStructureAt(items[start - 1].tx, items[start - 1].ty)
     ) {
       start--;
@@ -874,6 +942,7 @@ function evaluatePath(
       items[end + 1].bit === bit &&
       isShoreOrWater(terrain, items[end + 1].tx, items[end + 1].ty) &&
       !bridgeGrid.hasBridgeAt(items[end + 1].tx, items[end + 1].ty) &&
+      !tunnelGrid?.hasPortalAt(items[end + 1].tx, items[end + 1].ty) &&
       !stationGrid.hasStructureAt(items[end + 1].tx, items[end + 1].ty)
     ) {
       end++;
@@ -919,7 +988,10 @@ function evaluatePath(
 
       let bridgeBlocked = false;
       for (let k = range.start; k <= range.end; k++) {
-        if (bridgeGrid.hasBridgeAt(items[k].tx, items[k].ty)) {
+        if (
+          bridgeGrid.hasBridgeAt(items[k].tx, items[k].ty) ||
+          tunnelGrid?.hasPortalAt(items[k].tx, items[k].ty)
+        ) {
           bridgeBlocked = true;
           break;
         }
@@ -948,6 +1020,24 @@ function evaluatePath(
     }
 
     const item = items[i];
+    const portal = tunnelGrid?.getPortalAt(item.tx, item.ty);
+    if (portal) {
+      const isEndpoint = i === 0 || i === items.length - 1;
+      const portalBit = portal.tunnel.axis === 'x' ? TRACK_X : TRACK_Y;
+      if (!isEndpoint || item.bit !== portalBit) {
+        valid = false;
+        reason = 'bridge';
+      }
+      tracks.push({
+        tx: item.tx,
+        ty: item.ty,
+        bit: item.bit,
+        alreadyBuilt: true
+      });
+      i++;
+      continue;
+    }
+
     if (!canPlaceTrackOnSlope(terrain, item.tx, item.ty, item.bit)) {
       valid = false;
       reason = 'slope';
@@ -1006,7 +1096,8 @@ export function planRailRoute(
   bridgeGrid: BridgeGrid,
   trees: TreeSystem,
   stationGrid: StationGrid,
-  isExternalBuildingAt?: (tx: number, ty: number) => boolean
+  isExternalBuildingAt?: (tx: number, ty: number) => boolean,
+  tunnelGrid?: TunnelGrid
 ): RailPlan {
   const empty: RailPlan = {
     valid: false,
@@ -1025,7 +1116,6 @@ export function planRailRoute(
   const dx = Math.abs(endX - startX);
   const dy = Math.abs(endY - startY);
 
-  // Single tile tap
   if (dx === 0 && dy === 0) {
     return evaluatePath(
       [{ tx: startX, ty: startY }],
@@ -1034,12 +1124,14 @@ export function planRailRoute(
       bridgeGrid,
       trees,
       stationGrid,
-      isExternalBuildingAt
+      isExternalBuildingAt,
+      undefined,
+      undefined,
+      tunnelGrid
     );
   }
 
-  // Direct adjacent 2-tile tap: try clean direct switch/connection first
-  if (dx + dy === 1) {
+  if (dx + dy === 1 && !tunnelGrid?.hasPortalAt(startX, startY) && !tunnelGrid?.hasPortalAt(endX, endY)) {
     const directPlan = evaluatePath(
       [
         { tx: startX, ty: startY },
@@ -1050,14 +1142,16 @@ export function planRailRoute(
       bridgeGrid,
       trees,
       stationGrid,
-      isExternalBuildingAt
+      isExternalBuildingAt,
+      undefined,
+      undefined,
+      tunnelGrid
     );
     if (directPlan.valid) {
       return directPlan;
     }
   }
 
-  // Smart A* obstacle- & slope-avoiding route planner
   const smart = findSmartRailPath(
     startX,
     startY,
@@ -1068,7 +1162,8 @@ export function planRailRoute(
     bridgeGrid,
     trees,
     stationGrid,
-    isExternalBuildingAt
+    isExternalBuildingAt,
+    tunnelGrid
   );
 
   if (smart) {
@@ -1081,17 +1176,23 @@ export function planRailRoute(
       stationGrid,
       isExternalBuildingAt,
       smart.startInDir,
-      smart.endOutDir
+      smart.endOutDir,
+      tunnelGrid
     );
     if (smartPlan.valid) {
       return smartPlan;
     }
   }
 
-  // Fallback geometric preview so the user sees why the route is blocked
   const stepXDir: EdgeDir = endX >= startX ? 'E' : 'W';
   const stepYDir: EdgeDir = endY >= startY ? 'S' : 'N';
-  const startIncoming = getIncomingNeighborEdges(startX, startY, railGrid, bridgeGrid);
+  const startIncoming = getIncomingNeighborEdges(
+    startX,
+    startY,
+    railGrid,
+    bridgeGrid,
+    tunnelGrid
+  );
   let preferStraightFirst = false;
   let preferXFirst = dx >= dy;
 
@@ -1126,7 +1227,10 @@ export function planRailRoute(
     bridgeGrid,
     trees,
     stationGrid,
-    isExternalBuildingAt
+    isExternalBuildingAt,
+    undefined,
+    undefined,
+    tunnelGrid
   );
 }
 
