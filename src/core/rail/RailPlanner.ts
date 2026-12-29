@@ -226,13 +226,37 @@ function buildTTDPath(
 }
 
 /**
- * Only genuinely steep cliffs (height diff >= 2 within one tile) block track placement.
- * Gentle 1-level slopes are allowed just like TTD foundations.
+ * TTD slope rule:
+ * - Flat tile: all 6 track bits allowed.
+ * - Straight X/Y on 1-level slope: allowed only when aligned straight with the slope.
+ * - Diagonal corner cuts (NW/NE/SE/SW) on 1-level slope: allowed ONLY on the flat triangle half.
  */
-function canPlaceTrackOnSlope(grid: TerrainGrid, tx: number, ty: number): boolean {
+function canPlaceTrackOnSlope(grid: TerrainGrid, tx: number, ty: number, bit: TrackBit): boolean {
   const { nw, ne, se, sw } = grid.getTileCorners(tx, ty);
-  return Math.max(nw, ne, se, sw) - Math.min(nw, ne, se, sw) <= 1;
+  const minH = Math.min(nw, ne, se, sw);
+  const maxH = Math.max(nw, ne, se, sw);
+
+  if (maxH === minH) return true;
+  if (maxH - minH >= 2) return false;
+
+  switch (bit) {
+    case TRACK_X:
+      return nw === sw && ne === se;
+    case TRACK_Y:
+      return nw === ne && sw === se;
+    case TRACK_NW:
+      return nw === ne && nw === sw;
+    case TRACK_NE:
+      return ne === nw && ne === se;
+    case TRACK_SE:
+      return se === sw && se === ne;
+    case TRACK_SW:
+      return sw === se && sw === nw;
+    default:
+      return false;
+  }
 }
+
 
 function isShoreOrWater(grid: TerrainGrid, tx: number, ty: number): boolean {
   return grid.getTileMinHeight(tx, ty) <= WATER_LEVEL;
@@ -454,7 +478,7 @@ export function planRailRoute(
     }
 
     const item = items[i];
-    if (!canPlaceTrackOnSlope(terrain, item.tx, item.ty)) {
+    if (!canPlaceTrackOnSlope(terrain, item.tx, item.ty, item.bit)) {
       valid = false;
       reason = 'slope';
     } else if (bridgeGrid.hasBridgeAt(item.tx, item.ty)) {
