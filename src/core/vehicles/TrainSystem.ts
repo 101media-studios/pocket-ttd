@@ -13,6 +13,7 @@ import {
   canReachStation,
   chooseExitToDepot,
   chooseExitToStation,
+  chooseFreeRoamExit,
   edgeToOffset,
   findNearestReachableDepot,
   getExitsFromEdge,
@@ -22,6 +23,7 @@ import {
   type EdgeDir
 } from '../rail/Pathfinder';
 import { RailGrid } from '../rail/RailGrid';
+import { SIGNAL_STOP_PROGRESS, type SignalGrid } from '../rail/SignalGrid';
 import { StationGrid, type Depot } from '../rail/StationGrid';
 import { BridgeGrid } from '../world/BridgeGrid';
 import { TerrainGrid } from '../world/TerrainGrid';
@@ -84,6 +86,10 @@ export interface Train {
   totalWeightTons: number;
   /** True when the locomotive lacks power to climb the current uphill slope */
   stalledOnHill: boolean;
+  /** True when held in front of a red or opposing one-way signal */
+  waitingAtSignal: boolean;
+  /** Seconds spent waiting at the current red signal */
+  signalWaitElapsed: number;
   /** -1 downhill, 0 flat, 1 uphill */
   currentSlope: TrainSlope;
   /** Live multiplier over base annual running cost */
@@ -218,7 +224,6 @@ function detectEffectiveGrade(
     return Math.max(-1, Math.min(1, locoGrade));
   }
 
-  // Trailing wagons still create drag while finishing a climb
   if (train.cars.length > 1) {
     const diff = train.cars[0].elev - train.cars[train.cars.length - 1].elev;
     if (Math.abs(diff) > 0.18) {
@@ -227,6 +232,20 @@ function detectEffectiveGrade(
   }
 
   return 0;
+}
+
+function isSignalBlockingAhead(
+  tx: number,
+  ty: number,
+  enterEdge: EdgeDir,
+  exitEdge: EdgeDir,
+  signalGrid: SignalGrid,
+  trainId: number
+): boolean {
+  if (!signalGrid.hasSignalAt(tx, ty)) return false;
+  if (!signalGrid.allowsTravel(tx, ty, enterEdge, exitEdge)) return true;
+  const blockId = signalGrid.getProtectedBlockForDirection(tx, ty, enterEdge, exitEdge);
+  return blockId > 0 && signalGrid.isBlockOccupied(blockId, trainId);
 }
 
 export class TrainSystem {
@@ -251,7 +270,6 @@ export class TrainSystem {
     return this.trains.filter((tr) => !tr.inDepot && tr.homeDepotId === depotId);
   }
 
-  /** Consumes monthly running costs and updates each train's own annual expense ledger. */
   public consumeMonthlyRunningCosts(): number {
     let total = 0;
     for (const tr of this.trains) {
@@ -323,6 +341,8 @@ export class TrainSystem {
       maxSpeed: loco.maxSpeed,
       totalWeightTons: loco.weightTons,
       stalledOnHill: false,
+      waitingAtSignal: false,
+      signalWaitElapsed: 0,
       currentSlope: 0,
       runningCostMultiplier: 0,
       liveAnnualRunningCost: 0,
@@ -485,6 +505,8 @@ export class TrainSystem {
     if (!train || train.inDepot) return false;
     train.state = 'running';
     train.stalledOnHill = false;
+    train.waitingAtSignal = false;
+    train.signalWaitElapsed = 0;
     train.loadingElapsed = 0;
     train.reverseAfterLoad = false;
     train.speed = Math.min(train.speed, 0.45);
@@ -497,7 +519,8 @@ export class TrainSystem {
     terrain: TerrainGrid,
     railGrid: RailGrid,
     bridgeGrid: BridgeGrid,
-    stationGrid: StationGrid
+    stationGrid: StationGrid,
+    signalGrid?: SignalGrid
   ): 'sent' | 'cancelled' | 'unreachable' | 'in_depot' {
     const train = this.getTrainById(trainId);
     if (!train || train.inDepot) return 'in_depot';
@@ -524,7 +547,9 @@ export class TrainSystem {
       terrain,
       railGrid,
       bridgeGrid,
-      stationGrid
+      stationGrid,
+      signalGrid,
+      train.id
     );
 
     if (!found) return 'unreachable';
@@ -537,6 +562,8 @@ export class TrainSystem {
     if (found.reverseImmediately) {
       train.state = 'running';
       train.stalledOnHill = false;
+      train.waitingAtSignal = false;
+      train.signalWaitElapsed = 0;
       train.loadingElapsed = 0;
       train.reverseAfterLoad = false;
       train.speed = Math.min(train.speed, 0.45);
@@ -578,6 +605,8 @@ export class TrainSystem {
     );
     train.speed = Math.min(0.6, train.maxSpeed);
     train.stalledOnHill = false;
+    train.waitingAtSignal = false;
+    train.signalWaitElapsed = 0;
     train.currentSlope = 0;
     train.runningCostMultiplier = ECONOMY.trainOperation.costMultiplierFlat;
     train.liveAnnualRunningCost = Math.round(
@@ -623,6 +652,8 @@ export class TrainSystem {
     train.state = 'in_depot';
     train.speed = 0;
     train.stalledOnHill = false;
+    train.waitingAtSignal = false;
+    train.signalWaitElapsed = 0;
     train.currentSlope = 0;
     train.runningCostMultiplier = 0;
     train.liveAnnualRunningCost = 0;
@@ -641,6 +672,7 @@ export class TrainSystem {
     railGrid: RailGrid,
     bridgeGrid: BridgeGrid,
     stationGrid: StationGrid,
+    signalGrid: SignalGrid,
     currentDay: number,
     stationCargo: StationCargoSystem,
     industrySystem: IndustrySystem,
@@ -648,6 +680,9 @@ export class TrainSystem {
     onDeliveryRevenue?: (amount: number, trainId: number) => void
   ): void {
     if (dt <= 0) return;
+
+    // Refresh block occupancy before moving trains so reservations start from current positions
+    signalGrid.updateOccupancy(this.trains);
 
     const op = ECONOMY.trainOperation;
     const simSecondsPerYear = 12 * ECONOMY.secondsPerMonthAt1x;
@@ -673,6 +708,8 @@ export class TrainSystem {
         train.speed = 0;
         train.currentSlope = 0;
         train.stalledOnHill = false;
+        train.waitingAtSignal = false;
+        train.signalWaitElapsed = 0;
         train.runningCostMultiplier = op.costMultiplierIdle;
         train.liveAnnualRunningCost = Math.round(baseAnnualCost * train.runningCostMultiplier);
         train.accruedRunningCost += (train.liveAnnualRunningCost / simSecondsPerYear) * dt;
@@ -712,7 +749,9 @@ export class TrainSystem {
                 terrain,
                 railGrid,
                 bridgeGrid,
-                stationGrid
+                stationGrid,
+                signalGrid,
+                train.id
               );
               if (!fwdOk) {
                 const tail = this.getTailSample(train);
@@ -724,7 +763,9 @@ export class TrainSystem {
                   terrain,
                   railGrid,
                   bridgeGrid,
-                  stationGrid
+                  stationGrid,
+                  signalGrid,
+                  train.id
                 );
                 if (revOk) shouldReverse = true;
               }
@@ -736,6 +777,43 @@ export class TrainSystem {
           }
         }
         continue;
+      }
+
+      // If currently held at a red signal, check whether the block ahead has cleared
+      if (train.waitingAtSignal) {
+        const canProceed =
+          !signalGrid.hasSignalAt(train.tx, train.ty) ||
+          signalGrid.tryPassSignal(
+            train.tx,
+            train.ty,
+            train.enterEdge,
+            train.exitEdge,
+            train.id
+          );
+
+        if (!canProceed) {
+          train.speed = 0;
+          train.currentSlope = 0;
+          train.stalledOnHill = false;
+          train.signalWaitElapsed += dt;
+          train.runningCostMultiplier = ECONOMY.signals.waitCostMultiplier;
+          train.liveAnnualRunningCost = Math.round(
+            baseAnnualCost * train.runningCostMultiplier
+          );
+          train.accruedRunningCost += (train.liveAnnualRunningCost / simSecondsPerYear) * dt;
+          this.updateCarPoses(train, terrain, bridgeGrid);
+          continue;
+        }
+
+        // Signal turned green: claim block and nudge past the signal stop line
+        train.waitingAtSignal = false;
+        train.signalWaitElapsed = 0;
+        if (train.progress <= SIGNAL_STOP_PROGRESS) {
+          const nudge = SIGNAL_STOP_PROGRESS + 0.002 - train.progress;
+          train.progress += nudge;
+          train.totalDist += nudge;
+        }
+        train.speed = Math.min(0.32, train.maxSpeed);
       }
 
       // Compute slope physics, stall check, target speed & dynamic running cost multiplier
@@ -756,12 +834,10 @@ export class TrainSystem {
         const pullRatio = powerHp / Math.max(1, requiredUphillHp);
 
         if (pullRatio < op.uphillStallRatio) {
-          // Overloaded on hill: locomotive stalls to a stop!
           train.stalledOnHill = true;
           targetSpeed = 0;
           costMult = op.costMultiplierStalled;
         } else {
-          // Scales smoothly from minUphillSpeedRatio right above stall up to 85% max speed
           const norm = Math.min(1, (pullRatio - op.uphillStallRatio) / 0.85);
           const uphillRatio = op.minUphillSpeedRatio + norm * (0.85 - op.minUphillSpeedRatio);
           targetSpeed = baseSpeedLimit * uphillRatio;
@@ -774,6 +850,51 @@ export class TrainSystem {
         costMult = op.costMultiplierDownhill;
       } else {
         costMult = op.costMultiplierFlat + loadRatio * op.cargoFlatCostBonus;
+      }
+
+      // Smoothly brake when approaching a red or opposing 1-way signal on this or the next tile
+      if (
+        train.progress < SIGNAL_STOP_PROGRESS &&
+        isSignalBlockingAhead(
+          train.tx,
+          train.ty,
+          train.enterEdge,
+          train.exitEdge,
+          signalGrid,
+          train.id
+        )
+      ) {
+        const rem = Math.max(0, SIGNAL_STOP_PROGRESS - train.progress);
+        const brakeLimit = Math.max(0.18, Math.sqrt(2 * op.decelRate * rem));
+        targetSpeed = Math.min(targetSpeed, brakeLimit);
+      } else {
+        const [aheadTx, aheadTy] = stepTile(train.tx, train.ty, train.exitEdge);
+        if (signalGrid.hasSignalAt(aheadTx, aheadTy)) {
+          const aheadEnter = oppositeEdge(train.exitEdge);
+          const aheadExits = getExitsFromEdge(
+            aheadTx,
+            aheadTy,
+            aheadEnter,
+            railGrid,
+            bridgeGrid,
+            stationGrid
+          );
+          if (
+            aheadExits.length === 1 &&
+            isSignalBlockingAhead(
+              aheadTx,
+              aheadTy,
+              aheadEnter,
+              aheadExits[0],
+              signalGrid,
+              train.id
+            )
+          ) {
+            const rem = 1 - train.progress + SIGNAL_STOP_PROGRESS;
+            const brakeLimit = Math.max(0.24, Math.sqrt(2 * op.decelRate * rem));
+            targetSpeed = Math.min(targetSpeed, brakeLimit);
+          }
+        }
       }
 
       if (train.speed < targetSpeed) {
@@ -790,9 +911,41 @@ export class TrainSystem {
         continue;
       }
 
+      const prevProgress = train.progress;
       const stepDist = train.speed * dt;
       train.progress += stepDist;
       train.totalDist += stepDist;
+
+      // Check signal stop line when crossing SIGNAL_STOP_PROGRESS on the current tile
+      if (
+        signalGrid.hasSignalAt(train.tx, train.ty) &&
+        prevProgress <= SIGNAL_STOP_PROGRESS &&
+        train.progress >= SIGNAL_STOP_PROGRESS
+      ) {
+        if (
+          !signalGrid.tryPassSignal(
+            train.tx,
+            train.ty,
+            train.enterEdge,
+            train.exitEdge,
+            train.id
+          )
+        ) {
+          const overshoot = train.progress - SIGNAL_STOP_PROGRESS;
+          train.progress = SIGNAL_STOP_PROGRESS;
+          train.totalDist -= overshoot;
+          train.speed = 0;
+          train.waitingAtSignal = true;
+          train.signalWaitElapsed = 0;
+          this.updateCarPoses(train, terrain, bridgeGrid);
+          continue;
+        }
+        if (train.progress <= SIGNAL_STOP_PROGRESS) {
+          const nudge = SIGNAL_STOP_PROGRESS + 0.002 - train.progress;
+          train.progress += nudge;
+          train.totalDist += nudge;
+        }
+      }
 
       if (train.enteringDepotId !== null && train.progress >= 0.5) {
         const dep = stationGrid.getDepotById(train.enteringDepotId);
@@ -914,7 +1067,9 @@ export class TrainSystem {
               terrain,
               railGrid,
               bridgeGrid,
-              stationGrid
+              stationGrid,
+              signalGrid,
+              train.id
             );
           } else if (train.orders.length > 0) {
             const targetStationId = train.orders[train.currentOrderIndex].stationId;
@@ -927,11 +1082,22 @@ export class TrainSystem {
               terrain,
               railGrid,
               bridgeGrid,
-              stationGrid
+              stationGrid,
+              signalGrid,
+              train.id
             );
           } else {
-            const straightExit = oppositeEdge(nextEnter);
-            chosenExit = exits.includes(straightExit) ? straightExit : exits[0];
+            chosenExit = chooseFreeRoamExit(
+              nextTx,
+              nextTy,
+              nextEnter,
+              exits,
+              railGrid,
+              bridgeGrid,
+              stationGrid,
+              signalGrid,
+              train.id
+            );
           }
 
           const prevStation = stationGrid.getStationAt(train.tx, train.ty);
@@ -951,6 +1117,30 @@ export class TrainSystem {
           train.ty = nextTy;
           train.enterEdge = nextEnter;
           train.exitEdge = chosenExit;
+
+          // Guard against jumping past a signal on the newly entered tile at 2x/4x speed
+          if (
+            signalGrid.hasSignalAt(train.tx, train.ty) &&
+            train.progress >= SIGNAL_STOP_PROGRESS
+          ) {
+            if (
+              !signalGrid.tryPassSignal(
+                train.tx,
+                train.ty,
+                train.enterEdge,
+                train.exitEdge,
+                train.id
+              )
+            ) {
+              const overshoot = train.progress - SIGNAL_STOP_PROGRESS;
+              train.progress = SIGNAL_STOP_PROGRESS;
+              train.totalDist -= overshoot;
+              train.speed = 0;
+              train.waitingAtSignal = true;
+              train.signalWaitElapsed = 0;
+              break;
+            }
+          }
         }
       }
 
