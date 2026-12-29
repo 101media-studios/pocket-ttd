@@ -138,6 +138,13 @@ export const en = {
     statusStalled: 'Stalled on uphill (too heavy!)',
     stalledWarning:
       'Too heavy for this hill! Reverse back to a depot and remove wagons or use a stronger locomotive.',
+    statusWaitingSignal: 'Waiting at red signal ({seconds}s)',
+    deadlockWarning:
+      'Long wait at signal — possible deadlock! Add a passing siding or tap Reverse.',
+    statusCrashed: 'Crashed! Clearing wreck ({seconds}s)',
+    crashedWarning:
+      'Destroyed in a collision! Wreckage blocks this signal block until cleared.',
+    crashToast: 'Train crash! Train {a} & Train {b} collided!',
     statusHeadingDepot: 'To Depot #{id} · {speed} km/h',
     statusLoading: 'Loading at {station}',
     statusRunningTo: 'To {station} · {speed} km/h',
