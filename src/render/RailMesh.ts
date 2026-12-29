@@ -229,7 +229,7 @@ export class RailMesh {
     }
 
     // Ballast bed
-    const ballast = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.05, len + 0.04), this.ballastMat);
+    const ballast = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.05, len + 0.14), this.ballastMat);
     segGroup.add(ballast);
 
     // Wooden sleepers
@@ -242,7 +242,7 @@ export class RailMesh {
     }
 
     // Two parallel steel rails
-    const railGeo = new THREE.BoxGeometry(0.045, 0.045, len + 0.03);
+    const railGeo = new THREE.BoxGeometry(0.045, 0.045, len + 0.12);
     const leftRail = new THREE.Mesh(railGeo, this.railMat);
     leftRail.position.set(-0.11, 0.055, 0);
     const rightRail = new THREE.Mesh(railGeo.clone(), this.railMat);
