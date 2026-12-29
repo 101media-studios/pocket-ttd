@@ -23,51 +23,38 @@ const ALL_BITS: readonly TrackBit[] = [
   TRACK_SW
 ];
 
-function getBitEndpoints(bit: TrackBit): [[number, number], [number, number]] {
+const RAIL_HALF_GAUGE = 0.11;
+const CURVE_STEPS = 4;
+
+interface CurveDef {
+  cu: number;
+  cv: number;
+  startAngle: number;
+  endAngle: number;
+}
+
+function getCurveDef(bit: TrackBit): CurveDef | null {
   switch (bit) {
-    case TRACK_X:
-      return [
-        [0, 0.5],
-        [1, 0.5]
-      ];
-    case TRACK_Y:
-      return [
-        [0.5, 0],
-        [0.5, 1]
-      ];
     case TRACK_NW:
-      return [
-        [0.5, 0],
-        [0, 0.5]
-      ];
+      return { cu: 0, cv: 0, startAngle: 0, endAngle: Math.PI * 0.5 };
     case TRACK_NE:
-      return [
-        [0.5, 0],
-        [1, 0.5]
-      ];
+      return { cu: 1, cv: 0, startAngle: Math.PI * 0.5, endAngle: Math.PI };
     case TRACK_SE:
-      return [
-        [0.5, 1],
-        [1, 0.5]
-      ];
+      return { cu: 1, cv: 1, startAngle: Math.PI, endAngle: Math.PI * 1.5 };
     case TRACK_SW:
-      return [
-        [0.5, 1],
-        [0, 0.5]
-      ];
-      default:
-      return [
-        [0, 0.5],
-        [1, 0.5]
-      ];
+      return { cu: 0, cv: 1, startAngle: Math.PI * 1.5, endAngle: Math.PI * 2 };
+    default:
+      return null;
   }
 }
 
 function sampleTileHeight(grid: TerrainGrid, tx: number, ty: number, u: number, v: number): number {
+  const cu = Math.max(0, Math.min(1, u));
+  const cv = Math.max(0, Math.min(1, v));
   const { nw, ne, se, sw } = grid.getTileCorners(tx, ty);
-  const top = nw * (1 - u) + ne * u;
-  const bottom = sw * (1 - u) + se * u;
-  return (top * (1 - v) + bottom * v) * HEIGHT_SCALE;
+  const top = nw * (1 - cu) + ne * cu;
+  const bottom = sw * (1 - cu) + se * cu;
+  return (top * (1 - cv) + bottom * cv) * HEIGHT_SCALE;
 }
 
 export class RailMesh {
@@ -109,7 +96,6 @@ export class RailMesh {
   public rebuild(terrain: TerrainGrid, railGrid: RailGrid, bridgeGrid: BridgeGrid): void {
     this.clearGroup(this.builtGroup);
 
-    // Build ground tracks
     for (let ty = 0; ty < railGrid.height; ty++) {
       for (let tx = 0; tx < railGrid.width; tx++) {
         const mask = railGrid.getBits(tx, ty);
@@ -123,7 +109,6 @@ export class RailMesh {
       }
     }
 
-    // Build bridges
     for (const span of bridgeGrid.getAllSpans()) {
       this.addBridgeSpan(this.builtGroup, span, false, true);
     }
@@ -187,6 +172,32 @@ export class RailMesh {
     }
   }
 
+  private addBeam(
+    target: THREE.Group,
+    p0: THREE.Vector3,
+    p1: THREE.Vector3,
+    width: number,
+    height: number,
+    pad: number,
+    material: THREE.Material
+  ): void {
+    const dir = p1.clone().sub(p0);
+    const len = dir.length();
+    if (len < 0.005) return;
+
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, len + pad), material);
+    mesh.position.copy(p0).add(p1).multiplyScalar(0.5);
+
+    const yaw = Math.atan2(dir.x, dir.z);
+    const horizLen = Math.hypot(dir.x, dir.z);
+    const pitch = -Math.atan2(dir.y, Math.max(0.001, horizLen));
+    mesh.rotation.order = 'YXZ';
+    mesh.rotation.y = yaw;
+    mesh.rotation.x = pitch;
+
+    target.add(mesh);
+  }
+
   private addTrackSegment(
     target: THREE.Group,
     terrain: TerrainGrid,
@@ -196,25 +207,20 @@ export class RailMesh {
     isGhost: boolean,
     isOk: boolean
   ): void {
-    const [[u0, v0], [u1, v1]] = getBitEndpoints(bit);
-    const p0 = new THREE.Vector3(tx + u0, sampleTileHeight(terrain, tx, ty, u0, v0), ty + v0);
-    const p1 = new THREE.Vector3(tx + u1, sampleTileHeight(terrain, tx, ty, u1, v1), ty + v1);
+    const curve = getCurveDef(bit);
+    if (curve) {
+      this.addCurvedTrack(target, terrain, tx, ty, curve, isGhost, isOk);
+      return;
+    }
 
-    const mid = p0.clone().add(p1).multiplyScalar(0.5);
-    const dir = p1.clone().sub(p0);
-    const len = dir.length();
-    if (len < 0.01) return;
+    const isX = bit === TRACK_X;
+    const u0 = isX ? 0 : 0.5;
+    const v0 = isX ? 0.5 : 0;
+    const u1 = isX ? 1 : 0.5;
+    const v1 = isX ? 0.5 : 1;
 
-    const segGroup = new THREE.Group();
-    segGroup.position.copy(mid);
-    segGroup.position.y += 0.035;
-
-    const yaw = Math.atan2(dir.x, dir.z);
-    const horizLen = Math.hypot(dir.x, dir.z);
-    const pitch = -Math.atan2(dir.y, Math.max(0.001, horizLen));
-    segGroup.rotation.order = 'YXZ';
-    segGroup.rotation.y = yaw;
-    segGroup.rotation.x = pitch;
+    const p0 = new THREE.Vector3(tx + u0, sampleTileHeight(terrain, tx, ty, u0, v0) + 0.035, ty + v0);
+    const p1 = new THREE.Vector3(tx + u1, sampleTileHeight(terrain, tx, ty, u1, v1) + 0.035, ty + v1);
 
     if (isGhost) {
       const ghostMat = new THREE.MeshBasicMaterial({
@@ -222,34 +228,105 @@ export class RailMesh {
         transparent: true,
         opacity: 0.65
       });
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, len + 0.04), ghostMat);
-      segGroup.add(strip);
-      target.add(segGroup);
+      this.addBeam(target, p0, p1, 0.42, 0.08, 0.02, ghostMat);
       return;
     }
 
     // Ballast bed
-    const ballast = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.05, len + 0.14), this.ballastMat);
-    segGroup.add(ballast);
+    this.addBeam(target, p0, p1, 0.44, 0.045, 0.02, this.ballastMat);
 
     // Wooden sleepers
-    const sleeperCount = len > 0.85 ? 4 : 3;
+    const sleeperCount = 4;
+    const dir = p1.clone().sub(p0);
+    const yaw = Math.atan2(dir.x, dir.z);
+    const horizLen = Math.hypot(dir.x, dir.z);
+    const pitch = -Math.atan2(dir.y, Math.max(0.001, horizLen));
+
     for (let i = 0; i < sleeperCount; i++) {
-      const t = (i + 0.5) / sleeperCount - 0.5;
+      const f = (i + 0.5) / sleeperCount;
+      const pos = p0.clone().lerp(p1, f);
+      pos.y += 0.03;
       const sleeper = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.03, 0.07), this.sleeperMat);
-      sleeper.position.set(0, 0.03, t * len);
-      segGroup.add(sleeper);
+      sleeper.position.copy(pos);
+      sleeper.rotation.order = 'YXZ';
+      sleeper.rotation.y = yaw;
+      sleeper.rotation.x = pitch;
+      target.add(sleeper);
     }
 
-    // Two parallel steel rails
-    const railGeo = new THREE.BoxGeometry(0.045, 0.045, len + 0.12);
-    const leftRail = new THREE.Mesh(railGeo, this.railMat);
-    leftRail.position.set(-0.11, 0.055, 0);
-    const rightRail = new THREE.Mesh(railGeo.clone(), this.railMat);
-    rightRail.position.set(0.11, 0.055, 0);
-    segGroup.add(leftRail, rightRail);
+    // Two parallel steel rails (exact tile length so they meet curves flush)
+    const offsetX = isX ? 0 : RAIL_HALF_GAUGE;
+    const offsetZ = isX ? RAIL_HALF_GAUGE : 0;
 
-    target.add(segGroup);
+    const l0 = new THREE.Vector3(p0.x - offsetX, p0.y + 0.055, p0.z - offsetZ);
+    const l1 = new THREE.Vector3(p1.x - offsetX, p1.y + 0.055, p1.z - offsetZ);
+    const r0 = new THREE.Vector3(p0.x + offsetX, p0.y + 0.055, p0.z + offsetZ);
+    const r1 = new THREE.Vector3(p1.x + offsetX, p1.y + 0.055, p1.z + offsetZ);
+
+    this.addBeam(target, l0, l1, 0.045, 0.045, 0.01, this.railMat);
+    this.addBeam(target, r0, r1, 0.045, 0.045, 0.01, this.railMat);
+  }
+
+  private addCurvedTrack(
+    target: THREE.Group,
+    terrain: TerrainGrid,
+    tx: number,
+    ty: number,
+    curve: CurveDef,
+    isGhost: boolean,
+    isOk: boolean
+  ): void {
+    const sampleArc = (t: number, radius: number, yLift: number): THREE.Vector3 => {
+      const a = curve.startAngle + (curve.endAngle - curve.startAngle) * t;
+      const u = curve.cu + Math.cos(a) * radius;
+      const v = curve.cv + Math.sin(a) * radius;
+      return new THREE.Vector3(tx + u, sampleTileHeight(terrain, tx, ty, u, v) + yLift, ty + v);
+    };
+
+    if (isGhost) {
+      for (let i = 0; i < CURVE_STEPS; i++) {
+        const p0 = sampleArc(i / CURVE_STEPS, 0.5, 0.04);
+        const p1 = sampleArc((i + 1) / CURVE_STEPS, 0.5, 0.04);
+        const ghostMat = new THREE.MeshBasicMaterial({
+          color: isOk ? 0x38bdf8 : 0xef4444,
+          transparent: true,
+          opacity: 0.65
+        });
+        this.addBeam(target, p0, p1, 0.42, 0.08, 0.04, ghostMat);
+      }
+      return;
+    }
+
+    const innerR = 0.5 - RAIL_HALF_GAUGE;
+    const outerR = 0.5 + RAIL_HALF_GAUGE;
+
+    for (let i = 0; i < CURVE_STEPS; i++) {
+      const t0 = i / CURVE_STEPS;
+      const t1 = (i + 1) / CURVE_STEPS;
+
+      // Ballast segment along centerline
+      const b0 = sampleArc(t0, 0.5, 0.035);
+      const b1 = sampleArc(t1, 0.5, 0.035);
+      this.addBeam(target, b0, b1, 0.44, 0.045, 0.04, this.ballastMat);
+
+      // Sleeper at midpoint of segment
+      const mid = b0.clone().add(b1).multiplyScalar(0.5);
+      mid.y += 0.03;
+      const dir = b1.clone().sub(b0);
+      const sleeper = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.03, 0.07), this.sleeperMat);
+      sleeper.position.copy(mid);
+      sleeper.rotation.y = Math.atan2(dir.x, dir.z);
+      target.add(sleeper);
+
+      // Concentric inner and outer steel rails (zero overshoot, zero outer gap)
+      const in0 = sampleArc(t0, innerR, 0.09);
+      const in1 = sampleArc(t1, innerR, 0.09);
+      const out0 = sampleArc(t0, outerR, 0.09);
+      const out1 = sampleArc(t1, outerR, 0.09);
+
+      this.addBeam(target, in0, in1, 0.045, 0.045, 0.015, this.railMat);
+      this.addBeam(target, out0, out1, 0.045, 0.045, 0.015, this.railMat);
+    }
   }
 
   private addBridgeSpan(
@@ -286,7 +363,6 @@ export class RailMesh {
       return;
     }
 
-    // 1930s wooden trestle deck + side railings
     const deck = new THREE.Mesh(
       new THREE.BoxGeometry(0.56, 0.12, lenTiles + 0.08),
       this.woodBridgeMat
@@ -300,15 +376,13 @@ export class RailMesh {
     rightSide.position.set(0.27, 0.1, 0);
     bridgeGroup.add(leftSide, rightSide);
 
-    // Steel rails on top of the bridge
     const railGeo = new THREE.BoxGeometry(0.045, 0.045, lenTiles + 0.08);
     const leftRail = new THREE.Mesh(railGeo, this.railMat);
-    leftRail.position.set(-0.11, 0.08, 0);
+    leftRail.position.set(-RAIL_HALF_GAUGE, 0.08, 0);
     const rightRail = new THREE.Mesh(railGeo.clone(), this.railMat);
-    rightRail.position.set(0.11, 0.08, 0);
+    rightRail.position.set(RAIL_HALF_GAUGE, 0.08, 0);
     bridgeGroup.add(leftRail, rightRail);
 
-    // Wooden trestle pillars reaching down to riverbed
     const pillarHeight = deckY + 0.4;
     for (let i = 0; i <= lenTiles; i++) {
       const zOff = -lenTiles * 0.5 + i;
