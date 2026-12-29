@@ -52,6 +52,19 @@ export const ECONOMY = {
     depot: 350
   },
 
+  road: {
+    roadTile: 35,
+    crossingLight: 120,
+    tunnelTile: 130,
+    bridges: {
+      wood: 120,
+      steel: 220,
+      concrete: 340
+    },
+    stationTile: 110,
+    depot: 240
+  },
+
   terrain: {
     terraformCorner: 80,
     clearTree: 25
@@ -61,6 +74,8 @@ export const ECONOMY = {
     railTile: 25,
     signal: 20,
     tunnelTile: 45,
+    roadTile: 15,
+    crossingLight: 20,
     bridgeTile: 40,
     station: 120,
     depot: 90,
