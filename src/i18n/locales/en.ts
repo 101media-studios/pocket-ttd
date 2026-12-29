@@ -1,0 +1,35 @@
+export const en = {
+  app: {
+    title: 'Pocket Transport Tycoon'
+  },
+  hud: {
+    pause: 'Pause',
+    speed1x: '1x',
+    speed2x: '2x',
+    speed4x: '4x',
+    rotate: 'Rotate',
+    grid: 'Grid',
+    newMap: 'New Map',
+    tileInfo: 'Tile ({x}, {y}) · Elev {h}'
+  },
+  tools: {
+    inspect: 'Inspect',
+    rail: 'Rail',
+    terraform: 'Terraform',
+    signal: 'Signal',
+    station: 'Station',
+    depot: 'Depot',
+    finance: 'Finance'
+  },
+  terrain: {
+    water: 'Water',
+    flat: 'Flat',
+    slope: 'Slope'
+  }
+} as const;
+
+type DeepString<T> = {
+  [K in keyof T]: T[K] extends string ? string : DeepString<T[K]>;
+};
+
+export type TranslationDict = DeepString<typeof en>;
