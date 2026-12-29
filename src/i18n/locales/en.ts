@@ -15,6 +15,10 @@ export const en = {
     raise: 'Raise',
     lower: 'Lower',
     notEnoughCash: 'Not enough cash',
+    selectEndTile: 'Tap end tile for track',
+    blockedSlope: 'Slope too steep',
+    blockedWater: 'Cannot cross water here',
+    blockedBridge: 'Blocked by bridge',
     tileInfo: 'Tile ({x}, {y}) · Elev {h}'
   },
   tools: {
