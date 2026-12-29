@@ -2,15 +2,18 @@ import { ECONOMY } from '../../data/economy';
 import type { EdgeDir } from '../rail/Pathfinder';
 import { RailGrid } from '../rail/RailGrid';
 import { StationGrid } from '../rail/StationGrid';
+import type { RoadGrid } from '../road/RoadGrid';
 import { BridgeGrid } from './BridgeGrid';
 import { TerrainGrid } from './TerrainGrid';
 
 export type TunnelAxis = 'x' | 'y';
+export type TunnelMode = 'rail' | 'road';
 
 export const MAX_TUNNEL_LENGTH = 22;
 
 export interface TunnelSpan {
   id: number;
+  mode: TunnelMode;
   axis: TunnelAxis;
   /** Normalized start portal (startX <= endX and startY <= endY) */
   startX: number;
@@ -18,14 +21,14 @@ export interface TunnelSpan {
   /** Normalized end portal */
   endX: number;
   endY: number;
-  /** Track floor elevation matching the outer edge of both portals */
+  /** Floor elevation matching the outer edge of both portals */
   elevation: number;
 }
 
 export interface TunnelPortalInfo {
   tunnel: TunnelSpan;
   role: 'start' | 'end';
-  /** Edge facing outside the hillside where surface tracks connect */
+  /** Edge facing outside the hillside where surface tracks/roads connect */
   outerEdge: EdgeDir;
   /** Edge facing inside the mountain bore */
   innerEdge: EdgeDir;
@@ -43,11 +46,10 @@ export type TunnelInvalidReason =
 export interface TunnelPlan {
   valid: boolean;
   reason?: TunnelInvalidReason;
+  mode: TunnelMode;
   axis: TunnelAxis;
-  /** Entrance tile tapped by the player */
   entranceX: number;
   entranceY: number;
-  /** Exit tile on the far side of the hill */
   exitX: number;
   exitY: number;
   startX: number;
@@ -68,9 +70,6 @@ interface SlopeOrientation {
   baseElev: number;
 }
 
-/**
- * Detects if (tx, ty) is a clean 1-level straight slope rising into a hill.
- */
 function detectPortalSlope(
   terrain: TerrainGrid,
   tx: number,
@@ -82,49 +81,17 @@ function detectPortalSlope(
   const maxH = Math.max(nw, ne, se, sw);
   if (maxH - minH !== 1) return null;
 
-  // West-facing slope rising East (+X)
   if (nw === minH && sw === minH && ne === maxH && se === maxH) {
-    return {
-      axis: 'x',
-      outerEdge: 'W',
-      innerEdge: 'E',
-      dx: 1,
-      dy: 0,
-      baseElev: minH
-    };
+    return { axis: 'x', outerEdge: 'W', innerEdge: 'E', dx: 1, dy: 0, baseElev: minH };
   }
-  // East-facing slope rising West (-X)
   if (ne === minH && se === minH && nw === maxH && sw === maxH) {
-    return {
-      axis: 'x',
-      outerEdge: 'E',
-      innerEdge: 'W',
-      dx: -1,
-      dy: 0,
-      baseElev: minH
-    };
+    return { axis: 'x', outerEdge: 'E', innerEdge: 'W', dx: -1, dy: 0, baseElev: minH };
   }
-  // North-facing slope rising South (+Y)
   if (nw === minH && ne === minH && sw === maxH && se === maxH) {
-    return {
-      axis: 'y',
-      outerEdge: 'N',
-      innerEdge: 'S',
-      dx: 0,
-      dy: 1,
-      baseElev: minH
-    };
+    return { axis: 'y', outerEdge: 'N', innerEdge: 'S', dx: 0, dy: 1, baseElev: minH };
   }
-  // South-facing slope rising North (-Y)
   if (sw === minH && se === minH && nw === maxH && ne === maxH) {
-    return {
-      axis: 'y',
-      outerEdge: 'S',
-      innerEdge: 'N',
-      dx: 0,
-      dy: -1,
-      baseElev: minH
-    };
+    return { axis: 'y', outerEdge: 'S', innerEdge: 'N', dx: 0, dy: -1, baseElev: minH };
   }
 
   return null;
@@ -160,12 +127,17 @@ export class TunnelGrid {
       : span.endY - span.startY + 1;
   }
 
-  public getPortalAt(tx: number, ty: number): TunnelPortalInfo | undefined {
+  public getPortalAt(
+    tx: number,
+    ty: number,
+    modeFilter?: TunnelMode
+  ): TunnelPortalInfo | undefined {
     if (!this.isValid(tx, ty)) return undefined;
     const id = this.portalMap.get(ty * this.width + tx);
     if (id === undefined) return undefined;
     const tunnel = this.tunnels.get(id);
     if (!tunnel) return undefined;
+    if (modeFilter !== undefined && tunnel.mode !== modeFilter) return undefined;
 
     const isStart = tx === tunnel.startX && ty === tunnel.startY;
     if (tunnel.axis === 'x') {
@@ -184,8 +156,8 @@ export class TunnelGrid {
     };
   }
 
-  public hasPortalAt(tx: number, ty: number): boolean {
-    return this.getPortalAt(tx, ty) !== undefined;
+  public hasPortalAt(tx: number, ty: number, modeFilter?: TunnelMode): boolean {
+    return this.getPortalAt(tx, ty, modeFilter) !== undefined;
   }
 
   public getOppositePortal(
@@ -204,17 +176,15 @@ export class TunnelGrid {
       : { tx: tunnel.startX, ty: tunnel.startY, outerEdge: 'N', innerEdge: 'S' };
   }
 
-  /**
-   * Returns any tunnel (portal or underground interior) whose footprint covers (tx, ty)
-   * at approximately `elev` (within 0.35 height units).
-   */
   public getTunnelAtElevation(
     tx: number,
     ty: number,
-    elev: number
+    elev: number,
+    modeFilter?: TunnelMode
   ): TunnelSpan | undefined {
     if (!this.isValid(tx, ty)) return undefined;
     for (const tun of this.tunnels.values()) {
+      if (modeFilter !== undefined && tun.mode !== modeFilter) continue;
       if (Math.abs(tun.elevation - elev) > 0.35) continue;
       if (
         tx >= tun.startX &&
@@ -228,14 +198,15 @@ export class TunnelGrid {
     return undefined;
   }
 
-  /**
-   * Returns true when world pose (wx, wz, elev) is inside a tunnel bore past the
-   * stone portal mouth, so renderers can hide cars and suppress smoke puffs underground.
-   */
-  public isPoseUnderground(wx: number, wz: number, elev: number): boolean {
+  public isPoseUnderground(
+    wx: number,
+    wz: number,
+    elev: number,
+    modeFilter?: TunnelMode
+  ): boolean {
     const tx = Math.floor(wx);
     const ty = Math.floor(wz);
-    const tun = this.getTunnelAtElevation(tx, ty, elev);
+    const tun = this.getTunnelAtElevation(tx, ty, elev, modeFilter);
     if (!tun) return false;
 
     if (tun.axis === 'x') {
@@ -248,11 +219,6 @@ export class TunnelGrid {
     return wz > minW && wz < maxW;
   }
 
-  /**
-   * Checks whether terraforming tile (tx, ty) to a new minimum corner height `newTileMinH`
-   * is safe: portal tiles are completely locked, and interior tiles must retain >= 1 level
-   * of earth cover above any underground tunnel.
-   */
   public allowsTileTerraform(tx: number, ty: number, newTileMinH: number): boolean {
     if (this.hasPortalAt(tx, ty)) return false;
     for (const tun of this.tunnels.values()) {
@@ -276,8 +242,12 @@ export class TunnelGrid {
     bridgeGrid: BridgeGrid,
     stationGrid: StationGrid,
     hasSignalAt?: (x: number, y: number) => boolean,
-    isExternalBuildingAt?: (x: number, y: number) => boolean
+    isExternalBuildingAt?: (x: number, y: number) => boolean,
+    mode: TunnelMode = 'rail',
+    roadGrid?: RoadGrid
   ): TunnelPlan {
+    const tileCost = mode === 'road' ? ECONOMY.road.tunnelTile : ECONOMY.rail.tunnelTile;
+
     const makeInvalid = (
       reason: TunnelInvalidReason,
       axis: TunnelAxis = 'x',
@@ -293,6 +263,7 @@ export class TunnelGrid {
       return {
         valid: false,
         reason,
+        mode,
         axis,
         entranceX: tx,
         entranceY: ty,
@@ -304,7 +275,7 @@ export class TunnelGrid {
         endY,
         elevation: elev,
         length,
-        totalCost: length * ECONOMY.rail.tunnelTile
+        totalCost: length * tileCost
       };
     };
 
@@ -318,6 +289,7 @@ export class TunnelGrid {
     const isPortalTileBlocked = (px: number, py: number): boolean =>
       this.hasPortalAt(px, py) ||
       railGrid.hasTrack(px, py) ||
+      Boolean(roadGrid?.hasRoad(px, py)) ||
       bridgeGrid.hasBridgeAt(px, py) ||
       stationGrid.hasStructureAt(px, py) ||
       Boolean(hasSignalAt?.(px, py)) ||
@@ -373,11 +345,9 @@ export class TunnelGrid {
 
       const cMin = terrain.getTileMinHeight(cx, cy);
       if (cMin >= baseElev + 1) {
-        // Still underground inside the mountain
         continue;
       }
 
-      // Reached baseElev on the far side of the hill: verify matching opposite slope
       const exitSlope = detectPortalSlope(terrain, cx, cy);
       if (
         !exitSlope ||
@@ -400,6 +370,7 @@ export class TunnelGrid {
 
       return {
         valid: true,
+        mode,
         axis: slope.axis,
         entranceX: tx,
         entranceY: ty,
@@ -411,7 +382,7 @@ export class TunnelGrid {
         endY,
         elevation: baseElev,
         length,
-        totalCost: length * ECONOMY.rail.tunnelTile
+        totalCost: length * tileCost
       };
     }
 
@@ -431,6 +402,7 @@ export class TunnelGrid {
     const id = this.nextTunnelId++;
     const span: TunnelSpan = {
       id,
+      mode: plan.mode,
       axis: plan.axis,
       startX: plan.startX,
       startY: plan.startY,
