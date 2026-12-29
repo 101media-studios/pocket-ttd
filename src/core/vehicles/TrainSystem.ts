@@ -22,7 +22,13 @@ import {
   stepTile,
   type EdgeDir
 } from '../rail/Pathfinder';
-import { RailGrid } from '../rail/RailGrid';
+import {
+  RailGrid,
+  TRACK_NE,
+  TRACK_NW,
+  TRACK_SE,
+  TRACK_SW
+} from '../rail/RailGrid';
 import { SIGNAL_STOP_PROGRESS, type SignalGrid } from '../rail/SignalGrid';
 import { StationGrid, type Depot } from '../rail/StationGrid';
 import { BridgeGrid } from '../world/BridgeGrid';
@@ -90,6 +96,10 @@ export interface Train {
   waitingAtSignal: boolean;
   /** Seconds spent waiting at the current red signal */
   signalWaitElapsed: number;
+  /** True after a collision while wreckage is burning on the track */
+  crashed: boolean;
+  /** Remaining seconds before wreckage is removed from the line */
+  crashTimer: number;
   /** -1 downhill, 0 flat, 1 uphill */
   currentSlope: TrainSlope;
   /** Live multiplier over base annual running cost */
@@ -103,7 +113,7 @@ export interface Train {
   incomeLastYear: number;
   runningCostThisYear: number;
   runningCostLastYear: number;
-  state: 'in_depot' | 'running' | 'loading';
+  state: 'in_depot' | 'running' | 'loading' | 'crashed';
   loadingElapsed: number;
   activeLoadAction: OrderAction;
   lastStationId: number | null;
@@ -117,6 +127,9 @@ export interface Train {
 export const MAX_WAGONS_PER_TRAIN = 8;
 const CAR_SPACING = 0.78;
 const FULL_LOAD_MIN_DWELL_SECONDS = 1.5;
+const MAX_SUBSTEP_DT = 0.05;
+const CRASH_RADIUS_SQ = 0.42 * 0.42;
+const ALL_EDGES: readonly EdgeDir[] = ['N', 'E', 'S', 'W'];
 
 function getDwellSeconds(action: OrderAction): number {
   switch (action) {
@@ -248,6 +261,76 @@ function isSignalBlockingAhead(
   return blockId > 0 && signalGrid.isBlockOccupied(blockId, trainId);
 }
 
+function resolveCarBlockAndSide(
+  car: CarPose,
+  signalGrid: SignalGrid
+): { tx: number; ty: number; blockId: number; signalSide: 'A' | 'B' | null } {
+  const tx = Math.floor(car.x);
+  const ty = Math.floor(car.z);
+  if (!signalGrid.isValid(tx, ty)) {
+    return { tx, ty, blockId: 0, signalSide: null };
+  }
+
+  const sig = signalGrid.getSignalAt(tx, ty);
+  if (sig) {
+    const u = car.x - tx;
+    const v = car.z - ty;
+    const [ax, az] = edgeToOffset(sig.edgeA);
+    const [bx, bz] = edgeToOffset(sig.edgeB);
+    const dA = (u - ax) * (u - ax) + (v - az) * (v - az);
+    const dB = (u - bx) * (u - bx) + (v - bz) * (v - bz);
+    return dA <= dB
+      ? { tx, ty, blockId: sig.blockA, signalSide: 'A' }
+      : { tx, ty, blockId: sig.blockB, signalSide: 'B' };
+  }
+
+  for (let i = 0; i < ALL_EDGES.length; i++) {
+    const blockId = signalGrid.getBlockAtTileEdge(tx, ty, ALL_EDGES[i]);
+    if (blockId > 0) {
+      return { tx, ty, blockId, signalSide: null };
+    }
+  }
+
+  return { tx, ty, blockId: 0, signalSide: null };
+}
+
+function areCarsOnCollidingTrack(
+  carA: CarPose,
+  carB: CarPose,
+  railGrid: RailGrid,
+  signalGrid: SignalGrid
+): boolean {
+  const infoA = resolveCarBlockAndSide(carA, signalGrid);
+  const infoB = resolveCarBlockAndSide(carB, signalGrid);
+
+  if (infoA.tx === infoB.tx && infoA.ty === infoB.ty) {
+    // Two trains stopped on opposite sides of the same signal post do not collide across it
+    if (
+      infoA.signalSide !== null &&
+      infoB.signalSide !== null &&
+      infoA.signalSide !== infoB.signalSide
+    ) {
+      return false;
+    }
+
+    // Two disjoint non-crossing diagonal corner curves on the same tile do not touch
+    const mask = railGrid.getBits(infoA.tx, infoA.ty);
+    const uA = carA.x - infoA.tx;
+    const vA = carA.z - infoA.ty;
+    const uB = carB.x - infoB.tx;
+    const vB = carB.z - infoB.ty;
+
+    if (mask === (TRACK_NW | TRACK_SE) && (uA + vA - 1) * (uB + vB - 1) < 0) {
+      return false;
+    }
+    if (mask === (TRACK_NE | TRACK_SW) && (uA - vA) * (uB - vB) < 0) {
+      return false;
+    }
+  }
+
+  return infoA.blockId > 0 && infoA.blockId === infoB.blockId;
+}
+
 export class TrainSystem {
   private readonly trains: Train[] = [];
   private nextTrainId = 1;
@@ -267,7 +350,7 @@ export class TrainSystem {
   }
 
   public getActiveTrainsForDepot(depotId: number): Train[] {
-    return this.trains.filter((tr) => !tr.inDepot && tr.homeDepotId === depotId);
+    return this.trains.filter((tr) => !tr.inDepot && !tr.crashed && tr.homeDepotId === depotId);
   }
 
   public consumeMonthlyRunningCosts(): number {
@@ -343,6 +426,8 @@ export class TrainSystem {
       stalledOnHill: false,
       waitingAtSignal: false,
       signalWaitElapsed: 0,
+      crashed: false,
+      crashTimer: 0,
       currentSlope: 0,
       runningCostMultiplier: 0,
       liveAnnualRunningCost: 0,
@@ -417,7 +502,7 @@ export class TrainSystem {
 
   public addOrder(trainId: number, stationId: number): TrainOrder | null {
     const train = this.getTrainById(trainId);
-    if (!train) return null;
+    if (!train || train.crashed) return null;
 
     const last = train.orders[train.orders.length - 1];
     if (last && last.stationId === stationId) return null;
@@ -436,7 +521,7 @@ export class TrainSystem {
 
   public removeOrder(trainId: number, orderUid: number): boolean {
     const train = this.getTrainById(trainId);
-    if (!train) return false;
+    if (!train || train.crashed) return false;
 
     const idx = train.orders.findIndex((o) => o.uid === orderUid);
     if (idx === -1) return false;
@@ -452,7 +537,7 @@ export class TrainSystem {
 
   public cycleOrderAction(trainId: number, orderUid: number): boolean {
     const train = this.getTrainById(trainId);
-    if (!train) return false;
+    if (!train || train.crashed) return false;
     const order = train.orders.find((o) => o.uid === orderUid);
     if (!order) return false;
     order.action = nextOrderAction(order.action);
@@ -461,7 +546,7 @@ export class TrainSystem {
 
   public skipToNextOrder(trainId: number): boolean {
     const train = this.getTrainById(trainId);
-    if (!train || train.orders.length === 0) return false;
+    if (!train || train.crashed || train.orders.length === 0) return false;
     train.currentOrderIndex = (train.currentOrderIndex + 1) % train.orders.length;
     train.lastStationId = null;
     return true;
@@ -486,7 +571,7 @@ export class TrainSystem {
 
   public toggleTrainStopped(trainId: number): boolean {
     const train = this.getTrainById(trainId);
-    if (!train || train.inDepot) return false;
+    if (!train || train.inDepot || train.crashed) return false;
     train.stopped = !train.stopped;
     if (train.stopped) {
       train.speed = 0;
@@ -502,7 +587,7 @@ export class TrainSystem {
     bridgeGrid: BridgeGrid
   ): boolean {
     const train = this.getTrainById(trainId);
-    if (!train || train.inDepot) return false;
+    if (!train || train.inDepot || train.crashed) return false;
     train.state = 'running';
     train.stalledOnHill = false;
     train.waitingAtSignal = false;
@@ -523,7 +608,7 @@ export class TrainSystem {
     signalGrid?: SignalGrid
   ): 'sent' | 'cancelled' | 'unreachable' | 'in_depot' {
     const train = this.getTrainById(trainId);
-    if (!train || train.inDepot) return 'in_depot';
+    if (!train || train.inDepot || train.crashed) return 'in_depot';
 
     if (train.returnToDepot) {
       train.returnToDepot = false;
@@ -580,7 +665,7 @@ export class TrainSystem {
     bridgeGrid: BridgeGrid
   ): boolean {
     const train = this.getTrainById(trainId);
-    if (!train || !train.inDepot) return false;
+    if (!train || !train.inDepot || train.crashed) return false;
 
     const exitEdge: EdgeDir = depot.dir;
     const enterEdge: EdgeDir = oppositeEdge(depot.dir);
@@ -607,6 +692,8 @@ export class TrainSystem {
     train.stalledOnHill = false;
     train.waitingAtSignal = false;
     train.signalWaitElapsed = 0;
+    train.crashed = false;
+    train.crashTimer = 0;
     train.currentSlope = 0;
     train.runningCostMultiplier = ECONOMY.trainOperation.costMultiplierFlat;
     train.liveAnnualRunningCost = Math.round(
@@ -641,7 +728,7 @@ export class TrainSystem {
 
   public recallToDepot(trainId: number, depot: Depot): boolean {
     const train = this.getTrainById(trainId);
-    if (!train || train.inDepot) return false;
+    if (!train || train.inDepot || train.crashed) return false;
 
     train.homeDepotId = depot.id;
     train.inDepot = true;
@@ -677,18 +764,71 @@ export class TrainSystem {
     stationCargo: StationCargoSystem,
     industrySystem: IndustrySystem,
     townSystem: TownSystem,
-    onDeliveryRevenue?: (amount: number, trainId: number) => void
+    onDeliveryRevenue?: (amount: number, trainId: number) => void,
+    onTrainCrash?: (trainA: Train, trainB: Train, tx: number, ty: number) => void
   ): void {
     if (dt <= 0) return;
 
-    // Refresh block occupancy before moving trains so reservations start from current positions
+    const steps = Math.max(1, Math.ceil(dt / MAX_SUBSTEP_DT));
+    const subDt = dt / steps;
+
+    for (let s = 0; s < steps; s++) {
+      this.stepSubTick(
+        subDt,
+        terrain,
+        railGrid,
+        bridgeGrid,
+        stationGrid,
+        signalGrid,
+        currentDay,
+        stationCargo,
+        industrySystem,
+        townSystem,
+        onDeliveryRevenue,
+        onTrainCrash
+      );
+    }
+  }
+
+  public clear(): void {
+    this.trains.length = 0;
+    this.nextTrainId = 1;
+    this.nextWagonUid = 1;
+    this.nextOrderUid = 1;
+  }
+
+  private stepSubTick(
+    dt: number,
+    terrain: TerrainGrid,
+    railGrid: RailGrid,
+    bridgeGrid: BridgeGrid,
+    stationGrid: StationGrid,
+    signalGrid: SignalGrid,
+    currentDay: number,
+    stationCargo: StationCargoSystem,
+    industrySystem: IndustrySystem,
+    townSystem: TownSystem,
+    onDeliveryRevenue?: (amount: number, trainId: number) => void,
+    onTrainCrash?: (trainA: Train, trainB: Train, tx: number, ty: number) => void
+  ): void {
+    // 1. Tick down wreckage timers and remove cleared wrecks from the line
+    for (let i = this.trains.length - 1; i >= 0; i--) {
+      const tr = this.trains[i];
+      if (!tr.crashed) continue;
+      tr.crashTimer -= dt;
+      if (tr.crashTimer <= 0) {
+        this.trains.splice(i, 1);
+      }
+    }
+
+    // 2. Refresh block occupancy (including any remaining burning wrecks)
     signalGrid.updateOccupancy(this.trains);
 
     const op = ECONOMY.trainOperation;
     const simSecondsPerYear = 12 * ECONOMY.secondsPerMonthAt1x;
 
     for (const train of this.trains) {
-      if (train.inDepot || train.state === 'in_depot') continue;
+      if (train.inDepot || train.state === 'in_depot' || train.crashed) continue;
 
       const baseAnnualCost = getBaseAnnualRunningCost(train);
       const massInfo = getConsistMassAndPower(train.locoId, train.wagons);
@@ -699,7 +839,9 @@ export class TrainSystem {
         train.currentSlope = 0;
         train.stalledOnHill = false;
         train.runningCostMultiplier = op.costMultiplierIdle;
-        train.liveAnnualRunningCost = Math.round(baseAnnualCost * train.runningCostMultiplier);
+        train.liveAnnualRunningCost = Math.round(
+          baseAnnualCost * train.runningCostMultiplier
+        );
         train.accruedRunningCost += (train.liveAnnualRunningCost / simSecondsPerYear) * dt;
         continue;
       }
@@ -711,7 +853,9 @@ export class TrainSystem {
         train.waitingAtSignal = false;
         train.signalWaitElapsed = 0;
         train.runningCostMultiplier = op.costMultiplierIdle;
-        train.liveAnnualRunningCost = Math.round(baseAnnualCost * train.runningCostMultiplier);
+        train.liveAnnualRunningCost = Math.round(
+          baseAnnualCost * train.runningCostMultiplier
+        );
         train.accruedRunningCost += (train.liveAnnualRunningCost / simSecondsPerYear) * dt;
 
         train.loadingElapsed += dt;
@@ -779,7 +923,6 @@ export class TrainSystem {
         continue;
       }
 
-      // If currently held at a red signal, check whether the block ahead has cleared
       if (train.waitingAtSignal) {
         const canProceed =
           !signalGrid.hasSignalAt(train.tx, train.ty) ||
@@ -800,12 +943,12 @@ export class TrainSystem {
           train.liveAnnualRunningCost = Math.round(
             baseAnnualCost * train.runningCostMultiplier
           );
-          train.accruedRunningCost += (train.liveAnnualRunningCost / simSecondsPerYear) * dt;
+          train.accruedRunningCost +=
+            (train.liveAnnualRunningCost / simSecondsPerYear) * dt;
           this.updateCarPoses(train, terrain, bridgeGrid);
           continue;
         }
 
-        // Signal turned green: claim block and nudge past the signal stop line
         train.waitingAtSignal = false;
         train.signalWaitElapsed = 0;
         if (train.progress <= SIGNAL_STOP_PROGRESS) {
@@ -816,7 +959,6 @@ export class TrainSystem {
         train.speed = Math.min(0.32, train.maxSpeed);
       }
 
-      // Compute slope physics, stall check, target speed & dynamic running cost multiplier
       const grade = detectEffectiveGrade(train, terrain, bridgeGrid);
       const slope: TrainSlope = grade > 0.1 ? 1 : grade < -0.1 ? -1 : 0;
       train.currentSlope = slope;
@@ -825,12 +967,14 @@ export class TrainSystem {
       train.maxSpeed = computeConsistMaxSpeed(train.locoId, train.wagons);
 
       let targetSpeed = train.maxSpeed;
-      let accel = op.accelRate * Math.min(1, Math.max(0.35, powerHp / (totalWeightTons * 3.5)));
+      let accel =
+        op.accelRate * Math.min(1, Math.max(0.35, powerHp / (totalWeightTons * 3.5)));
       let costMult: number;
       train.stalledOnHill = false;
 
       if (slope === 1) {
-        const requiredUphillHp = totalWeightTons * op.uphillPowerPerTon * Math.abs(grade);
+        const requiredUphillHp =
+          totalWeightTons * op.uphillPowerPerTon * Math.abs(grade);
         const pullRatio = powerHp / Math.max(1, requiredUphillHp);
 
         if (pullRatio < op.uphillStallRatio) {
@@ -839,7 +983,8 @@ export class TrainSystem {
           costMult = op.costMultiplierStalled;
         } else {
           const norm = Math.min(1, (pullRatio - op.uphillStallRatio) / 0.85);
-          const uphillRatio = op.minUphillSpeedRatio + norm * (0.85 - op.minUphillSpeedRatio);
+          const uphillRatio =
+            op.minUphillSpeedRatio + norm * (0.85 - op.minUphillSpeedRatio);
           targetSpeed = baseSpeedLimit * uphillRatio;
           accel *= 0.6;
           costMult = op.costMultiplierUphill + loadRatio * op.cargoUphillCostBonus;
@@ -852,7 +997,6 @@ export class TrainSystem {
         costMult = op.costMultiplierFlat + loadRatio * op.cargoFlatCostBonus;
       }
 
-      // Smoothly brake when approaching a red or opposing 1-way signal on this or the next tile
       if (
         train.progress < SIGNAL_STOP_PROGRESS &&
         isSignalBlockingAhead(
@@ -916,7 +1060,6 @@ export class TrainSystem {
       train.progress += stepDist;
       train.totalDist += stepDist;
 
-      // Check signal stop line when crossing SIGNAL_STOP_PROGRESS on the current tile
       if (
         signalGrid.hasSignalAt(train.tx, train.ty) &&
         prevProgress <= SIGNAL_STOP_PROGRESS &&
@@ -1118,7 +1261,6 @@ export class TrainSystem {
           train.enterEdge = nextEnter;
           train.exitEdge = chosenExit;
 
-          // Guard against jumping past a signal on the newly entered tile at 2x/4x speed
           if (
             signalGrid.hasSignalAt(train.tx, train.ty) &&
             train.progress >= SIGNAL_STOP_PROGRESS
@@ -1148,13 +1290,98 @@ export class TrainSystem {
         this.updateCarPoses(train, terrain, bridgeGrid);
       }
     }
+
+    // 3. Detect collisions between trains sharing an unprotected signal block
+    this.detectAndTriggerCollisions(railGrid, signalGrid, onTrainCrash);
   }
 
-  public clear(): void {
-    this.trains.length = 0;
-    this.nextTrainId = 1;
-    this.nextWagonUid = 1;
-    this.nextOrderUid = 1;
+  private detectAndTriggerCollisions(
+    railGrid: RailGrid,
+    signalGrid: SignalGrid,
+    onTrainCrash?: (trainA: Train, trainB: Train, tx: number, ty: number) => void
+  ): void {
+    const count = this.trains.length;
+    if (count < 2) return;
+
+    for (let i = 0; i < count; i++) {
+      const trA = this.trains[i];
+      if (trA.inDepot || trA.cars.length === 0) continue;
+
+      for (let j = i + 1; j < count; j++) {
+        const trB = this.trains[j];
+        if (trB.inDepot || trB.cars.length === 0) continue;
+        if (trA.crashed && trB.crashed) continue;
+        if (!trA.crashed && !trB.crashed && trA.speed <= 0.005 && trB.speed <= 0.005) {
+          continue;
+        }
+
+        let hitCarA: CarPose | null = null;
+        let hitCarB: CarPose | null = null;
+
+        for (let a = 0; a < trA.cars.length && !hitCarA; a++) {
+          const carA = trA.cars[a];
+          for (let b = 0; b < trB.cars.length; b++) {
+            const carB = trB.cars[b];
+            const dx = carA.x - carB.x;
+            const dz = carA.z - carB.z;
+            if (dx * dx + dz * dz >= CRASH_RADIUS_SQ) continue;
+            if (Math.abs(carA.elev - carB.elev) > 0.65) continue;
+            if (!areCarsOnCollidingTrack(carA, carB, railGrid, signalGrid)) continue;
+
+            hitCarA = carA;
+            hitCarB = carB;
+            break;
+          }
+        }
+
+        if (hitCarA && hitCarB) {
+          const newlyCrashed = !trA.crashed || !trB.crashed;
+          this.crashTrain(trA);
+          this.crashTrain(trB);
+          if (newlyCrashed) {
+            const crashTx = Math.floor(0.5 * (hitCarA.x + hitCarB.x));
+            const crashTy = Math.floor(0.5 * (hitCarA.z + hitCarB.z));
+            onTrainCrash?.(trA, trB, crashTx, crashTy);
+          }
+        }
+      }
+    }
+  }
+
+  private crashTrain(train: Train): void {
+    const alreadyCrashed = train.crashed;
+    train.crashed = true;
+    train.crashTimer = ECONOMY.signals.crashClearSeconds;
+    train.state = 'crashed';
+    train.speed = 0;
+    train.stopped = false;
+    train.returnToDepot = false;
+    train.targetDepotId = null;
+    train.enteringDepotId = null;
+    train.waitingAtSignal = false;
+    train.signalWaitElapsed = 0;
+    train.stalledOnHill = false;
+    train.currentSlope = 0;
+    train.runningCostMultiplier = 0;
+    train.liveAnnualRunningCost = 0;
+
+    for (const w of train.wagons) {
+      w.cargoAmount = 0;
+      w.originStationId = null;
+    }
+
+    if (!alreadyCrashed) {
+      for (let idx = 0; idx < train.cars.length; idx++) {
+        const c = train.cars[idx];
+        const side = idx % 2 === 0 ? 1 : -1;
+        const perpX = Math.cos(c.yaw);
+        const perpZ = -Math.sin(c.yaw);
+        c.x += perpX * side * 0.13;
+        c.z += perpZ * side * 0.13;
+        c.yaw += side * 0.44;
+      }
+      train.consistVersion++;
+    }
   }
 
   private getTailSample(train: Train): TrailSample | null {
