@@ -1,6 +1,7 @@
 import { BridgeGrid, type BridgeSpan } from '../world/BridgeGrid';
 import { TerrainGrid, WATER_LEVEL } from '../world/TerrainGrid';
 import { TreeSystem } from '../world/TreeSystem';
+import { ECONOMY } from '../../data/economy';
 import {
   RailGrid,
   TRACK_NE,
@@ -12,8 +13,8 @@ import {
   type TrackBit
 } from './RailGrid';
 
-export const TRACK_TILE_COST = 60;
-export const WOOD_BRIDGE_TILE_COST = 180;
+bridgeCost += spanLen * ECONOMY.rail.bridges.wood;
+trackCost += ECONOMY.rail.trackTile;
 const MAX_BRIDGE_LENGTH = 18;
 
 type EdgeDir = 'N' | 'E' | 'S' | 'W';
