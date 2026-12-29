@@ -48,13 +48,25 @@ export const en = {
     track: 'Track'
   },
   roads: {
+    depot: 'Road Depot',
     needCrossing: 'Place on a road/rail level crossing',
     alreadyHasLights: 'Crossing already has warning lights',
     demolishRoad: 'Demolish Road',
     demolishLights: 'Remove Crossing Lights',
+    demolishDepot: 'Demolish Road Depot',
     inspectCrossing: 'Level Crossing · {lights}',
     lightsInstalled: 'Warning Lights',
-    lightsNone: 'Unprotected (No Lights)'
+    lightsNone: 'Unprotected (No Lights)',
+    crashToast: 'Crossing crash! Vehicle {v} hit by Train {t}!'
+  },
+  roadDepot: {
+    title: 'Road Depot',
+    empty: 'No vehicles inside depot. Buy a bus or truck below.',
+    onRoad: 'Active road vehicles from this depot',
+    buy: 'Buy',
+    launch: 'Launch',
+    recall: 'Recall',
+    sell: 'Sell'
   },
   tunnels: {
     needSlope: 'Tap a straight hillside slope to bore a tunnel',
@@ -105,6 +117,10 @@ export const en = {
     passengerCoach: 'Wooden Coach',
     mailVan: 'Mail Van',
     goodsBoxcar: 'Goods Boxcar',
+    bus1930: '1930s City Bus',
+    timberTruck1930: '1930s Timber Truck',
+    coalTruck1930: '1930s Coal Truck',
+    goodsTruck1930: '1930s Goods Van',
     loggingTruck1935: '1935 Logging Truck'
   },
   industries: {
@@ -152,6 +168,11 @@ export const en = {
     tabShip: 'Ships',
     tabAir: 'Air',
     noTrains: 'No trains owned yet. Tap a Depot to buy a locomotive.',
+    noRoadVehicles: 'No road vehicles owned yet. Tap a Road Depot to buy a bus or truck.',
+    roadInDepot: 'In Road Depot #{id}',
+    roadDriving: 'Driving · {speed} km/h',
+    roadWaitingCrossing: 'Waiting at level crossing',
+    roadCrashed: 'Crashed! Clearing wreck ({seconds}s)',
     comingSoon: 'No vehicles in this category yet.',
     backToFleet: 'List'
   },
