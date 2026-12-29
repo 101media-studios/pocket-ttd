@@ -374,3 +374,75 @@ body {
   padding: 0 8px;
   font-size: 12px;
 }
+/* Finance sheet & revenue toast */
+.hud-cash-btn {
+  background: transparent;
+  border: none;
+  color: #f8fafc;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 8px;
+}
+
+.hud-cash-btn:active,
+.hud-cash-btn.active {
+  background: rgba(56, 189, 248, 0.22);
+}
+
+.finance-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.finance-table th,
+.finance-table td {
+  padding: 5px 6px;
+  text-align: right;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.finance-table th:first-child,
+.finance-table td:first-child {
+  text-align: left;
+  color: #cbd5e1;
+}
+
+.finance-table tr.fin-total td {
+  border-top: 1px solid rgba(255, 255, 255, 0.24);
+  border-bottom: none;
+  font-weight: 700;
+  padding-top: 8px;
+}
+
+.fin-pos {
+  color: #4ade80;
+}
+
+.fin-neg {
+  color: #f87171;
+}
+
+.fin-zero {
+  color: #94a3b8;
+}
+
+.revenue-toast {
+  align-self: center;
+  margin-top: 6px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(22, 101, 52, 0.92);
+  border: 1px solid rgba(74, 222, 128, 0.55);
+  color: #dcfce7;
+  font-size: 13px;
+  font-weight: 700;
+  pointer-events: none;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+.revenue-toast.hidden {
+  display: none;
+}
