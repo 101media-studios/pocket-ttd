@@ -1,6 +1,7 @@
 import { ECONOMY } from '../../data/economy';
 import type { Train } from '../vehicles/TrainSystem';
 import { BridgeGrid } from '../world/BridgeGrid';
+import type { TunnelGrid } from '../world/TunnelGrid';
 import { edgeToOffset, oppositeEdge, stepTile, type EdgeDir } from './Pathfinder';
 import {
   RailGrid,
@@ -17,8 +18,11 @@ import { StationGrid } from './StationGrid';
 export type SignalMode = 'twoway' | 'ab' | 'ba';
 
 export const SIGNAL_MODES: readonly SignalMode[] = ['twoway', 'ab', 'ba'];
-/** Tile progress threshold right in front of the signal post where trains stop on red */
-export const SIGNAL_STOP_PROGRESS = 0.44;
+/**
+ * Tile progress threshold near the entry of a signal tile where trains stop on red,
+ * keeping opposing locomotives (~0.65 tiles long) cleanly behind their own signal arms.
+ */
+export const SIGNAL_STOP_PROGRESS = 0.08;
 
 const ALL_EDGES: readonly EdgeDir[] = ['N', 'E', 'S', 'W'];
 
@@ -170,10 +174,6 @@ export class SignalGrid {
     return false;
   }
 
-  /**
-   * Returns true if a train moving across (tx, ty) from `enterEdge` to `exitEdge`
-   * is permitted by any one-way signal on this tile.
-   */
   public allowsTravel(
     tx: number,
     ty: number,
@@ -188,10 +188,6 @@ export class SignalGrid {
     return enterEdge === sig.edgeB && exitEdge === sig.edgeA;
   }
 
-  /**
-   * Returns the protected destination block ID if there is an active signal head
-   * facing a train traveling `enterEdge -> exitEdge` on (tx, ty), or 0 otherwise.
-   */
   public getProtectedBlockForDirection(
     tx: number,
     ty: number,
@@ -217,11 +213,6 @@ export class SignalGrid {
     return 0;
   }
 
-  /**
-   * Atomically checks and reserves the protected block ahead of a signal on (tx, ty).
-   * Returns false if the signal is red (block occupied by another train) or faces
-   * against travel as a one-way signal.
-   */
   public tryPassSignal(
     tx: number,
     ty: number,
@@ -232,7 +223,6 @@ export class SignalGrid {
     const sig = this.getSignalAt(tx, ty);
     if (!sig) return true;
 
-    // Back of a one-way signal acts as a permanent stop
     if (!this.allowsTravel(tx, ty, enterEdge, exitEdge)) {
       return false;
     }
@@ -244,7 +234,6 @@ export class SignalGrid {
       return false;
     }
 
-    // Reserve immediately so another train checked in the same tick cannot enter
     this.markBlockOccupied(targetBlock, trainId);
     this.refreshAspectsFromOccupants();
     return true;
@@ -256,7 +245,8 @@ export class SignalGrid {
     mode: SignalMode,
     railGrid: RailGrid,
     bridgeGrid: BridgeGrid,
-    stationGrid: StationGrid
+    stationGrid: StationGrid,
+    tunnelGrid?: TunnelGrid
   ): SignalPlan {
     const invalidBase: SignalPlan = {
       valid: false,
@@ -273,7 +263,7 @@ export class SignalGrid {
     if (!this.isValid(tx, ty)) {
       return { ...invalidBase, reason: 'no_track' };
     }
-    if (bridgeGrid.hasBridgeAt(tx, ty)) {
+    if (bridgeGrid.hasBridgeAt(tx, ty) || tunnelGrid?.hasPortalAt(tx, ty)) {
       return { ...invalidBase, reason: 'bridge' };
     }
     if (stationGrid.hasStructureAt(tx, ty)) {
@@ -350,7 +340,8 @@ export class SignalGrid {
   public pruneInvalidSignals(
     railGrid: RailGrid,
     bridgeGrid: BridgeGrid,
-    stationGrid: StationGrid
+    stationGrid: StationGrid,
+    tunnelGrid?: TunnelGrid
   ): boolean {
     let removedAny = false;
     for (const sig of Array.from(this.signals.values())) {
@@ -358,6 +349,7 @@ export class SignalGrid {
       if (
         !single ||
         bridgeGrid.hasBridgeAt(sig.tx, sig.ty) ||
+        tunnelGrid?.hasPortalAt(sig.tx, sig.ty) ||
         stationGrid.hasStructureAt(sig.tx, sig.ty)
       ) {
         this.removeSignalAt(sig.tx, sig.ty);
@@ -374,7 +366,8 @@ export class SignalGrid {
   public recomputeBlocks(
     railGrid: RailGrid,
     bridgeGrid: BridgeGrid,
-    stationGrid: StationGrid
+    stationGrid: StationGrid,
+    tunnelGrid?: TunnelGrid
   ): void {
     const totalNodes = this.width * this.height * 4;
     this.edgeBlocks.fill(0);
@@ -386,6 +379,12 @@ export class SignalGrid {
         const depot = stationGrid.getDepotAt(tx, ty);
         if (depot) {
           active[base | edgeToCode(depot.dir)] = 1;
+          continue;
+        }
+
+        const portal = tunnelGrid?.getPortalAt(tx, ty);
+        if (portal) {
+          active[base | edgeToCode(portal.outerEdge)] = 1;
           continue;
         }
 
@@ -450,6 +449,7 @@ export class SignalGrid {
         const ty = (tileIdx - tx) / this.width;
         const edge = codeToEdge(edgeCode);
 
+        // 1. Cross tile border to neighbor tile's opposite edge
         const [nx, ny] = stepTile(tx, ty, edge);
         if (this.isValid(nx, ny)) {
           const oppNode = ((ny * this.width + nx) << 2) | edgeToCode(oppositeEdge(edge));
@@ -459,6 +459,22 @@ export class SignalGrid {
           }
         }
 
+        // 2. Link underground tunnel portals directly without touching surface tiles
+        const portal = tunnelGrid?.getPortalAt(tx, ty);
+        if (portal && tunnelGrid) {
+          if (edge === portal.outerEdge) {
+            const opp = tunnelGrid.getOppositePortal(portal.tunnel, tx, ty);
+            const farNode =
+              ((opp.ty * this.width + opp.tx) << 2) | edgeToCode(opp.outerEdge);
+            if (active[farNode] && this.edgeBlocks[farNode] === 0) {
+              this.edgeBlocks[farNode] = blockId;
+              queue.push(farNode);
+            }
+          }
+          continue;
+        }
+
+        // 3. Internal tile connections (blocked if a signal splits this tile)
         if (!this.hasSignalAt(tx, ty)) {
           const base = tileIdx << 2;
           for (let c = 0; c < 4; c++) {
@@ -480,24 +496,40 @@ export class SignalGrid {
     }
   }
 
-  public updateOccupancy(trains: readonly Train[]): boolean {
+  public updateOccupancy(trains: readonly Train[], tunnelGrid?: TunnelGrid): boolean {
     this.blockOccupants.clear();
 
     for (const tr of trains) {
       if (tr.inDepot) continue;
 
-      const headEdge = tr.progress <= SIGNAL_STOP_PROGRESS ? tr.enterEdge : tr.exitEdge;
-      this.markBlockOccupied(this.getBlockAtTileEdge(tr.tx, tr.ty, headEdge), tr.id);
+      const headElev = tr.cars[0]?.elev;
+      const headTun =
+        headElev !== undefined
+          ? tunnelGrid?.getTunnelAtElevation(tr.tx, tr.ty, headElev)
+          : undefined;
+
+      if (headTun) {
+        const startOuter: EdgeDir = headTun.axis === 'x' ? 'W' : 'N';
+        this.markBlockOccupied(
+          this.getBlockAtTileEdge(headTun.startX, headTun.startY, startOuter),
+          tr.id
+        );
+      } else {
+        const headEdge = tr.progress <= SIGNAL_STOP_PROGRESS ? tr.enterEdge : tr.exitEdge;
+        this.markBlockOccupied(this.getBlockAtTileEdge(tr.tx, tr.ty, headEdge), tr.id);
+      }
 
       for (let i = 0; i < tr.cars.length; i++) {
         const car = tr.cars[i];
-        this.markWorldPointOccupied(car.x, car.z, tr.id);
+        this.markPoseOccupied(car.x, car.z, car.elev, tr.id, tunnelGrid);
         if (i > 0) {
           const prev = tr.cars[i - 1];
-          this.markWorldPointOccupied(
+          this.markPoseOccupied(
             0.5 * (prev.x + car.x),
             0.5 * (prev.z + car.z),
-            tr.id
+            0.5 * (prev.elev + car.elev),
+            tr.id,
+            tunnelGrid
           );
         }
       }
@@ -539,10 +571,27 @@ export class SignalGrid {
     set.add(trainId);
   }
 
-  private markWorldPointOccupied(wx: number, wz: number, trainId: number): void {
+  private markPoseOccupied(
+    wx: number,
+    wz: number,
+    elev: number,
+    trainId: number,
+    tunnelGrid?: TunnelGrid
+  ): void {
     const tx = Math.floor(wx);
     const ty = Math.floor(wz);
     if (!this.isValid(tx, ty)) return;
+
+    // Underground cars mark only the tunnel's block, never surface tracks overhead
+    const tun = tunnelGrid?.getTunnelAtElevation(tx, ty, elev);
+    if (tun) {
+      const startOuter: EdgeDir = tun.axis === 'x' ? 'W' : 'N';
+      this.markBlockOccupied(
+        this.getBlockAtTileEdge(tun.startX, tun.startY, startOuter),
+        trainId
+      );
+      return;
+    }
 
     const sig = this.getSignalAt(tx, ty);
     if (sig) {
