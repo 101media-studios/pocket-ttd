@@ -2,6 +2,13 @@ import { MAX_HEIGHT, TerrainGrid } from './TerrainGrid';
 
 type MapArchetype = 'archipelago' | 'coast' | 'delta' | 'highlands';
 
+const TARGET_WATER_RATIO: Record<MapArchetype, number> = {
+  archipelago: 0.42,
+  coast: 0.34,
+  delta: 0.24,
+  highlands: 0.22
+};
+
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -66,63 +73,84 @@ export function generateRiverValleyMap(width: number, height: number, seed: numb
   const baseFreq = 0.042 * Math.sqrt(scale);
   const mountainFreq = 0.032 * Math.sqrt(scale);
 
-  // Randomize orientation for coast and delta maps
   const angle = rng() * Math.PI * 2;
   const dirX = Math.cos(angle);
   const dirY = Math.sin(angle);
   const riverPhase = rng() * Math.PI * 2;
 
+  const totalCorners = (width + 1) * (height + 1);
+  const landMasks = new Float32Array(totalCorners);
+  const peakValues = new Float32Array(totalCorners);
+
+  // Pass 1: compute raw land mask and mountain ridge values
   for (let cy = 0; cy <= height; cy++) {
-    const ny = cy / height; // 0..1
+    const ny = cy / height;
     for (let cx = 0; cx <= width; cx++) {
-      const nx = cx / width; // 0..1
+      const nx = cx / width;
+      const idx = cy * (width + 1) + cx;
 
       const continent = fbm(cx * baseFreq, cy * baseFreq, seed + 11, 4);
       const detail = fbm(cx * baseFreq * 2.4, cy * baseFreq * 2.4, seed + 53, 3);
       const peaks = ridgedNoise(cx * mountainFreq, cy * mountainFreq, seed + 131);
 
-      // Edge distance (0 at border, 0.5 at center)
       const edgeDist = Math.min(nx, 1 - nx, ny, 1 - ny);
       let waterBias = 0;
 
       if (archetype === 'archipelago') {
-        // Wide navigable sea channels and outer ocean
-        const borderFade = Math.min(1, edgeDist / 0.14);
-        waterBias = -0.24 + (borderFade - 1) * 0.45;
+        const borderFade = Math.min(1, edgeDist / 0.12);
+        waterBias = (borderFade - 1) * 0.35;
       } else if (archetype === 'coast') {
-        // Sea on one side with deep bays, rising toward inland mountains
-        const grad = (nx - 0.5) * dirX + (ny - 0.5) * dirY; // -0.7..0.7
-        waterBias = grad * 0.75 - 0.06;
+        const grad = (nx - 0.5) * dirX + (ny - 0.5) * dirY;
+        waterBias = grad * 0.65;
       } else if (archetype === 'delta') {
-        // Wide navigable river channel in a random direction + coastal sea at one end
         const along = (nx - 0.5) * dirX + (ny - 0.5) * dirY;
         const across = -(nx - 0.5) * dirY + (ny - 0.5) * dirX;
         const meander = Math.sin(along * Math.PI * 3.0 + riverPhase) * 0.14;
         const distToChannel = Math.abs(across - meander);
-        const channelCarve = distToChannel < 0.085 ? -0.55 : distToChannel < 0.15 ? -0.22 : 0;
-        const seaEnd = along < -0.28 ? -0.45 : 0;
-        waterBias = channelCarve + seaEnd + 0.04;
+        const channelCarve = distToChannel < 0.075 ? -0.48 : distToChannel < 0.13 ? -0.18 : 0;
+        const seaEnd = along < -0.32 ? -0.4 : 0;
+        waterBias = channelCarve + seaEnd;
       } else {
-        // Highlands: large navigable central inland sea/lake + tall surrounding mountains
-        const dx = nx - 0.5;
-        const dy = ny - 0.5;
-        const distCenter = Math.hypot(dx, dy);
-        waterBias = distCenter < 0.22 ? -0.42 : (distCenter - 0.22) * 0.65;
+        const distCenter = Math.hypot(nx - 0.5, ny - 0.5);
+        waterBias = distCenter < 0.2 ? -0.4 : (distCenter - 0.2) * 0.55;
       }
 
-      const landMask = continent + waterBias + (detail - 0.5) * 0.22;
+      landMasks[idx] = continent + waterBias + (detail - 0.5) * 0.22;
+      peakValues[idx] = peaks;
+    }
+  }
+
+  // Pass 2: calibrate exact sea-level threshold using sampled quantiles
+  const stride = Math.max(1, Math.floor(totalCorners / 4096));
+  const samples: number[] = [];
+  for (let i = 0; i < totalCorners; i += stride) {
+    samples.push(landMasks[i]);
+  }
+  samples.sort((a, b) => a - b);
+
+  const waterRatio = TARGET_WATER_RATIO[archetype];
+  const deepIdx = Math.min(samples.length - 1, Math.floor(samples.length * (waterRatio * 0.72)));
+  const seaIdx = Math.min(samples.length - 1, Math.floor(samples.length * waterRatio));
+  const deepThreshold = samples[deepIdx];
+  const seaThreshold = samples[seaIdx];
+  const maxMask = samples[samples.length - 1];
+  const landSpan = Math.max(0.15, maxMask - seaThreshold);
+
+  // Pass 3: convert calibrated mask to discrete TTD corner heights (0..MAX_HEIGHT)
+  for (let cy = 0; cy <= height; cy++) {
+    for (let cx = 0; cx <= width; cx++) {
+      const idx = cy * (width + 1) + cx;
+      const mask = landMasks[idx];
 
       let h = 0;
-      if (landMask < 0.42) {
+      if (mask < deepThreshold) {
         h = 0; // Deep navigable water
-      } else if (landMask < 0.48) {
+      } else if (mask < seaThreshold) {
         h = 1; // Shallow coastal water
       } else {
-        // Land: 0..1 normalized elevation above sea level
-        const landT = Math.min(1, (landMask - 0.48) / 0.52);
-        // Combine gentle plains with dramatic mountain ridges up to MAX_HEIGHT (12)
-        const baseLand = 2 + Math.pow(landT, 1.35) * 5.5;
-        const mountainBoost = Math.pow(peaks, 1.9) * landT * 6.5;
+        const landT = Math.min(1, (mask - seaThreshold) / landSpan);
+        const baseLand = 2 + Math.pow(landT, 1.25) * 5.2;
+        const mountainBoost = Math.pow(peakValues[idx], 1.8) * landT * 6.5;
         h = Math.round(baseLand + mountainBoost);
       }
 
@@ -130,7 +158,7 @@ export function generateRiverValleyMap(width: number, height: number, seed: numb
     }
   }
 
-  // Enforce TTD-style corner rule: adjacent corners may differ by at most 1
+  // Pass 4: enforce TTD-style corner rule (adjacent corners differ by at most 1)
   for (let pass = 0; pass < MAX_HEIGHT; pass++) {
     let changed = false;
     for (let cy = 0; cy <= height; cy++) {
