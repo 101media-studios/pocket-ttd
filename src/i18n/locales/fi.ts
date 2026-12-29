@@ -50,13 +50,25 @@ export const fi: TranslationDict = {
     track: 'Rata'
   },
   roads: {
+    depot: 'Autovarikko',
     needCrossing: 'Aseta tien ja radan tasoristeykseen',
     alreadyHasLights: 'Tasoristeyksessä on jo varoitusvalot',
     demolishRoad: 'Pura tie',
     demolishLights: 'Poista tasoristeysvalot',
+    demolishDepot: 'Pura autovarikko',
     inspectCrossing: 'Tasoristeys · {lights}',
     lightsInstalled: 'Varoitusvalot',
-    lightsNone: 'Vartioimaton (ei valoja)'
+    lightsNone: 'Vartioimaton (ei valoja)',
+    crashToast: 'Tasoristeyskolari! Ajoneuvo {v} jäi junan {t} alle!'
+  },
+  roadDepot: {
+    title: 'Autovarikko',
+    empty: 'Varikossa ei ole autoja. Osta alta bussi tai kuorma-auto.',
+    onRoad: 'Tämän varikon autot tien päällä',
+    buy: 'Osta',
+    launch: 'Lähetä',
+    recall: 'Varikolle',
+    sell: 'Myy'
   },
   tunnels: {
     needSlope: 'Napauta suoraa rinneruutua kaivaaksesi tunnelin',
@@ -107,6 +119,10 @@ export const fi: TranslationDict = {
     passengerCoach: 'Matkustajavaunu',
     mailVan: 'Postivaunu',
     goodsBoxcar: 'Umpitavaravaunu',
+    bus1930: '1930-luvun linja-auto',
+    timberTruck1930: '1930-luvun tukkiauto',
+    coalTruck1930: '1930-luvun hiiliauto',
+    goodsTruck1930: '1930-luvun tavara-auto',
     loggingTruck1935: '1935 Tukki-auto'
   },
   industries: {
@@ -154,6 +170,11 @@ export const fi: TranslationDict = {
     tabShip: 'Laivat',
     tabAir: 'Lentokoneet',
     noTrains: 'Ei vielä junia. Osta veturi napauttamalla varikkoa.',
+    noRoadVehicles: 'Ei vielä autoja. Osta bussi tai kuorma-auto autovarikosta.',
+    roadInDepot: 'Autovarikossa #{id}',
+    roadDriving: 'Ajossa · {speed} km/h',
+    roadWaitingCrossing: 'Odottaa tasoristeyksessä',
+    roadCrashed: 'Törmäsi! Raivataan hylkyä ({seconds} s)',
     comingSoon: 'Ei vielä tämän luokan kulkuvälineitä.',
     backToFleet: 'Lista'
   },
