@@ -17,6 +17,10 @@ export const fi: TranslationDict = {
     raise: 'Nosta',
     lower: 'Laske',
     notEnoughCash: 'Ei tarpeeksi rahaa',
+    selectEndTile: 'Napauta radan loppuruutu',
+    blockedSlope: 'Liian jyrkkä rinne',
+    blockedWater: 'Vettä ei voi ylittää tästä',
+    blockedBridge: 'Silta tiellä',
     tileInfo: 'Ruutu ({x}, {y}) · Korkeus {h}'
   },
   tools: {
