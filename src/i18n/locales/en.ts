@@ -10,6 +10,11 @@ export const en = {
     rotate: 'Rotate',
     grid: 'Grid',
     newMap: 'New Map',
+    build: 'Build',
+    cancel: 'Cancel',
+    raise: 'Raise',
+    lower: 'Lower',
+    notEnoughCash: 'Not enough cash',
     tileInfo: 'Tile ({x}, {y}) · Elev {h}'
   },
   tools: {
@@ -25,6 +30,11 @@ export const en = {
     water: 'Water',
     flat: 'Flat',
     slope: 'Slope'
+  },
+  trees: {
+    spruce: 'Spruce',
+    pine: 'Pine',
+    birch: 'Birch'
   }
 } as const;
 
