@@ -140,6 +140,13 @@ export const fi: TranslationDict = {
     statusStalled: 'Hyytyi ylämäkeen (liian raskas!)',
     stalledWarning:
       'Liian raskas kuorma tähän mäkeen! Käännä takaisin varikolle ja vähennä vaunuja tai vaihda tehokkaampaan veturiin.',
+    statusWaitingSignal: 'Odottaa punaisella opastimella ({seconds} s)',
+    deadlockWarning:
+      'Pitkä odotus opastimella — mahdollinen lukkiutuminen! Rakenna ohitusraide tai käännä juna.',
+    statusCrashed: 'Törmäsi! Raivataan hylkyä ({seconds} s)',
+    crashedWarning:
+      'Tuhoutui törmäyksessä! Hylky tukkii ratalohkon kunnes raivaus valmistuu.',
+    crashToast: 'Junaonnettomuus! Juna {a} ja Juna {b} törmäsivät!',
     statusHeadingDepot: 'Varikolle #{id} · {speed} km/h',
     statusLoading: 'Lastaa asemalla {station}',
     statusRunningTo: 'Kohde {station} · {speed} km/h',
