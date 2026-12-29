@@ -167,3 +167,124 @@ body {
 .tile-badge.hidden {
   display: none;
 }
+
+/* TTD-style dark-glass Depot interior bottom sheet */
+.depot-sheet {
+  width: 100%;
+  max-width: 460px;
+  max-height: 58vh;
+  margin: 0 auto 6px;
+  display: flex;
+  flex-direction: column;
+  background: rgba(18, 25, 23, 0.92);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 16px;
+  color: #f1f5f9;
+  pointer-events: auto;
+  overflow: hidden;
+}
+
+.depot-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.depot-body {
+  padding: 10px 12px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.depot-train-card {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.depot-train-card.selected {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.1);
+}
+
+.depot-train-top,
+.depot-active-row,
+.catalog-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.consist-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.consist-chip {
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font-size: 16px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.consist-chip.engine {
+  background: rgba(46, 160, 67, 0.28);
+  cursor: default;
+}
+
+.depot-train-actions,
+.depot-tabs {
+  display: flex;
+  gap: 8px;
+}
+
+.depot-tabs .hud-btn,
+.depot-train-actions .hud-btn {
+  flex: 1;
+}
+
+.catalog-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.catalog-row {
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.catalog-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.catalog-info span,
+.depot-hint,
+.depot-section-label,
+.depot-empty {
+  font-size: 12px;
+  color: #94a3b8;
+}
