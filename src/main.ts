@@ -286,6 +286,7 @@ let lastObservedCargoTotal = -1;
 let pendingCorner: { cx: number; cy: number } | null = null;
 let pendingTerraform: TerraformPlan | null = null;
 let pendingTerraformCost = 0;
+let pendingTerraformBlockReason: 'track' | 'building' | null = null;
 
 let railStartTile: { tx: number; ty: number } | null = null;
 let pendingRailPlan: RailPlan | null = null;
@@ -301,6 +302,7 @@ function clearPendingAll(): void {
   pendingCorner = null;
   pendingTerraform = null;
   pendingTerraformCost = 0;
+  pendingTerraformBlockReason = null;
   terrainMesh.clearCornerHighlight();
 
   railStartTile = null;
@@ -446,20 +448,23 @@ function previewCorner(cx: number, cy: number): void {
   const delta: 1 | -1 = toolMode === 'raise' ? 1 : -1;
   const plan = terrainGrid.planTerraformCorner(cx, cy, delta);
 
-  let blockedByStructure = false;
+  let blockReason: 'track' | 'building' | null = null;
   let treeCost = 0;
   for (const tile of plan.affectedTiles) {
-    if (
-      isExternalBuildingAt(tile.tx, tile.ty) ||
-      stationGrid.hasStructureAt(tile.tx, tile.ty)
+    if (railGrid.hasTrack(tile.tx, tile.ty) || bridgeGrid.hasBridgeAt(tile.tx, tile.ty)) {
+      blockReason = 'track';
+    } else if (
+      blockReason === null &&
+      (isExternalBuildingAt(tile.tx, tile.ty) || stationGrid.hasStructureAt(tile.tx, tile.ty))
     ) {
-      blockedByStructure = true;
+      blockReason = 'building';
     }
     treeCost += treeSystem.getClearCost(tile.tx, tile.ty);
   }
 
   pendingCorner = { cx, cy };
-  pendingTerraform = blockedByStructure ? { ...plan, valid: false } : plan;
+  pendingTerraformBlockReason = blockReason;
+  pendingTerraform = blockReason !== null ? { ...plan, valid: false } : plan;
   pendingTerraformCost = plan.earthCost + treeCost;
   terrainMesh.highlightCorner(
     cx,
@@ -993,7 +998,12 @@ function renderHud(): void {
     showConfirmBar = true;
     if (!pendingTerraform.valid) {
       badgeClass = 'tile-badge error';
-      badgeText = `${toolMode === 'raise' ? t('hud.raise') : t('hud.lower')} · —`;
+      badgeText =
+        pendingTerraformBlockReason === 'track'
+          ? t('hud.blockedTrack')
+          : pendingTerraformBlockReason === 'building'
+            ? t('hud.blockedBuilding')
+            : `${toolMode === 'raise' ? t('hud.raise') : t('hud.lower')} · —`;
     } else if (cash < pendingTerraformCost) {
       badgeClass = 'tile-badge error';
       badgeText = `${formatCurrency(pendingTerraformCost)} · ${t('hud.notEnoughCash')}`;
@@ -1001,8 +1011,7 @@ function renderHud(): void {
       canConfirm = true;
       badgeClass = 'tile-badge cost';
       badgeText = `${toolMode === 'raise' ? '▲ ' + t('hud.raise') : '▼ ' + t('hud.lower')} · ${formatCurrency(pendingTerraformCost)}`;
-    }
-  } else if (
+    } else if (
     !selectedDepot &&
     !trainModalOpen &&
     !selectedIndustry &&
