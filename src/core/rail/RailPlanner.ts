@@ -271,7 +271,8 @@ export function planRailRoute(
   railGrid: RailGrid,
   bridgeGrid: BridgeGrid,
   trees: TreeSystem,
-  stationGrid: StationGrid
+  stationGrid: StationGrid,
+  isExternalBuildingAt?: (tx: number, ty: number) => boolean
 ): RailPlan {
   const empty: RailPlan = {
     valid: false,
@@ -494,6 +495,9 @@ export function planRailRoute(
         valid = false;
         reason = 'building';
       }
+    } else if (isExternalBuildingAt?.(item.tx, item.ty)) {
+      valid = false;
+      reason = 'building';
     }
 
     const alreadyBuilt = railGrid.hasTrack(item.tx, item.ty, item.bit);
