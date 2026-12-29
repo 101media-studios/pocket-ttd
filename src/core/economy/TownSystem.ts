@@ -7,6 +7,7 @@ import {
   getPlayerTownStructureDef,
   TOWN_NAMES
 } from '../../data/towns';
+import { getMapScaleBalance, WORLD_GEN } from '../../data/worldGen';
 import { TerrainGrid } from '../world/TerrainGrid';
 import { TreeSystem } from '../world/TreeSystem';
 
@@ -123,7 +124,7 @@ export class TownSystem {
   public findNearestTown(
     tx: number,
     ty: number,
-    maxRadius: number = ECONOMY.towns.maxTownRadius
+    maxRadius: number = WORLD_GEN.towns.maxGrowthRadius
   ): Town | null {
     let best: Town | null = null;
     let bestDist: number = maxRadius;
@@ -147,24 +148,25 @@ export class TownSystem {
   ): void {
     this.clear();
 
-    const targetTownCount = Math.min(
-      TOWN_NAMES.length,
-      Math.max(3, Math.round((this.width * this.height) / (46 * 46)))
-    );
+    const scale = getMapScaleBalance(this.width);
+    const cfg = WORLD_GEN.towns;
+    const targetTownCount = scale.townCount;
 
     let step = 1;
-    for (let attempt = 0; attempt < 350 && this.towns.size < targetTownCount; attempt++) {
-      const cx = 7 + Math.floor(hashRand(seed, step++) * (this.width - 14));
-      const cy = 7 + Math.floor(hashRand(seed, step++) * (this.height - 14));
+    for (let attempt = 0; attempt < 600 && this.towns.size < targetTownCount; attempt++) {
+      const spanX = Math.max(1, this.width - cfg.borderMargin * 2);
+      const spanY = Math.max(1, this.height - cfg.borderMargin * 2);
+      const cx = cfg.borderMargin + Math.floor(hashRand(seed, step++) * spanX);
+      const cy = cfg.borderMargin + Math.floor(hashRand(seed, step++) * spanY);
 
       if (!this.canPlaceBuildingTile(cx, cy, terrain, isBlockedTile)) continue;
       const elev = terrain.getTileMinHeight(cx, cy);
-      if (elev < 2 || elev > 5) continue;
+      if (elev < cfg.minCenterElevation || elev > cfg.maxCenterElevation) continue;
 
       let tooClose = false;
       for (const other of this.towns.values()) {
         const dist = Math.abs(other.centerX - cx) + Math.abs(other.centerY - cy);
-        if (dist < 22) {
+        if (dist < cfg.minCenterSpacing) {
           tooClose = true;
           break;
         }
@@ -172,10 +174,11 @@ export class TownSystem {
       if (tooClose) continue;
 
       const id = this.nextTownId++;
-      const name = TOWN_NAMES[(id - 1) % TOWN_NAMES.length];
+      const baseName = TOWN_NAMES[(id - 1) % TOWN_NAMES.length].trim();
+      const suffix = id > TOWN_NAMES.length ? ` ${Math.ceil(id / TOWN_NAMES.length)}` : '';
       const town: Town = {
         id,
-        name,
+        name: `${baseName}${suffix}`,
         centerX: cx,
         centerY: cy,
         population: 0,
@@ -186,20 +189,39 @@ export class TownSystem {
       };
       this.towns.set(id, town);
 
-      // Seed 5..8 starter houses around town center
-      const houseTarget = 5 + Math.floor(hashRand(seed, step++) * 4);
-      this.placeHouse(id, cx, cy, 1, terrain, trees);
+      // Pick town size tier (first town is always a larger regional hub)
+      const sizeRoll = id === 1 ? 0 : hashRand(seed, step++);
+      const range =
+        sizeRoll < cfg.largeCityChance
+          ? cfg.largeCityHouses
+          : sizeRoll < cfg.largeCityChance + cfg.mediumTownChance
+            ? cfg.mediumTownHouses
+            : cfg.smallTownHouses;
+
+      const houseTarget =
+        range.min + Math.floor(hashRand(seed, step++) * (range.max - range.min + 1));
+
+      this.placeHouse(id, cx, cy, year >= 1930 ? 2 : 1, terrain, trees);
 
       let placed = 1;
-      for (let r = 1; r <= 3 && placed < houseTarget; r++) {
+      for (let r = 1; r <= cfg.initialSpreadRadius && placed < houseTarget; r++) {
         for (let dy = -r; dy <= r && placed < houseTarget; dy++) {
           for (let dx = -r; dx <= r && placed < houseTarget; dx++) {
             if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
-            if (hashRand(seed, step++) < 0.48) continue;
+            // Denser core, organic outer outskirts
+            const fillChance = r <= 2 ? 0.78 : r <= 4 ? 0.52 : 0.32;
+            if (hashRand(seed, step++) > fillChance) continue;
+
             const hx = cx + dx;
             const hy = cy + dy;
             if (this.canPlaceBuildingTile(hx, hy, terrain, isBlockedTile)) {
-              const tier = year >= 1930 && hashRand(seed, step++) > 0.72 ? 2 : 1;
+              const isDowntown = r <= 2;
+              const tier =
+                year >= 1930 &&
+                isDowntown &&
+                hashRand(seed, step++) < cfg.downtownTier2Chance
+                  ? 2
+                  : 1;
               this.placeHouse(id, hx, hy, tier, terrain, trees);
               placed++;
             }
@@ -234,7 +256,7 @@ export class TownSystem {
       return invalid;
     }
 
-    const town = this.findNearestTown(tx, ty, ECONOMY.towns.maxTownRadius);
+    const town = this.findNearestTown(tx, ty, WORLD_GEN.towns.maxGrowthRadius);
     if (!town) {
       return { ...invalid, reason: 'outside_town' };
     }
@@ -404,15 +426,15 @@ export class TownSystem {
     trees: TreeSystem,
     isBlockedTile?: (tx: number, ty: number) => boolean
   ): boolean {
-    const maxR = ECONOMY.towns.maxTownRadius - 1;
-    for (let attempt = 0; attempt < 18; attempt++) {
+    const maxR = WORLD_GEN.towns.maxGrowthRadius - 1;
+    for (let attempt = 0; attempt < 24; attempt++) {
       const dx = Math.floor(hashRand(seed, attempt * 2 + 1) * (maxR * 2 + 1)) - maxR;
       const dy = Math.floor(hashRand(seed, attempt * 2 + 2) * (maxR * 2 + 1)) - maxR;
       const tx = town.centerX + dx;
       const ty = town.centerY + dy;
 
       if (this.canPlaceBuildingTile(tx, ty, terrain, isBlockedTile)) {
-        const tier = year >= 1975 ? 3 : year >= 1935 && Math.abs(dx) + Math.abs(dy) <= 2 ? 2 : 1;
+        const tier = year >= 1975 ? 3 : year >= 1935 && Math.abs(dx) + Math.abs(dy) <= 3 ? 2 : 1;
         this.placeHouse(town.id, tx, ty, tier, terrain, trees);
         return true;
       }
