@@ -8,15 +8,19 @@ import {
   setLocale,
   t
 } from './i18n';
+import { RailGrid } from './core/rail/RailGrid';
+import { applyRailPlan, planRailRoute, type RailPlan } from './core/rail/RailPlanner';
+import { BridgeGrid } from './core/world/BridgeGrid';
 import { generateRiverValleyMap } from './core/world/MapGen';
 import { TerrainGrid, type TerraformPlan } from './core/world/TerrainGrid';
 import { TreeSystem } from './core/world/TreeSystem';
 import { IsoCamera } from './render/IsoCamera';
+import { RailMesh } from './render/RailMesh';
 import { TerrainMesh } from './render/TerrainMesh';
 import { TreeMesh } from './render/TreeMesh';
 import { TouchController } from './ui/TouchController';
 
-type ToolMode = 'inspect' | 'raise' | 'lower';
+type ToolMode = 'inspect' | 'rail' | 'raise' | 'lower';
 
 const MAP_SIZES = [64, 128, 256, 512] as const;
 let mapSizeIndex = 1; // Default 128x128
@@ -41,28 +45,41 @@ let currentSize = MAP_SIZES[mapSizeIndex];
 let terrainGrid: TerrainGrid = generateRiverValleyMap(currentSize, currentSize, mapSeed);
 let treeSystem = new TreeSystem(currentSize, currentSize);
 treeSystem.populateInitialForests(terrainGrid, mapSeed);
+let railGrid = new RailGrid(currentSize, currentSize);
+let bridgeGrid = new BridgeGrid(currentSize, currentSize);
 
 let terrainMesh = new TerrainMesh(terrainGrid);
 let treeMesh = new TreeMesh(terrainGrid, treeSystem);
-scene.add(terrainMesh.group, treeMesh.group);
+const railMesh = new RailMesh();
+scene.add(terrainMesh.group, treeMesh.group, railMesh.group);
 
 const isoCamera = new IsoCamera(currentSize, currentSize, window.innerWidth / window.innerHeight);
 
 let toolMode: ToolMode = 'inspect';
 let selectedTile: { tx: number; ty: number } | null = null;
+
+// Pending terraform state
 let pendingCorner: { cx: number; cy: number } | null = null;
-let pendingPlan: TerraformPlan | null = null;
-let pendingTotalCost = 0;
+let pendingTerraform: TerraformPlan | null = null;
+let pendingTerraformCost = 0;
+
+// Pending rail ghost state
+let railStartTile: { tx: number; ty: number } | null = null;
+let pendingRailPlan: RailPlan | null = null;
 
 let cash = 18400;
 const startYear = 1930;
 const startMonth = 4; // May (0-indexed)
 
-function clearPendingTerraform(): void {
+function clearPendingAll(): void {
   pendingCorner = null;
-  pendingPlan = null;
-  pendingTotalCost = 0;
+  pendingTerraform = null;
+  pendingTerraformCost = 0;
   terrainMesh.clearCornerHighlight();
+
+  railStartTile = null;
+  pendingRailPlan = null;
+  railMesh.setGhostPlan(terrainGrid, null, null, true);
 }
 
 function previewCorner(cx: number, cy: number): void {
@@ -76,25 +93,42 @@ function previewCorner(cx: number, cy: number): void {
   }
 
   pendingCorner = { cx, cy };
-  pendingPlan = plan;
-  pendingTotalCost = plan.earthCost + treeCost;
-  terrainMesh.highlightCorner(cx, cy, plan.valid && cash >= pendingTotalCost);
+  pendingTerraform = plan;
+  pendingTerraformCost = plan.earthCost + treeCost;
+  terrainMesh.highlightCorner(cx, cy, plan.valid && cash >= pendingTerraformCost);
 }
 
 function commitTerraform(): void {
-  if (!pendingPlan || !pendingPlan.valid || !pendingCorner) return;
-  if (cash < pendingTotalCost) return;
+  if (!pendingTerraform || !pendingTerraform.valid || !pendingCorner) return;
+  if (cash < pendingTerraformCost) return;
 
-  cash -= pendingTotalCost;
-  for (const tile of pendingPlan.affectedTiles) {
+  cash -= pendingTerraformCost;
+  for (const tile of pendingTerraform.affectedTiles) {
     treeSystem.clearTile(tile.tx, tile.ty);
   }
-  terrainGrid.applyTerraformPlan(pendingPlan);
+  terrainGrid.applyTerraformPlan(pendingTerraform);
   terrainMesh.rebuild(terrainGrid);
   treeMesh.rebuild(terrainGrid, treeSystem);
+  railMesh.rebuild(terrainGrid, railGrid, bridgeGrid);
 
-  // Keep corner selected for easy consecutive raise/lower taps
   previewCorner(pendingCorner.cx, pendingCorner.cy);
+  renderHud();
+}
+
+function commitRail(): void {
+  if (!pendingRailPlan || !pendingRailPlan.valid) return;
+  if (cash < pendingRailPlan.totalCost) return;
+
+  cash -= pendingRailPlan.totalCost;
+  applyRailPlan(pendingRailPlan, railGrid, bridgeGrid, treeSystem);
+  treeMesh.rebuild(terrainGrid, treeSystem);
+  railMesh.rebuild(terrainGrid, railGrid, bridgeGrid);
+
+  // Chain next segment from the end of this route
+  const lastTrack = pendingRailPlan.tracks[pendingRailPlan.tracks.length - 1];
+  pendingRailPlan = null;
+  railStartTile = lastTrack ? { tx: lastTrack.tx, ty: lastTrack.ty } : null;
+  railMesh.setGhostPlan(terrainGrid, null, railStartTile, true);
   renderHud();
 }
 
@@ -110,15 +144,25 @@ function rebuildMap(newSeed: number): void {
   terrainGrid = generateRiverValleyMap(currentSize, currentSize, mapSeed);
   treeSystem = new TreeSystem(currentSize, currentSize);
   treeSystem.populateInitialForests(terrainGrid, mapSeed);
+  railGrid = new RailGrid(currentSize, currentSize);
+  bridgeGrid = new BridgeGrid(currentSize, currentSize);
 
   terrainMesh = new TerrainMesh(terrainGrid);
   terrainMesh.setGridVisible(keepGridVisible);
   treeMesh = new TreeMesh(terrainGrid, treeSystem);
+  railMesh.rebuild(terrainGrid, railGrid, bridgeGrid);
   scene.add(terrainMesh.group, treeMesh.group);
 
   isoCamera.setMapBounds(currentSize, currentSize);
   selectedTile = null;
-  clearPendingTerraform();
+  clearPendingAll();
+  renderHud();
+}
+
+function setTool(next: ToolMode): void {
+  toolMode = toolMode === next ? 'inspect' : next;
+  clearPendingAll();
+  terrainMesh.clearTileHighlight();
   renderHud();
 }
 
@@ -128,17 +172,45 @@ function renderHud(): void {
 
   let badgeText = '';
   let badgeClass = 'tile-badge hidden';
+  let showConfirmBar = false;
+  let canBuild = false;
 
-  if (pendingPlan && pendingCorner) {
-    if (!pendingPlan.valid) {
+  if (toolMode === 'rail') {
+    if (pendingRailPlan) {
+      showConfirmBar = true;
+      if (!pendingRailPlan.valid) {
+        badgeClass = 'tile-badge error';
+        const reasonKey =
+          pendingRailPlan.reason === 'slope'
+            ? 'hud.blockedSlope'
+            : pendingRailPlan.reason === 'bridge'
+              ? 'hud.blockedBridge'
+              : 'hud.blockedWater';
+        badgeText = t(reasonKey);
+      } else if (cash < pendingRailPlan.totalCost) {
+        badgeClass = 'tile-badge error';
+        badgeText = `${formatCurrency(pendingRailPlan.totalCost)} · ${t('hud.notEnoughCash')}`;
+      } else {
+        canBuild = true;
+        badgeClass = 'tile-badge cost';
+        badgeText = `🛤 ${t('tools.rail')} · ${formatCurrency(pendingRailPlan.totalCost)}`;
+      }
+    } else if (railStartTile) {
+      badgeClass = 'tile-badge cost';
+      badgeText = t('hud.selectEndTile');
+    }
+  } else if (pendingTerraform && pendingCorner) {
+    showConfirmBar = true;
+    if (!pendingTerraform.valid) {
       badgeClass = 'tile-badge error';
       badgeText = `${toolMode === 'raise' ? t('hud.raise') : t('hud.lower')} · —`;
-    } else if (cash < pendingTotalCost) {
+    } else if (cash < pendingTerraformCost) {
       badgeClass = 'tile-badge error';
-      badgeText = `${formatCurrency(pendingTotalCost)} · ${t('hud.notEnoughCash')}`;
+      badgeText = `${formatCurrency(pendingTerraformCost)} · ${t('hud.notEnoughCash')}`;
     } else {
+      canBuild = true;
       badgeClass = 'tile-badge cost';
-      badgeText = `${toolMode === 'raise' ? '▲ ' + t('hud.raise') : '▼ ' + t('hud.lower')} · ${formatCurrency(pendingTotalCost)}`;
+      badgeText = `${toolMode === 'raise' ? '▲ ' + t('hud.raise') : '▼ ' + t('hud.lower')} · ${formatCurrency(pendingTerraformCost)}`;
     }
   } else if (selectedTile && terrainGrid.isValidTile(selectedTile.tx, selectedTile.ty)) {
     const { tx, ty } = selectedTile;
@@ -151,8 +223,6 @@ function renderHud(): void {
     badgeClass = 'tile-badge';
     badgeText = `${t('hud.tileInfo', { x: tx, y: ty, h: elev })} · ${kind}`;
   }
-
-  const canBuild = Boolean(pendingPlan?.valid && cash >= pendingTotalCost);
 
   uiRoot.innerHTML = `
     <div class="hud-row">
@@ -167,16 +237,17 @@ function renderHud(): void {
     <div class="bottom-stack">
       <div class="${badgeClass}">${badgeText}</div>
       ${
-        pendingPlan
+        showConfirmBar
           ? `<div class="hud-row">
               <button id="btn-build" class="hud-btn build" ${canBuild ? '' : 'disabled'}>✓ ${t('hud.build')}</button>
               <button id="btn-cancel" class="hud-btn cancel">✕</button>
             </div>`
           : ''
       }
-      <div class="hud-row">
-        <button id="btn-raise" class="hud-btn ${toolMode === 'raise' ? 'active' : ''}">▲ ${t('hud.raise')}</button>
-        <button id="btn-lower" class="hud-btn ${toolMode === 'lower' ? 'active' : ''}">▼ ${t('hud.lower')}</button>
+      <div class="toolbar-scroll">
+        <button id="btn-rail" class="hud-btn ${toolMode === 'rail' ? 'active' : ''}">🛤 ${t('tools.rail')}</button>
+        <button id="btn-raise" class="hud-btn ${toolMode === 'raise' ? 'active' : ''}">▲</button>
+        <button id="btn-lower" class="hud-btn ${toolMode === 'lower' ? 'active' : ''}">▼</button>
         <button id="btn-rotate" class="hud-btn">↻</button>
         <button id="btn-grid" class="hud-btn ${gridActive ? 'active' : ''}">#</button>
         <button id="btn-size" class="hud-btn">${currentSize}</button>
@@ -189,24 +260,20 @@ function renderHud(): void {
     setLocale(getLocale() === 'en' ? 'fi' : 'en');
   });
 
-  document.getElementById('btn-raise')?.addEventListener('click', () => {
-    toolMode = toolMode === 'raise' ? 'inspect' : 'raise';
-    clearPendingTerraform();
-    terrainMesh.clearTileHighlight();
-    renderHud();
-  });
+  document.getElementById('btn-rail')?.addEventListener('click', () => setTool('rail'));
+  document.getElementById('btn-raise')?.addEventListener('click', () => setTool('raise'));
+  document.getElementById('btn-lower')?.addEventListener('click', () => setTool('lower'));
 
-  document.getElementById('btn-lower')?.addEventListener('click', () => {
-    toolMode = toolMode === 'lower' ? 'inspect' : 'lower';
-    clearPendingTerraform();
-    terrainMesh.clearTileHighlight();
-    renderHud();
+  document.getElementById('btn-build')?.addEventListener('click', () => {
+    if (toolMode === 'rail') {
+      commitRail();
+    } else {
+      commitTerraform();
+    }
   });
-
-  document.getElementById('btn-build')?.addEventListener('click', commitTerraform);
 
   document.getElementById('btn-cancel')?.addEventListener('click', () => {
-    clearPendingTerraform();
+    clearPendingAll();
     renderHud();
   });
 
@@ -234,6 +301,34 @@ new TouchController(
   isoCamera,
   () => terrainMesh.terrainSurface,
   (tx, ty, wx, wz) => {
+    if (toolMode === 'rail') {
+      if (!terrainGrid.isValidTile(tx, ty)) return;
+      if (!railStartTile) {
+        railStartTile = { tx, ty };
+        pendingRailPlan = null;
+        railMesh.setGhostPlan(terrainGrid, null, railStartTile, true);
+      } else {
+        pendingRailPlan = planRailRoute(
+          railStartTile.tx,
+          railStartTile.ty,
+          tx,
+          ty,
+          terrainGrid,
+          railGrid,
+          bridgeGrid,
+          treeSystem
+        );
+        railMesh.setGhostPlan(
+          terrainGrid,
+          pendingRailPlan,
+          railStartTile,
+          cash >= pendingRailPlan.totalCost
+        );
+      }
+      renderHud();
+      return;
+    }
+
     if (toolMode === 'raise' || toolMode === 'lower') {
       const cx = Math.round(wx);
       const cy = Math.round(wz);
