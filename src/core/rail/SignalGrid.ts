@@ -17,6 +17,9 @@ import { StationGrid } from './StationGrid';
 export type SignalMode = 'twoway' | 'ab' | 'ba';
 
 export const SIGNAL_MODES: readonly SignalMode[] = ['twoway', 'ab', 'ba'];
+/** Tile progress threshold right in front of the signal post where trains stop on red */
+export const SIGNAL_STOP_PROGRESS = 0.44;
+
 const ALL_EDGES: readonly EdgeDir[] = ['N', 'E', 'S', 'W'];
 
 export interface Signal {
@@ -76,10 +79,6 @@ function codeToEdge(code: number): EdgeDir {
   }
 }
 
-/**
- * Returns the canonical [edgeA, edgeB] pair if `mask` has exactly one track bit,
- * or null if the tile is empty or a multi-bit switch/crossing.
- */
 export function getSingleTrackEdges(
   mask: number
 ): { bit: TrackBit; edgeA: EdgeDir; edgeB: EdgeDir } | null {
@@ -121,9 +120,7 @@ export class SignalGrid {
   public readonly height: number;
   private readonly signals = new Map<number, Signal>();
   private readonly tileToSignal: Int32Array;
-  /** Flat array of size width * height * 4 storing blockId (>0) per (tx, ty, edge) */
   private readonly edgeBlocks: Int32Array;
-  /** Maps blockId -> Set of train IDs currently occupying or reserving that block */
   private readonly blockOccupants = new Map<number, Set<number>>();
   private blockCount = 0;
   private nextSignalId = 1;
@@ -218,6 +215,39 @@ export class SignalGrid {
       return sig.blockA;
     }
     return 0;
+  }
+
+  /**
+   * Atomically checks and reserves the protected block ahead of a signal on (tx, ty).
+   * Returns false if the signal is red (block occupied by another train) or faces
+   * against travel as a one-way signal.
+   */
+  public tryPassSignal(
+    tx: number,
+    ty: number,
+    enterEdge: EdgeDir,
+    exitEdge: EdgeDir,
+    trainId: number
+  ): boolean {
+    const sig = this.getSignalAt(tx, ty);
+    if (!sig) return true;
+
+    // Back of a one-way signal acts as a permanent stop
+    if (!this.allowsTravel(tx, ty, enterEdge, exitEdge)) {
+      return false;
+    }
+
+    const targetBlock = this.getProtectedBlockForDirection(tx, ty, enterEdge, exitEdge);
+    if (targetBlock <= 0) return true;
+
+    if (this.isBlockOccupied(targetBlock, trainId)) {
+      return false;
+    }
+
+    // Reserve immediately so another train checked in the same tick cannot enter
+    this.markBlockOccupied(targetBlock, trainId);
+    this.refreshAspectsFromOccupants();
+    return true;
   }
 
   public planSignalPlacement(
@@ -317,10 +347,6 @@ export class SignalGrid {
     return true;
   }
 
-  /**
-   * Automatically removes signals on tiles whose track was demolished or turned
-   * into a multi-bit switch, bridge, station, or depot.
-   */
   public pruneInvalidSignals(
     railGrid: RailGrid,
     bridgeGrid: BridgeGrid,
@@ -345,10 +371,6 @@ export class SignalGrid {
     return removedAny;
   }
 
-  /**
-   * Partitions all active tile-edges on the rail network into numbered signal blocks.
-   * Signals split their host tile cleanly at its center between `edgeA` and `edgeB`.
-   */
   public recomputeBlocks(
     railGrid: RailGrid,
     bridgeGrid: BridgeGrid,
@@ -428,7 +450,6 @@ export class SignalGrid {
         const ty = (tileIdx - tx) / this.width;
         const edge = codeToEdge(edgeCode);
 
-        // 1. Cross tile border to neighbor tile's opposite edge
         const [nx, ny] = stepTile(tx, ty, edge);
         if (this.isValid(nx, ny)) {
           const oppNode = ((ny * this.width + nx) << 2) | edgeToCode(oppositeEdge(edge));
@@ -438,7 +459,6 @@ export class SignalGrid {
           }
         }
 
-        // 2. Internal tile connections (blocked if a signal splits this tile!)
         if (!this.hasSignalAt(tx, ty)) {
           const base = tileIdx << 2;
           for (let c = 0; c < 4; c++) {
@@ -460,21 +480,15 @@ export class SignalGrid {
     }
   }
 
-  /**
-   * Updates live block occupancy from all active trains (locomotive + trailing wagons)
-   * and updates every signal's red/green aspect. Returns true if any signal aspect changed.
-   */
   public updateOccupancy(trains: readonly Train[]): boolean {
     this.blockOccupants.clear();
 
     for (const tr of trains) {
       if (tr.inDepot) continue;
 
-      // 1. Locomotive exact tile & half
-      const headEdge = tr.progress < 0.5 ? tr.enterEdge : tr.exitEdge;
+      const headEdge = tr.progress <= SIGNAL_STOP_PROGRESS ? tr.enterEdge : tr.exitEdge;
       this.markBlockOccupied(this.getBlockAtTileEdge(tr.tx, tr.ty, headEdge), tr.id);
 
-      // 2. All cars and midpoints between consecutive cars so no tile-half is skipped
       for (let i = 0; i < tr.cars.length; i++) {
         const car = tr.cars[i];
         this.markWorldPointOccupied(car.x, car.z, tr.id);
@@ -489,6 +503,19 @@ export class SignalGrid {
       }
     }
 
+    return this.refreshAspectsFromOccupants();
+  }
+
+  public clear(): void {
+    this.signals.clear();
+    this.tileToSignal.fill(0);
+    this.edgeBlocks.fill(0);
+    this.blockOccupants.clear();
+    this.blockCount = 0;
+    this.nextSignalId = 1;
+  }
+
+  private refreshAspectsFromOccupants(): boolean {
     let changed = false;
     for (const sig of this.signals.values()) {
       const nextRedAB = this.isBlockOccupied(sig.blockB);
@@ -499,17 +526,7 @@ export class SignalGrid {
         changed = true;
       }
     }
-
     return changed;
-  }
-
-  public clear(): void {
-    this.signals.clear();
-    this.tileToSignal.fill(0);
-    this.edgeBlocks.fill(0);
-    this.blockOccupants.clear();
-    this.blockCount = 0;
-    this.nextSignalId = 1;
   }
 
   private markBlockOccupied(blockId: number, trainId: number): void {
@@ -539,7 +556,6 @@ export class SignalGrid {
       return;
     }
 
-    // Non-signaled tiles share one block across all their active edges
     const base = (ty * this.width + tx) << 2;
     for (let i = 0; i < ALL_EDGES.length; i++) {
       const blockId = this.edgeBlocks[base | i];
