@@ -56,6 +56,11 @@ import {
 import { generateRiverValleyMap } from './core/world/MapGen';
 import { TerrainGrid, type TerraformPlan } from './core/world/TerrainGrid';
 import { TreeSystem } from './core/world/TreeSystem';
+import {
+  TunnelGrid,
+  type TunnelPlan,
+  type TunnelSpan
+} from './core/world/TunnelGrid';
 import { CrashMesh } from './render/CrashMesh';
 import { IndustryMesh } from './render/IndustryMesh';
 import { IsoCamera } from './render/IsoCamera';
@@ -66,6 +71,7 @@ import { TerrainMesh } from './render/TerrainMesh';
 import { TownMesh } from './render/TownMesh';
 import { TrainMesh } from './render/TrainMesh';
 import { TreeMesh } from './render/TreeMesh';
+import { TunnelMesh } from './render/TunnelMesh';
 import { renderDepotSheetHtml, type DepotCatalogTab } from './ui/DepotModal';
 import {
   renderIndustrySheetHtml,
@@ -88,6 +94,7 @@ type ToolMode =
   | 'station'
   | 'depot'
   | 'signal'
+  | 'tunnel'
   | 'town_build'
   | 'demolish'
   | 'raise'
@@ -128,6 +135,7 @@ let treeSystem = new TreeSystem(currentSize, currentSize);
 treeSystem.populateInitialForests(terrainGrid, mapSeed);
 let railGrid = new RailGrid(currentSize, currentSize);
 let bridgeGrid = new BridgeGrid(currentSize, currentSize);
+let tunnelGrid = new TunnelGrid(currentSize, currentSize);
 let stationGrid = new StationGrid(currentSize, currentSize);
 let signalGrid = new SignalGrid(currentSize, currentSize);
 let townSystem = new TownSystem(currentSize, currentSize);
@@ -139,10 +147,15 @@ function isExternalBuildingAt(tx: number, ty: number): boolean {
   return industrySystem.hasIndustryAt(tx, ty) || townSystem.hasTownBuildingAt(tx, ty);
 }
 
+function isSurfaceBuildingOrPortalAt(tx: number, ty: number): boolean {
+  return isExternalBuildingAt(tx, ty) || tunnelGrid.hasPortalAt(tx, ty);
+}
+
 function isBlockedForWorldGrowth(tx: number, ty: number): boolean {
   return (
     railGrid.hasTrack(tx, ty) ||
     bridgeGrid.hasBridgeAt(tx, ty) ||
+    tunnelGrid.hasPortalAt(tx, ty) ||
     stationGrid.hasStructureAt(tx, ty) ||
     industrySystem.hasIndustryAt(tx, ty) ||
     townSystem.hasTownBuildingAt(tx, ty)
@@ -248,6 +261,7 @@ refreshNamesAndCatchments();
 let terrainMesh = new TerrainMesh(terrainGrid);
 let treeMesh = new TreeMesh(terrainGrid, treeSystem);
 const railMesh = new RailMesh();
+const tunnelMesh = new TunnelMesh();
 const stationMesh = new StationMesh();
 const signalMesh = new SignalMesh();
 const industryMesh = new IndustryMesh();
@@ -256,9 +270,9 @@ const trainMesh = new TrainMesh();
 const crashMesh = new CrashMesh();
 
 function refreshSignals(): void {
-  signalGrid.pruneInvalidSignals(railGrid, bridgeGrid, stationGrid);
-  signalGrid.recomputeBlocks(railGrid, bridgeGrid, stationGrid);
-  signalGrid.updateOccupancy(trainSystem.getAllTrains());
+  signalGrid.pruneInvalidSignals(railGrid, bridgeGrid, stationGrid, tunnelGrid);
+  signalGrid.recomputeBlocks(railGrid, bridgeGrid, stationGrid, tunnelGrid);
+  signalGrid.updateOccupancy(trainSystem.getAllTrains(), tunnelGrid);
   signalMesh.rebuild(terrainGrid, signalGrid, terrainMesh.terrainSurface);
 }
 
@@ -270,6 +284,7 @@ scene.add(
   terrainMesh.group,
   treeMesh.group,
   railMesh.group,
+  tunnelMesh.group,
   stationMesh.group,
   signalMesh.group,
   industryMesh.group,
@@ -330,7 +345,7 @@ let lastObservedTrainCount = 0;
 let pendingCorner: { cx: number; cy: number } | null = null;
 let pendingTerraform: TerraformPlan | null = null;
 let pendingTerraformCost = 0;
-let pendingTerraformBlockReason: 'track' | 'building' | null = null;
+let pendingTerraformBlockReason: 'track' | 'building' | 'tunnel' | null = null;
 
 let railStartTile: { tx: number; ty: number } | null = null;
 let pendingRailPlan: RailPlan | null = null;
@@ -339,10 +354,12 @@ let pendingBuildTile: { tx: number; ty: number } | null = null;
 let pendingStationPlan: StationPlan | null = null;
 let pendingDepotValid = false;
 let pendingSignalPlan: SignalPlan | null = null;
+let pendingTunnelPlan: TunnelPlan | null = null;
 let pendingTownStructPlan: TownStructurePlan | null = null;
 
 let pendingDemolish: DemolishPlan | null = null;
 let pendingSignalDemolish: Signal | null = null;
+let pendingTunnelDemolish: TunnelSpan | null = null;
 
 function formatSignalModeButtonLabel(mode: SignalMode, plan: SignalPlan | null): string {
   if (plan && plan.valid) {
@@ -377,11 +394,15 @@ function clearPendingAll(): void {
   pendingSignalPlan = null;
   signalMesh.clearGhost();
 
+  pendingTunnelPlan = null;
+  tunnelMesh.clearGhost();
+
   pendingTownStructPlan = null;
   townMesh.clearGhost();
 
   pendingDemolish = null;
   pendingSignalDemolish = null;
+  pendingTunnelDemolish = null;
   selectedDepot = null;
   selectedDepotTrainId = null;
   selectedIndustry = null;
@@ -445,7 +466,7 @@ function previewBuilding(tx: number, ty: number): void {
       stationLength,
       terrainGrid,
       bridgeGrid,
-      isExternalBuildingAt
+      isSurfaceBuildingOrPortalAt
     );
     stationMesh.setGhostStation(
       terrainGrid,
@@ -458,7 +479,7 @@ function previewBuilding(tx: number, ty: number): void {
       ty,
       terrainGrid,
       bridgeGrid,
-      isExternalBuildingAt
+      isSurfaceBuildingOrPortalAt
     );
     stationMesh.setGhostDepot(
       terrainGrid,
@@ -474,7 +495,8 @@ function previewBuilding(tx: number, ty: number): void {
       SIGNAL_MODES[signalModeIndex],
       railGrid,
       bridgeGrid,
-      stationGrid
+      stationGrid,
+      tunnelGrid
     );
     terrainMesh.highlightTile(tx, ty);
     signalMesh.setGhostSignal(
@@ -482,6 +504,23 @@ function previewBuilding(tx: number, ty: number): void {
       pendingSignalPlan,
       pendingSignalPlan.valid && finance.canAfford(pendingSignalPlan.cost),
       terrainMesh.terrainSurface
+    );
+  } else if (toolMode === 'tunnel') {
+    pendingTunnelPlan = tunnelGrid.planTunnelFromEntrance(
+      tx,
+      ty,
+      terrainGrid,
+      railGrid,
+      bridgeGrid,
+      stationGrid,
+      (sx, sy) => signalGrid.hasSignalAt(sx, sy),
+      isExternalBuildingAt
+    );
+    terrainMesh.highlightTile(tx, ty);
+    tunnelMesh.setGhostTunnel(
+      terrainGrid,
+      pendingTunnelPlan,
+      pendingTunnelPlan.valid && finance.canAfford(pendingTunnelPlan.totalCost)
     );
   } else if (toolMode === 'town_build') {
     pendingTownStructPlan = townSystem.planPlayerStructure(
@@ -533,6 +572,22 @@ function commitBuilding(): void {
     signalMesh.clearGhost();
     terrainMesh.clearTileHighlight();
     refreshSignals();
+  } else if (toolMode === 'tunnel') {
+    if (!pendingTunnelPlan || !pendingTunnelPlan.valid) return;
+    const treeCost =
+      treeSystem.getClearCost(pendingTunnelPlan.startX, pendingTunnelPlan.startY) +
+      treeSystem.getClearCost(pendingTunnelPlan.endX, pendingTunnelPlan.endY);
+    const totalCost = pendingTunnelPlan.totalCost + treeCost;
+    if (!finance.recordConstruction(totalCost)) return;
+
+    // Clear trees only on the two hillside portal tiles; mountain top forests stay untouched!
+    treeSystem.clearTile(pendingTunnelPlan.startX, pendingTunnelPlan.startY);
+    treeSystem.clearTile(pendingTunnelPlan.endX, pendingTunnelPlan.endY);
+    tunnelGrid.applyTunnelPlan(pendingTunnelPlan);
+    tunnelMesh.rebuild(tunnelGrid);
+    tunnelMesh.clearGhost();
+    terrainMesh.clearTileHighlight();
+    refreshSignals();
   } else if (toolMode === 'town_build') {
     if (!pendingTownStructPlan || !pendingTownStructPlan.valid) return;
     if (!finance.recordConstruction(pendingTownStructPlan.cost)) return;
@@ -546,6 +601,7 @@ function commitBuilding(): void {
   pendingStationPlan = null;
   pendingDepotValid = false;
   pendingSignalPlan = null;
+  pendingTunnelPlan = null;
   pendingTownStructPlan = null;
   renderHud();
 }
@@ -555,10 +611,16 @@ function previewCorner(cx: number, cy: number): void {
   const delta: 1 | -1 = toolMode === 'raise' ? 1 : -1;
   const plan = terrainGrid.planTerraformCorner(cx, cy, delta);
 
-  let blockReason: 'track' | 'building' | null = null;
+  let blockReason: 'track' | 'building' | 'tunnel' | null = null;
   let treeCost = 0;
   for (const tile of plan.affectedTiles) {
-    if (railGrid.hasTrack(tile.tx, tile.ty) || bridgeGrid.hasBridgeAt(tile.tx, tile.ty)) {
+    const newMinH = Math.min(tile.nw, tile.ne, tile.se, tile.sw);
+    if (!tunnelGrid.allowsTileTerraform(tile.tx, tile.ty, newMinH)) {
+      blockReason = 'tunnel';
+    } else if (
+      blockReason === null &&
+      (railGrid.hasTrack(tile.tx, tile.ty) || bridgeGrid.hasBridgeAt(tile.tx, tile.ty))
+    ) {
       blockReason = 'track';
     } else if (
       blockReason === null &&
@@ -614,6 +676,23 @@ function commitRail(): void {
 }
 
 function commitDemolish(): void {
+  if (pendingTunnelDemolish) {
+    if (trainSystem.isTunnelOccupied(pendingTunnelDemolish.id, tunnelGrid)) {
+      renderHud();
+      return;
+    }
+    const len = tunnelGrid.getSpanLength(pendingTunnelDemolish);
+    const cost = len * ECONOMY.demolish.tunnelTile;
+    if (!finance.recordConstruction(cost)) return;
+    tunnelGrid.removeTunnel(pendingTunnelDemolish.id);
+    pendingTunnelDemolish = null;
+    tunnelMesh.rebuild(tunnelGrid);
+    refreshSignals();
+    terrainMesh.clearTileHighlight();
+    renderHud();
+    return;
+  }
+
   if (pendingSignalDemolish) {
     if (!finance.recordConstruction(ECONOMY.demolish.signal)) return;
     signalGrid.removeSignalAt(pendingSignalDemolish.tx, pendingSignalDemolish.ty);
@@ -725,6 +804,7 @@ function rebuildMap(newSeed: number): void {
   treeSystem.populateInitialForests(terrainGrid, mapSeed);
   railGrid = new RailGrid(currentSize, currentSize);
   bridgeGrid = new BridgeGrid(currentSize, currentSize);
+  tunnelGrid = new TunnelGrid(currentSize, currentSize);
   stationGrid = new StationGrid(currentSize, currentSize);
   signalGrid = new SignalGrid(currentSize, currentSize);
   townSystem = new TownSystem(currentSize, currentSize);
@@ -749,6 +829,7 @@ function rebuildMap(newSeed: number): void {
   terrainMesh.setGridVisible(keepGridVisible);
   treeMesh = new TreeMesh(terrainGrid, treeSystem);
   railMesh.rebuild(terrainGrid, railGrid, bridgeGrid);
+  tunnelMesh.rebuild(tunnelGrid);
   stationMesh.rebuild(stationGrid);
   signalMesh.rebuild(terrainGrid, signalGrid, terrainMesh.terrainSurface);
   industryMesh.rebuild(industrySystem);
@@ -768,7 +849,8 @@ function setTool(next: ToolMode): void {
     toolMode !== 'rail' &&
     toolMode !== 'station' &&
     toolMode !== 'depot' &&
-    toolMode !== 'signal'
+    toolMode !== 'signal' &&
+    toolMode !== 'tunnel'
   ) {
     railMenuOpen = false;
   }
@@ -962,7 +1044,12 @@ function wireTrainModalEvents(): void {
 
   uiRoot.querySelectorAll<HTMLButtonElement>('[data-train-reverse]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      trainSystem.reverseTrainManual(Number(btn.dataset.trainReverse), terrainGrid, bridgeGrid);
+      trainSystem.reverseTrainManual(
+        Number(btn.dataset.trainReverse),
+        terrainGrid,
+        bridgeGrid,
+        tunnelGrid
+      );
       renderHud();
     });
   });
@@ -975,7 +1062,8 @@ function wireTrainModalEvents(): void {
         railGrid,
         bridgeGrid,
         stationGrid,
-        signalGrid
+        signalGrid,
+        tunnelGrid
       );
       trainNotice = res === 'unreachable' ? t('orders.noDepotFound') : null;
       renderHud();
@@ -1129,6 +1217,43 @@ function renderHud(): void {
       badgeClass = 'tile-badge cost';
       badgeText = `🏭 ${t('tools.depot')} (${DEPOT_DIRS[depotDirIndex]}) · ${formatCurrency(ECONOMY.rail.depot)}`;
     }
+  } else if (toolMode === 'tunnel') {
+    if (pendingTunnelPlan) {
+      showConfirmBar = true;
+      const treeCost = pendingTunnelPlan.valid
+        ? treeSystem.getClearCost(pendingTunnelPlan.startX, pendingTunnelPlan.startY) +
+          treeSystem.getClearCost(pendingTunnelPlan.endX, pendingTunnelPlan.endY)
+        : 0;
+      const fullCost = pendingTunnelPlan.totalCost + treeCost;
+
+      if (!pendingTunnelPlan.valid) {
+        badgeClass = 'tile-badge error';
+        const reasonKey =
+          pendingTunnelPlan.reason === 'no_exit'
+            ? 'tunnels.noExit'
+            : pendingTunnelPlan.reason === 'too_long'
+              ? 'tunnels.tooLong'
+              : pendingTunnelPlan.reason === 'water'
+                ? 'hud.blockedWater'
+                : pendingTunnelPlan.reason === 'blocked_portal' ||
+                    pendingTunnelPlan.reason === 'blocked_exit'
+                  ? 'tunnels.blockedPortal'
+                  : pendingTunnelPlan.reason === 'tunnel_conflict'
+                    ? 'tunnels.conflict'
+                    : 'tunnels.needSlope';
+        badgeText = t(reasonKey);
+      } else if (!finance.canAfford(fullCost)) {
+        badgeClass = 'tile-badge error';
+        badgeText = `${formatCurrency(fullCost)} · ${t('hud.notEnoughCash')}`;
+      } else {
+        canConfirm = true;
+        badgeClass = 'tile-badge cost';
+        badgeText = `🚇 ${t('tools.tunnel')} (${pendingTunnelPlan.length}) · ${formatCurrency(fullCost)}`;
+      }
+    } else {
+      badgeClass = 'tile-badge cost';
+      badgeText = `🚇 ${t('tunnels.needSlope')}`;
+    }
   } else if (toolMode === 'signal' && pendingSignalPlan) {
     showConfirmBar = true;
     if (pendingSignalPlan.isModifyExisting) {
@@ -1159,6 +1284,22 @@ function renderHud(): void {
       badgeText = pendingSignalPlan.isModifyExisting
         ? `🚦 ${t('tools.signal')} (${dirLabel})`
         : `🚦 ${t('tools.signal')} (${dirLabel}) · ${formatCurrency(pendingSignalPlan.cost)}`;
+    }
+  } else if (toolMode === 'demolish' && pendingTunnelDemolish) {
+    showConfirmBar = true;
+    confirmLabel = `💣 ${t('hud.demolish')}`;
+    const len = tunnelGrid.getSpanLength(pendingTunnelDemolish);
+    const cost = len * ECONOMY.demolish.tunnelTile;
+    if (trainSystem.isTunnelOccupied(pendingTunnelDemolish.id, tunnelGrid)) {
+      badgeClass = 'tile-badge error';
+      badgeText = `🚇 ${t('tunnels.trainInside')}`;
+    } else if (!finance.canAfford(cost)) {
+      badgeClass = 'tile-badge error';
+      badgeText = `${formatCurrency(cost)} · ${t('hud.notEnoughCash')}`;
+    } else {
+      canConfirm = true;
+      badgeClass = 'tile-badge cost';
+      badgeText = `💣 ${t('tunnels.demolishTunnel', { len })} · ${formatCurrency(cost)}`;
     }
   } else if (toolMode === 'demolish' && pendingSignalDemolish) {
     showConfirmBar = true;
@@ -1219,11 +1360,13 @@ function renderHud(): void {
     if (!pendingTerraform.valid) {
       badgeClass = 'tile-badge error';
       badgeText =
-        pendingTerraformBlockReason === 'track'
-          ? t('hud.blockedTrack')
-          : pendingTerraformBlockReason === 'building'
-            ? t('hud.blockedBuilding')
-            : `${toolMode === 'raise' ? t('hud.raise') : t('hud.lower')} · —`;
+        pendingTerraformBlockReason === 'tunnel'
+          ? t('hud.blockedTunnel')
+          : pendingTerraformBlockReason === 'track'
+            ? t('hud.blockedTrack')
+            : pendingTerraformBlockReason === 'building'
+              ? t('hud.blockedBuilding')
+              : `${toolMode === 'raise' ? t('hud.raise') : t('hud.lower')} · —`;
     } else if (!finance.canAfford(pendingTerraformCost)) {
       badgeClass = 'tile-badge error';
       badgeText = `${formatCurrency(pendingTerraformCost)} · ${t('hud.notEnoughCash')}`;
@@ -1244,8 +1387,16 @@ function renderHud(): void {
     terrainGrid.isValidTile(selectedTile.tx, selectedTile.ty)
   ) {
     const { tx, ty } = selectedTile;
+    const inspectedPortal = tunnelGrid.getPortalAt(tx, ty);
     const inspectedSignal = signalGrid.getSignalAt(tx, ty);
-    if (inspectedSignal) {
+    if (inspectedPortal) {
+      const len = tunnelGrid.getSpanLength(inspectedPortal.tunnel);
+      badgeClass = 'tile-badge';
+      badgeText = `🚇 ${t('tunnels.inspectInfo', {
+        len,
+        h: inspectedPortal.tunnel.elevation
+      })}`;
+    } else if (inspectedSignal) {
       const dirLabel = formatSignalDirectionLabel(
         inspectedSignal.edgeA,
         inspectedSignal.edgeB,
@@ -1388,6 +1539,7 @@ function renderHud(): void {
         railMenuOpen
           ? `<div class="hud-row">
               <button id="btn-rail" class="hud-btn ${toolMode === 'rail' ? 'active' : ''}">🛤 ${t('tools.track')}</button>
+              <button id="btn-tunnel" class="hud-btn ${toolMode === 'tunnel' ? 'active' : ''}">🚇 ${t('tools.tunnel')}</button>
               <button id="btn-station" class="hud-btn ${toolMode === 'station' ? 'active' : ''}">🏛 ${t('tools.station')}</button>
               <button id="btn-depot" class="hud-btn ${toolMode === 'depot' ? 'active' : ''}">🏭 ${t('tools.depot')}</button>
               <button id="btn-signal" class="hud-btn ${toolMode === 'signal' ? 'active' : ''}">🚦 ${t('tools.signal')}</button>
@@ -1467,6 +1619,7 @@ function renderHud(): void {
     if (
       !railMenuOpen &&
       (toolMode === 'rail' ||
+        toolMode === 'tunnel' ||
         toolMode === 'station' ||
         toolMode === 'depot' ||
         toolMode === 'signal')
@@ -1505,6 +1658,7 @@ function renderHud(): void {
   });
 
   document.getElementById('btn-rail')?.addEventListener('click', () => setTool('rail'));
+  document.getElementById('btn-tunnel')?.addEventListener('click', () => setTool('tunnel'));
   document.getElementById('btn-station')?.addEventListener('click', () => setTool('station'));
   document.getElementById('btn-depot')?.addEventListener('click', () => setTool('depot'));
   document.getElementById('btn-signal')?.addEventListener('click', () => setTool('signal'));
@@ -1540,6 +1694,7 @@ function renderHud(): void {
       toolMode === 'station' ||
       toolMode === 'depot' ||
       toolMode === 'signal' ||
+      toolMode === 'tunnel' ||
       toolMode === 'town_build'
     ) {
       commitBuilding();
@@ -1602,7 +1757,12 @@ new TouchController(
       return;
     }
 
-    if (toolMode === 'station' || toolMode === 'depot' || toolMode === 'town_build') {
+    if (
+      toolMode === 'station' ||
+      toolMode === 'depot' ||
+      toolMode === 'tunnel' ||
+      toolMode === 'town_build'
+    ) {
       if (!terrainGrid.isValidTile(tx, ty)) return;
       previewBuilding(tx, ty);
       renderHud();
@@ -1612,11 +1772,18 @@ new TouchController(
     if (toolMode === 'demolish') {
       if (!terrainGrid.isValidTile(tx, ty)) return;
       terrainMesh.highlightTile(tx, ty);
+      const existingPortal = tunnelGrid.getPortalAt(tx, ty);
       const existingSignal = signalGrid.getSignalAt(tx, ty);
-      if (existingSignal) {
+      if (existingPortal) {
+        pendingTunnelDemolish = existingPortal.tunnel;
+        pendingSignalDemolish = null;
+        pendingDemolish = null;
+      } else if (existingSignal) {
+        pendingTunnelDemolish = null;
         pendingSignalDemolish = existingSignal;
         pendingDemolish = null;
       } else {
+        pendingTunnelDemolish = null;
         pendingSignalDemolish = null;
         pendingDemolish = planDemolishTile(tx, ty, {
           terrain: terrainGrid,
@@ -1649,7 +1816,8 @@ new TouchController(
           bridgeGrid,
           treeSystem,
           stationGrid,
-          isExternalBuildingAt
+          isExternalBuildingAt,
+          tunnelGrid
         );
         railMesh.setGhostPlan(
           terrainGrid,
@@ -1683,7 +1851,7 @@ new TouchController(
       return;
     }
 
-    const hitTrain = trainSystem.findTrainNearWorldPoint(wx, wz, 0.8);
+    const hitTrain = trainSystem.findTrainNearWorldPoint(wx, wz, 0.8, tunnelGrid);
     if (hitTrain) {
       openTrainModal(hitTrain.id);
       return;
@@ -1797,18 +1965,25 @@ function animate(now: number): void {
     (trA, trB) => {
       showCrashToast(trA.name, trB.name);
       crashOccurredThisFrame = true;
-    }
+    },
+    tunnelGrid
   );
 
   const currentTrains = trainSystem.getAllTrains();
-  trainMesh.sync(currentTrains, simDt);
-  crashMesh.sync(currentTrains, simDt, terrainGrid, terrainMesh.terrainSurface);
+  trainMesh.sync(currentTrains, simDt, tunnelGrid);
+  crashMesh.sync(
+    currentTrains,
+    simDt,
+    terrainGrid,
+    terrainMesh.terrainSurface,
+    tunnelGrid
+  );
 
   if (crashOccurredThisFrame || currentTrains.length !== lastObservedTrainCount) {
     renderHud();
   }
 
-  const signalAspectsChanged = signalGrid.updateOccupancy(currentTrains);
+  const signalAspectsChanged = signalGrid.updateOccupancy(currentTrains, tunnelGrid);
   signalMesh.sync(signalGrid, dt);
 
   if (
