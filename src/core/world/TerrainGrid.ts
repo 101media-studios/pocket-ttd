@@ -5,8 +5,23 @@ export interface TileCorners {
   sw: number;
 }
 
+export interface CornerChange {
+  cx: number;
+  cy: number;
+  oldH: number;
+  newH: number;
+}
+
+export interface TerraformPlan {
+  valid: boolean;
+  changes: CornerChange[];
+  affectedTiles: Array<{ tx: number; ty: number }>;
+  earthCost: number;
+}
+
 export const WATER_LEVEL = 1;
 export const MAX_HEIGHT = 12;
+export const TERRAFORM_CORNER_COST = 45;
 
 export class TerrainGrid {
   public readonly width: number;
@@ -72,5 +87,90 @@ export class TerrainGrid {
   public isWaterTile(tx: number, ty: number): boolean {
     const { nw, ne, se, sw } = this.getTileCorners(tx, ty);
     return nw <= WATER_LEVEL && ne <= WATER_LEVEL && se <= WATER_LEVEL && sw <= WATER_LEVEL;
+  }
+
+  public planTerraformCorner(cx: number, cy: number, delta: 1 | -1): TerraformPlan {
+    if (!this.isValidCorner(cx, cy)) {
+      return { valid: false, changes: [], affectedTiles: [], earthCost: 0 };
+    }
+
+    const stride = this.width + 1;
+    const startH = this.corners[cy * stride + cx];
+    const targetH = startH + delta;
+    if (targetH < 0 || targetH > MAX_HEIGHT) {
+      return { valid: false, changes: [], affectedTiles: [], earthCost: 0 };
+    }
+
+    const temp = new Uint8Array(this.corners);
+    const queue: Array<[number, number]> = [[cx, cy]];
+    temp[cy * stride + cx] = targetH;
+
+    const dirs: ReadonlyArray<[number, number]> = [
+      [-1, 0],
+      [1, 0],
+      [0, -1],
+      [0, 1]
+    ];
+
+    let head = 0;
+    while (head < queue.length) {
+      const [qx, qy] = queue[head++];
+      const qh = temp[qy * stride + qx];
+
+      for (const [dx, dy] of dirs) {
+        const nx = qx + dx;
+        const ny = qy + dy;
+        if (!this.isValidCorner(nx, ny)) continue;
+        const nIdx = ny * stride + nx;
+        const nh = temp[nIdx];
+
+        if (delta === 1 && nh < qh - 1) {
+          temp[nIdx] = qh - 1;
+          queue.push([nx, ny]);
+        } else if (delta === -1 && nh > qh + 1) {
+          temp[nIdx] = qh + 1;
+          queue.push([nx, ny]);
+        }
+      }
+    }
+
+    const changes: CornerChange[] = [];
+    const tileSet = new Set<number>();
+
+    for (let y = 0; y <= this.height; y++) {
+      for (let x = 0; x <= this.width; x++) {
+        const idx = y * stride + x;
+        if (temp[idx] !== this.corners[idx]) {
+          changes.push({ cx: x, cy: y, oldH: this.corners[idx], newH: temp[idx] });
+          for (let ty = y - 1; ty <= y; ty++) {
+            for (let tx = x - 1; tx <= x; tx++) {
+              if (this.isValidTile(tx, ty)) {
+                tileSet.add(ty * this.width + tx);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    const affectedTiles = Array.from(tileSet).map((tIdx) => ({
+      tx: tIdx % this.width,
+      ty: Math.floor(tIdx / this.width)
+    }));
+
+    return {
+      valid: changes.length > 0,
+      changes,
+      affectedTiles,
+      earthCost: changes.length * TERRAFORM_CORNER_COST
+    };
+  }
+
+  public applyTerraformPlan(plan: TerraformPlan): void {
+    if (!plan.valid) return;
+    const stride = this.width + 1;
+    for (const c of plan.changes) {
+      this.corners[c.cy * stride + c.cx] = c.newH;
+    }
   }
 }
