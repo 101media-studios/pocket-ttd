@@ -12,6 +12,11 @@ export const fi: TranslationDict = {
     rotate: 'Kierrä',
     grid: 'Ruudukko',
     newMap: 'Uusi kartta',
+    build: 'Rakenna',
+    cancel: 'Peruuta',
+    raise: 'Nosta',
+    lower: 'Laske',
+    notEnoughCash: 'Ei tarpeeksi rahaa',
     tileInfo: 'Ruutu ({x}, {y}) · Korkeus {h}'
   },
   tools: {
@@ -27,5 +32,10 @@ export const fi: TranslationDict = {
     water: 'Vesi',
     flat: 'Tasainen',
     slope: 'Rinne'
+  },
+  trees: {
+    spruce: 'Kuusi',
+    pine: 'Mänty',
+    birch: 'Koivu'
   }
 };
