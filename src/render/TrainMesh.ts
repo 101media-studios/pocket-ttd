@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { getVehicleDef, type VehicleDef } from '../data/vehicles';
 import type { Train } from '../core/vehicles/TrainSystem';
+import type { TunnelGrid } from '../core/world/TunnelGrid';
 import { HEIGHT_SCALE } from './TerrainMesh';
 
 interface SmokePuff {
@@ -70,7 +71,7 @@ export class TrainMesh {
     this.group.add(this.smokeGroup);
   }
 
-  public sync(trains: readonly Train[], dt: number): void {
+  public sync(trains: readonly Train[], dt: number, tunnelGrid?: TunnelGrid): void {
     const visibleIds = new Set<number>();
 
     for (const train of trains) {
@@ -97,6 +98,10 @@ export class TrainMesh {
       for (let i = 0; i < entry.cars.length && i < train.cars.length; i++) {
         const pose = train.cars[i];
         const car = entry.cars[i];
+        const underground = Boolean(
+          tunnelGrid?.isPoseUnderground(pose.x, pose.z, pose.elev)
+        );
+        car.visible = !underground;
         car.position.set(pose.x, pose.elev * HEIGHT_SCALE + 0.1, pose.z);
         car.rotation.y = pose.yaw;
       }
@@ -109,7 +114,7 @@ export class TrainMesh {
       }
     }
 
-    this.updateSmoke(trains, dt);
+    this.updateSmoke(trains, dt, tunnelGrid);
   }
 
   public clear(): void {
@@ -271,13 +276,19 @@ export class TrainMesh {
     return g;
   }
 
-  private updateSmoke(trains: readonly Train[], dt: number): void {
+  private updateSmoke(
+    trains: readonly Train[],
+    dt: number,
+    tunnelGrid?: TunnelGrid
+  ): void {
     this.smokeTimer += dt;
     if (this.smokeTimer >= 0.28 && this.puffs.length < 36) {
       this.smokeTimer = 0;
       for (const train of trains) {
         if (train.inDepot || train.state !== 'running' || train.cars.length === 0) continue;
         const head = train.cars[0];
+        if (tunnelGrid?.isPoseUnderground(head.x, head.z, head.elev)) continue;
+
         const mat = new THREE.MeshBasicMaterial({
           color: 0xe6ece8,
           transparent: true,
