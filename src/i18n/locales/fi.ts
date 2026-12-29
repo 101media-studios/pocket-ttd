@@ -43,6 +43,19 @@ export const fi: TranslationDict = {
     finance: 'Talous',
     track: 'Rata'
   },
+  signals: {
+    modeTwoWay: '2-suunt.',
+    modeOneWayA: '1-suunt. A',
+    modeOneWayB: '1-suunt. B',
+    applyDir: 'Päivitä',
+    needTrack: 'Aseta olemassa olevalle kiskolle',
+    noJunction: 'Opastinta ei voi asettaa vaihteeseen tai risteykseen',
+    noStationDepot: 'Opastinta ei voi asettaa asemalle tai varikolle',
+    demolishSignal: 'Poista opastin',
+    inspectInfo: 'Opastin ({dir}) · Lohko #{a} / #{b} · {state}',
+    stateClear: 'Vapaa',
+    stateOccupied: 'Varattu'
+  },
   terrain: {
     water: 'Vesi',
     flat: 'Tasainen',
