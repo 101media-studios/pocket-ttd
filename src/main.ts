@@ -8,8 +8,20 @@ import {
   setLocale,
   t
 } from './i18n';
-import { ECONOMY, getSellRefund, getVehicleCost } from './data/economy';
+import {
+  ECONOMY,
+  getSellRefund,
+  getVehicleCost,
+  getVehicleRunningCost
+} from './data/economy';
+import { getAvailableTownStructures, getPlayerTownStructureDef } from './data/towns';
 import { getVehicleDef } from './data/vehicles';
+import { IndustrySystem, type IndustryInstance } from './core/economy/IndustrySystem';
+import {
+  TownSystem,
+  type Town,
+  type TownStructurePlan
+} from './core/economy/TownSystem';
 import { RailGrid } from './core/rail/RailGrid';
 import { applyRailPlan, planRailRoute, type RailPlan } from './core/rail/RailPlanner';
 import {
@@ -31,17 +43,28 @@ import {
 import { generateRiverValleyMap } from './core/world/MapGen';
 import { TerrainGrid, type TerraformPlan } from './core/world/TerrainGrid';
 import { TreeSystem } from './core/world/TreeSystem';
+import { IndustryMesh } from './render/IndustryMesh';
 import { IsoCamera } from './render/IsoCamera';
 import { RailMesh } from './render/RailMesh';
 import { StationMesh } from './render/StationMesh';
 import { TerrainMesh } from './render/TerrainMesh';
+import { TownMesh } from './render/TownMesh';
 import { TrainMesh } from './render/TrainMesh';
 import { TreeMesh } from './render/TreeMesh';
 import { renderDepotSheetHtml, type DepotCatalogTab } from './ui/DepotModal';
+import { renderIndustrySheetHtml, renderTownSheetHtml } from './ui/EntityInfoModal';
 import { TouchController } from './ui/TouchController';
 import { formatTrainLiveStatus, renderTrainSheetHtml } from './ui/TrainModal';
 
-type ToolMode = 'inspect' | 'rail' | 'station' | 'depot' | 'demolish' | 'raise' | 'lower';
+type ToolMode =
+  | 'inspect'
+  | 'rail'
+  | 'station'
+  | 'depot'
+  | 'town_build'
+  | 'demolish'
+  | 'raise'
+  | 'lower';
 
 const MAP_SIZES = [64, 128, 256, 512] as const;
 const SPEEDS = [0, 1, 2, 4] as const;
@@ -67,20 +90,65 @@ scene.add(new THREE.HemisphereLight(0xcfe8ff, 0x5c4d3c, 0.75));
 
 let mapSeed = 193005;
 let currentSize = MAP_SIZES[mapSizeIndex];
+let cash = ECONOMY.startingCash;
+let currentYear = 1930;
+let currentMonth = 4; // May (0-indexed)
+let monthTimer = 0;
+
 let terrainGrid: TerrainGrid = generateRiverValleyMap(currentSize, currentSize, mapSeed);
 let treeSystem = new TreeSystem(currentSize, currentSize);
 treeSystem.populateInitialForests(terrainGrid, mapSeed);
 let railGrid = new RailGrid(currentSize, currentSize);
 let bridgeGrid = new BridgeGrid(currentSize, currentSize);
 let stationGrid = new StationGrid(currentSize, currentSize);
+let townSystem = new TownSystem(currentSize, currentSize);
+let industrySystem = new IndustrySystem(currentSize, currentSize);
 const trainSystem = new TrainSystem();
+
+function isExternalBuildingAt(tx: number, ty: number): boolean {
+  return industrySystem.hasIndustryAt(tx, ty) || townSystem.hasTownBuildingAt(tx, ty);
+}
+
+function isBlockedForWorldGrowth(tx: number, ty: number): boolean {
+  return (
+    railGrid.hasTrack(tx, ty) ||
+    bridgeGrid.hasBridgeAt(tx, ty) ||
+    stationGrid.hasStructureAt(tx, ty) ||
+    industrySystem.hasIndustryAt(tx, ty) ||
+    townSystem.hasTownBuildingAt(tx, ty)
+  );
+}
+
+townSystem.populateInitialTowns(terrainGrid, treeSystem, mapSeed, currentYear);
+industrySystem.populateInitialIndustries(
+  terrainGrid,
+  treeSystem,
+  mapSeed,
+  currentYear,
+  (tx, ty) => townSystem.hasTownBuildingAt(tx, ty)
+);
 
 let terrainMesh = new TerrainMesh(terrainGrid);
 let treeMesh = new TreeMesh(terrainGrid, treeSystem);
 const railMesh = new RailMesh();
 const stationMesh = new StationMesh();
+const industryMesh = new IndustryMesh();
+const townMesh = new TownMesh();
 const trainMesh = new TrainMesh();
-scene.add(terrainMesh.group, treeMesh.group, railMesh.group, stationMesh.group, trainMesh.group);
+
+industryMesh.rebuild(industrySystem);
+townMesh.rebuild(townSystem);
+treeMesh.rebuild(terrainGrid, treeSystem);
+
+scene.add(
+  terrainMesh.group,
+  treeMesh.group,
+  railMesh.group,
+  stationMesh.group,
+  industryMesh.group,
+  townMesh.group,
+  trainMesh.group
+);
 
 const isoCamera = new IsoCamera(currentSize, currentSize, window.innerWidth / window.innerHeight);
 
@@ -88,40 +156,38 @@ let toolMode: ToolMode = 'inspect';
 let buildAxis: BuildingAxis = 'x';
 let depotDirIndex = 1; // Default East
 let railMenuOpen = false;
+let townMenuOpen = false;
+let activeTownStructId = 'park';
 let stationLength = 3;
 let selectedTile: { tx: number; ty: number } | null = null;
 
-// Open depot interior state
+// Open modals state
 let selectedDepot: Depot | null = null;
 let selectedDepotTrainId: number | null = null;
 let depotTab: DepotCatalogTab = 'engines';
 
-// Open train window & route orders state
 let trainModalOpen = false;
 let selectedTrainId: number | null = null;
 let orderPickMode = false;
 let trainNotice: string | null = null;
 
-// Pending terraform state
+let selectedIndustry: IndustryInstance | null = null;
+let selectedTown: Town | null = null;
+
+// Pending ghost plans
 let pendingCorner: { cx: number; cy: number } | null = null;
 let pendingTerraform: TerraformPlan | null = null;
 let pendingTerraformCost = 0;
 
-// Pending rail ghost state
 let railStartTile: { tx: number; ty: number } | null = null;
 let pendingRailPlan: RailPlan | null = null;
 
-// Pending station / depot placement
 let pendingBuildTile: { tx: number; ty: number } | null = null;
 let pendingStationPlan: StationPlan | null = null;
 let pendingDepotValid = false;
+let pendingTownStructPlan: TownStructurePlan | null = null;
 
-// Pending demolish state
 let pendingDemolish: DemolishPlan | null = null;
-
-let cash = ECONOMY.startingCash;
-const currentYear = 1930;
-const currentMonth = 4; // May (0-indexed)
 
 function clearPendingAll(): void {
   pendingCorner = null;
@@ -138,9 +204,14 @@ function clearPendingAll(): void {
   pendingDepotValid = false;
   stationMesh.clearGhost();
 
+  pendingTownStructPlan = null;
+  townMesh.clearGhost();
+
   pendingDemolish = null;
   selectedDepot = null;
   selectedDepotTrainId = null;
+  selectedIndustry = null;
+  selectedTown = null;
 
   trainModalOpen = false;
   orderPickMode = false;
@@ -151,6 +222,8 @@ function clearPendingAll(): void {
 function openTrainModal(trainId?: number): void {
   selectedDepot = null;
   selectedDepotTrainId = null;
+  selectedIndustry = null;
+  selectedTown = null;
   trainModalOpen = true;
   orderPickMode = false;
   trainNotice = null;
@@ -173,7 +246,8 @@ function previewBuilding(tx: number, ty: number): void {
       buildAxis,
       stationLength,
       terrainGrid,
-      bridgeGrid
+      bridgeGrid,
+      isExternalBuildingAt
     );
     stationMesh.setGhostStation(
       terrainGrid,
@@ -181,13 +255,33 @@ function previewBuilding(tx: number, ty: number): void {
       pendingStationPlan.valid && cash >= pendingStationPlan.totalCost
     );
   } else if (toolMode === 'depot') {
-    pendingDepotValid = stationGrid.canPlaceDepot(tx, ty, terrainGrid, bridgeGrid);
+    pendingDepotValid = stationGrid.canPlaceDepot(
+      tx,
+      ty,
+      terrainGrid,
+      bridgeGrid,
+      isExternalBuildingAt
+    );
     stationMesh.setGhostDepot(
       terrainGrid,
       tx,
       ty,
       DEPOT_DIRS[depotDirIndex],
       pendingDepotValid && cash >= ECONOMY.rail.depot
+    );
+  } else if (toolMode === 'town_build') {
+    pendingTownStructPlan = townSystem.planPlayerStructure(
+      activeTownStructId,
+      tx,
+      ty,
+      terrainGrid,
+      isBlockedForWorldGrowth
+    );
+    townMesh.setGhostStructure(
+      terrainGrid,
+      tx,
+      ty,
+      pendingTownStructPlan.valid && cash >= pendingTownStructPlan.cost
     );
   }
 }
@@ -200,6 +294,9 @@ function commitBuilding(): void {
     if (cash < pendingStationPlan.totalCost) return;
     cash -= pendingStationPlan.totalCost;
     stationGrid.applyStationPlan(pendingStationPlan, railGrid, treeSystem);
+    railMesh.rebuild(terrainGrid, railGrid, bridgeGrid);
+    stationMesh.rebuild(stationGrid);
+    stationMesh.clearGhost();
   } else if (toolMode === 'depot') {
     if (!pendingDepotValid || cash < ECONOMY.rail.depot) return;
     cash -= ECONOMY.rail.depot;
@@ -211,15 +308,23 @@ function commitBuilding(): void {
       railGrid,
       treeSystem
     );
+    railMesh.rebuild(terrainGrid, railGrid, bridgeGrid);
+    stationMesh.rebuild(stationGrid);
+    stationMesh.clearGhost();
+  } else if (toolMode === 'town_build') {
+    if (!pendingTownStructPlan || !pendingTownStructPlan.valid) return;
+    if (cash < pendingTownStructPlan.cost) return;
+    cash -= pendingTownStructPlan.cost;
+    townSystem.applyPlayerStructurePlan(pendingTownStructPlan, terrainGrid, treeSystem);
+    townMesh.rebuild(townSystem);
+    townMesh.clearGhost();
   }
 
   treeMesh.rebuild(terrainGrid, treeSystem);
-  railMesh.rebuild(terrainGrid, railGrid, bridgeGrid);
-  stationMesh.rebuild(stationGrid);
   pendingBuildTile = null;
   pendingStationPlan = null;
   pendingDepotValid = false;
-  stationMesh.clearGhost();
+  pendingTownStructPlan = null;
   renderHud();
 }
 
@@ -228,15 +333,26 @@ function previewCorner(cx: number, cy: number): void {
   const delta: 1 | -1 = toolMode === 'raise' ? 1 : -1;
   const plan = terrainGrid.planTerraformCorner(cx, cy, delta);
 
+  let blockedByStructure = false;
   let treeCost = 0;
   for (const tile of plan.affectedTiles) {
+    if (
+      isExternalBuildingAt(tile.tx, tile.ty) ||
+      stationGrid.hasStructureAt(tile.tx, tile.ty)
+    ) {
+      blockedByStructure = true;
+    }
     treeCost += treeSystem.getClearCost(tile.tx, tile.ty);
   }
 
   pendingCorner = { cx, cy };
-  pendingTerraform = plan;
+  pendingTerraform = blockedByStructure ? { ...plan, valid: false } : plan;
   pendingTerraformCost = plan.earthCost + treeCost;
-  terrainMesh.highlightCorner(cx, cy, plan.valid && cash >= pendingTerraformCost);
+  terrainMesh.highlightCorner(
+    cx,
+    cy,
+    pendingTerraform.valid && cash >= pendingTerraformCost
+  );
 }
 
 function commitTerraform(): void {
@@ -277,17 +393,27 @@ function commitDemolish(): void {
   if (cash < pendingDemolish.totalCost) return;
 
   const removedStationId = pendingDemolish.removeStationId;
+  const removedTownBuilding =
+    pendingDemolish.removeHouseId !== null || pendingDemolish.removeTownStructId !== null;
+
   cash -= pendingDemolish.totalCost;
   applyDemolishPlan(pendingDemolish, {
     terrain: terrainGrid,
     trees: treeSystem,
     railGrid,
     bridgeGrid,
-    stationGrid
+    stationGrid,
+    industrySystem,
+    townSystem
   });
+
   if (removedStationId !== null) {
     trainSystem.onStationRemoved(removedStationId);
   }
+  if (removedTownBuilding) {
+    townMesh.rebuild(townSystem);
+  }
+
   treeMesh.rebuild(terrainGrid, treeSystem);
   railMesh.rebuild(terrainGrid, railGrid, bridgeGrid);
   stationMesh.rebuild(stationGrid);
@@ -297,10 +423,56 @@ function commitDemolish(): void {
   renderHud();
 }
 
+function advanceOneMonth(): void {
+  currentMonth++;
+  if (currentMonth >= 12) {
+    currentMonth = 0;
+    currentYear++;
+  }
+
+  // Monthly maintenance deduction (1/12th of annual upkeep)
+  let annualUpkeep = townSystem.getTotalAnnualStructureUpkeep();
+  for (const tr of trainSystem.getAllTrains()) {
+    if (!tr.inDepot) {
+      annualUpkeep += getVehicleRunningCost(tr.locoId);
+      for (const w of tr.wagons) {
+        annualUpkeep += getVehicleRunningCost(w.defId);
+      }
+    }
+  }
+  cash -= Math.round(annualUpkeep / 12);
+
+  industrySystem.tickMonthly();
+  const tickSeed = mapSeed + currentYear * 13 + currentMonth;
+
+  if (
+    townSystem.tickMonthly(
+      currentYear,
+      tickSeed,
+      terrainGrid,
+      treeSystem,
+      isBlockedForWorldGrowth
+    )
+  ) {
+    townMesh.rebuild(townSystem);
+    treeMesh.rebuild(terrainGrid, treeSystem);
+  }
+
+  if (treeSystem.tickMonthlyGrowth(terrainGrid, tickSeed)) {
+    treeMesh.rebuild(terrainGrid, treeSystem);
+  }
+
+  renderHud();
+}
+
 function rebuildMap(newSeed: number): void {
   const keepGridVisible = terrainMesh.isGridVisible();
   mapSeed = newSeed;
   currentSize = MAP_SIZES[mapSizeIndex];
+  cash = ECONOMY.startingCash;
+  currentYear = 1930;
+  currentMonth = 4;
+  monthTimer = 0;
 
   scene.remove(terrainMesh.group, treeMesh.group);
   terrainMesh.dispose();
@@ -312,6 +484,18 @@ function rebuildMap(newSeed: number): void {
   railGrid = new RailGrid(currentSize, currentSize);
   bridgeGrid = new BridgeGrid(currentSize, currentSize);
   stationGrid = new StationGrid(currentSize, currentSize);
+  townSystem = new TownSystem(currentSize, currentSize);
+  industrySystem = new IndustrySystem(currentSize, currentSize);
+
+  townSystem.populateInitialTowns(terrainGrid, treeSystem, mapSeed, currentYear);
+  industrySystem.populateInitialIndustries(
+    terrainGrid,
+    treeSystem,
+    mapSeed,
+    currentYear,
+    (tx, ty) => townSystem.hasTownBuildingAt(tx, ty)
+  );
+
   trainSystem.clear();
   trainMesh.clear();
 
@@ -320,6 +504,8 @@ function rebuildMap(newSeed: number): void {
   treeMesh = new TreeMesh(terrainGrid, treeSystem);
   railMesh.rebuild(terrainGrid, railGrid, bridgeGrid);
   stationMesh.rebuild(stationGrid);
+  industryMesh.rebuild(industrySystem);
+  townMesh.rebuild(townSystem);
   scene.add(terrainMesh.group, treeMesh.group);
 
   isoCamera.setMapBounds(currentSize, currentSize);
@@ -333,6 +519,9 @@ function setTool(next: ToolMode): void {
   toolMode = toolMode === next ? 'inspect' : next;
   if (toolMode !== 'rail' && toolMode !== 'station' && toolMode !== 'depot') {
     railMenuOpen = false;
+  }
+  if (toolMode !== 'town_build') {
+    townMenuOpen = false;
   }
   clearPendingAll();
   renderHud();
@@ -551,6 +740,25 @@ function wireTrainModalEvents(): void {
   });
 }
 
+function wireEntityModalEvents(): void {
+  document.getElementById('btn-close-entity')?.addEventListener('click', () => {
+    selectedIndustry = null;
+    selectedTown = null;
+    renderHud();
+  });
+
+  uiRoot.querySelectorAll<HTMLButtonElement>('[data-pick-town-struct]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeTownStructId = btn.dataset.pickTownStruct ?? 'park';
+      railMenuOpen = false;
+      townMenuOpen = true;
+      toolMode = 'town_build';
+      clearPendingAll();
+      renderHud();
+    });
+  });
+}
+
 function renderHud(): void {
   const locale = getLocale();
   const gridActive = terrainMesh.isGridVisible();
@@ -567,6 +775,26 @@ function renderHud(): void {
   if (trainModalOpen && orderPickMode) {
     badgeClass = 'tile-badge cost';
     badgeText = `🎯 ${t('orders.pickingHint')}`;
+  } else if (toolMode === 'town_build' && pendingTownStructPlan) {
+    showConfirmBar = true;
+    const def = getPlayerTownStructureDef(pendingTownStructPlan.defId);
+    if (!pendingTownStructPlan.valid) {
+      badgeClass = 'tile-badge error';
+      const key =
+        pendingTownStructPlan.reason === 'outside_town'
+          ? 'hud.blockedOutsideTown'
+          : pendingTownStructPlan.reason === 'limit_reached'
+            ? 'hud.blockedTownLimit'
+            : 'hud.blockedFlat';
+      badgeText = t(key);
+    } else if (cash < pendingTownStructPlan.cost) {
+      badgeClass = 'tile-badge error';
+      badgeText = `${formatCurrency(pendingTownStructPlan.cost)} · ${t('hud.notEnoughCash')}`;
+    } else {
+      canConfirm = true;
+      badgeClass = 'tile-badge cost';
+      badgeText = `${def?.icon ?? '🏛'} ${def ? t(def.nameKey) : ''} (${pendingTownStructPlan.townName}) · ${formatCurrency(pendingTownStructPlan.cost)}`;
+    }
   } else if (toolMode === 'station' && pendingStationPlan) {
     showConfirmBar = true;
     if (!pendingStationPlan.valid) {
@@ -653,6 +881,8 @@ function renderHud(): void {
   } else if (
     !selectedDepot &&
     !trainModalOpen &&
+    !selectedIndustry &&
+    !selectedTown &&
     selectedTile &&
     terrainGrid.isValidTile(selectedTile.tx, selectedTile.ty)
   ) {
@@ -701,6 +931,20 @@ function renderHud(): void {
         })
       : '';
 
+  const entitySheetHtml =
+    toolMode === 'inspect' && selectedIndustry
+      ? renderIndustrySheetHtml(selectedIndustry)
+      : toolMode === 'inspect' && selectedTown
+        ? renderTownSheetHtml(
+            selectedTown,
+            townSystem.getStructuresForTown(selectedTown.id),
+            currentYear,
+            null
+          )
+        : '';
+
+  const townStructures = getAvailableTownStructures(currentYear);
+
   uiRoot.innerHTML = `
     <div class="hud-row">
       <div class="hud-pill grow">
@@ -715,6 +959,7 @@ function renderHud(): void {
     <div class="bottom-stack">
       ${depotSheetHtml}
       ${trainSheetHtml}
+      ${entitySheetHtml}
       <div class="${badgeClass}">${badgeText}</div>
       ${
         showConfirmBar || showAxisBtn
@@ -739,8 +984,21 @@ function renderHud(): void {
             </div>`
           : ''
       }
+      ${
+        townMenuOpen
+          ? `<div class="hud-row">
+              ${townStructures
+                .map(
+                  (s) =>
+                    `<button class="hud-btn ${toolMode === 'town_build' && activeTownStructId === s.id ? 'active' : ''}" data-town-tool="${s.id}">${s.icon} ${t(s.nameKey)}</button>`
+                )
+                .join('')}
+            </div>`
+          : ''
+      }
       <div class="toolbar-scroll">
         <button id="btn-rail-menu" class="hud-btn ${railMenuOpen ? 'active' : ''}">🛤 ${t('tools.rail')}</button>
+        <button id="btn-town-menu" class="hud-btn ${townMenuOpen ? 'active' : ''}">🏙 ${t('tools.town')}</button>
         <button id="btn-demolish" class="hud-btn ${toolMode === 'demolish' ? 'active' : ''}">💣</button>
         <button id="btn-raise" class="hud-btn ${toolMode === 'raise' ? 'active' : ''}">▲</button>
         <button id="btn-lower" class="hud-btn ${toolMode === 'lower' ? 'active' : ''}">▼</button>
@@ -754,6 +1012,7 @@ function renderHud(): void {
 
   wireDepotEvents();
   wireTrainModalEvents();
+  wireEntityModalEvents();
 
   document.getElementById('btn-speed')?.addEventListener('click', () => {
     speedIndex = (speedIndex + 1) % SPEEDS.length;
@@ -768,6 +1027,7 @@ function renderHud(): void {
     } else {
       toolMode = 'inspect';
       railMenuOpen = false;
+      townMenuOpen = false;
       openTrainModal();
     }
   });
@@ -778,11 +1038,39 @@ function renderHud(): void {
 
   document.getElementById('btn-rail-menu')?.addEventListener('click', () => {
     railMenuOpen = !railMenuOpen;
+    if (railMenuOpen) townMenuOpen = false;
     if (!railMenuOpen && (toolMode === 'rail' || toolMode === 'station' || toolMode === 'depot')) {
       toolMode = 'inspect';
       clearPendingAll();
     }
     renderHud();
+  });
+
+  document.getElementById('btn-town-menu')?.addEventListener('click', () => {
+    townMenuOpen = !townMenuOpen;
+    if (townMenuOpen) {
+      railMenuOpen = false;
+      toolMode = 'town_build';
+    } else if (toolMode === 'town_build') {
+      toolMode = 'inspect';
+    }
+    clearPendingAll();
+    renderHud();
+  });
+
+  uiRoot.querySelectorAll<HTMLButtonElement>('[data-town-tool]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.townTool ?? 'park';
+      if (toolMode === 'town_build' && activeTownStructId === id) {
+        toolMode = 'inspect';
+        clearPendingAll();
+      } else {
+        activeTownStructId = id;
+        toolMode = 'town_build';
+        clearPendingAll();
+      }
+      renderHud();
+    });
   });
 
   document.getElementById('btn-rail')?.addEventListener('click', () => setTool('rail'));
@@ -814,7 +1102,7 @@ function renderHud(): void {
   });
 
   document.getElementById('btn-build')?.addEventListener('click', () => {
-    if (toolMode === 'station' || toolMode === 'depot') {
+    if (toolMode === 'station' || toolMode === 'depot' || toolMode === 'town_build') {
       commitBuilding();
     } else if (toolMode === 'demolish') {
       commitDemolish();
@@ -854,7 +1142,7 @@ new TouchController(
   isoCamera,
   () => terrainMesh.terrainSurface,
   (tx, ty, wx, wz) => {
-    if (toolMode === 'station' || toolMode === 'depot') {
+    if (toolMode === 'station' || toolMode === 'depot' || toolMode === 'town_build') {
       if (!terrainGrid.isValidTile(tx, ty)) return;
       previewBuilding(tx, ty);
       renderHud();
@@ -869,7 +1157,9 @@ new TouchController(
         trees: treeSystem,
         railGrid,
         bridgeGrid,
-        stationGrid
+        stationGrid,
+        industrySystem,
+        townSystem
       });
       renderHud();
       return;
@@ -891,7 +1181,8 @@ new TouchController(
           railGrid,
           bridgeGrid,
           treeSystem,
-          stationGrid
+          stationGrid,
+          isExternalBuildingAt
         );
         railMesh.setGhostPlan(
           terrainGrid,
@@ -915,7 +1206,6 @@ new TouchController(
 
     if (!terrainGrid.isValidTile(tx, ty)) return;
 
-    // TTD-style "Go To" station picker when orderPickMode is active
     if (trainModalOpen && orderPickMode && selectedTrainId !== null) {
       const tappedStation = stationGrid.getStationAt(tx, ty);
       if (tappedStation) {
@@ -926,7 +1216,6 @@ new TouchController(
       return;
     }
 
-    // Tap directly on a running train on the 3D map to open its Train Window
     const hitTrain = trainSystem.findTrainNearWorldPoint(wx, wz, 0.8);
     if (hitTrain) {
       openTrainModal(hitTrain.id);
@@ -935,12 +1224,32 @@ new TouchController(
 
     selectedTile = { tx, ty };
     const tappedDepot = stationGrid.getDepotAt(tx, ty) ?? null;
+    const tappedIndustry = industrySystem.getIndustryAt(tx, ty) ?? null;
+    const tappedHouse = townSystem.getHouseAt(tx, ty);
+    const tappedStruct = townSystem.getPlayerStructureAt(tx, ty);
+    const tappedTown =
+      tappedHouse !== undefined
+        ? townSystem.getTownById(tappedHouse.townId) ?? null
+        : tappedStruct !== undefined
+          ? townSystem.getTownById(tappedStruct.townId) ?? null
+          : null;
+
     if (tappedDepot) {
-      trainModalOpen = false;
-      orderPickMode = false;
+      clearPendingAll();
       selectedDepot = tappedDepot;
       depotTab = 'engines';
+    } else if (tappedIndustry) {
+      clearPendingAll();
+      selectedIndustry = tappedIndustry;
+    } else if (tappedTown) {
+      clearPendingAll();
+      selectedTown = tappedTown;
+    } else {
+      selectedDepot = null;
+      selectedIndustry = null;
+      selectedTown = null;
     }
+
     terrainMesh.highlightTile(tx, ty);
     renderHud();
   }
@@ -965,10 +1274,17 @@ function animate(now: number): void {
   lastTime = now;
 
   const simDt = dt * SPEEDS[speedIndex];
+  if (simDt > 0) {
+    monthTimer += simDt;
+    if (monthTimer >= ECONOMY.secondsPerMonthAt1x) {
+      monthTimer -= ECONOMY.secondsPerMonthAt1x;
+      advanceOneMonth();
+    }
+  }
+
   trainSystem.tick(simDt, terrainGrid, railGrid, bridgeGrid, stationGrid);
   trainMesh.sync(trainSystem.getAllTrains(), simDt);
 
-  // Keep open Train Window status live without resetting button clicks mid-tap
   if (trainModalOpen && selectedTrainId !== null) {
     const tr = trainSystem.getTrainById(selectedTrainId);
     if (tr) {
