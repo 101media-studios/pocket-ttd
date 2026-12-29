@@ -48,10 +48,6 @@ function sampleTileRawElev(
   return top * (1 - cv) + bottom * cv;
 }
 
-/**
- * Computes position (u, v) and unit forward tangent (fx, fz) at fraction `t` (0..1)
- * along either a straight track or a concentric R=0.5 circular corner arc.
- */
 function computeTrackPointAndTangent(
   enterEdge: EdgeDir,
   exitEdge: EdgeDir,
@@ -118,7 +114,6 @@ export class SignalMesh {
   private readonly visuals: SemaphoreVisual[] = [];
   private readonly surfaceScaleCache = new WeakMap<THREE.Object3D, HeightMapping>();
 
-  // Compact low-poly geometries proportional to trains & track bed
   private readonly tieGeo = new THREE.BoxGeometry(TRACK_RIGHT_OFFSET, 0.03, 0.075);
   private readonly plinthGeo = new THREE.BoxGeometry(0.11, 0.16, 0.11);
   private readonly mastGeo = new THREE.BoxGeometry(0.042, 0.52, 0.042);
@@ -130,7 +125,6 @@ export class SignalMesh {
   private readonly oneWayArrowGeo = createChevronGeometry(0.2, 0.26, 0.026);
   private readonly ghostArrowGeo = createChevronGeometry(0.3, 0.36, 0.04);
 
-  // Shared materials
   private readonly tieMat = new THREE.MeshLambertMaterial({ color: 0x4a3728 });
   private readonly plinthMat = new THREE.MeshLambertMaterial({ color: 0x6b7280 });
   private readonly mastMat = new THREE.MeshLambertMaterial({ color: 0x27272a });
@@ -165,7 +159,7 @@ export class SignalMesh {
     const mapping = this.resolveHeightMapping(terrain, terrainSurface);
 
     for (const sig of signalGrid.getAllSignals()) {
-      const alongT = sig.mode === 'twoway' ? 0.38 : 0.5;
+      const alongT = sig.mode === 'twoway' ? 0.45 : 0.5;
       if (sig.mode === 'twoway' || sig.mode === 'ab') {
         this.addBuiltHead(
           terrain,
@@ -272,8 +266,8 @@ export class SignalMesh {
 
     const mode: SignalMode = plan.mode;
     if (mode === 'twoway') {
-      addDirGhost(plan.edgeA, plan.edgeB, 0.36);
-      addDirGhost(plan.edgeB, plan.edgeA, 0.36);
+      addDirGhost(plan.edgeA, plan.edgeB, 0.44);
+      addDirGhost(plan.edgeB, plan.edgeA, 0.44);
     } else if (mode === 'ab') {
       addDirGhost(plan.edgeA, plan.edgeB, 0.5);
     } else {
@@ -369,7 +363,6 @@ export class SignalMesh {
     root.position.set(sig.tx + postU, groundY, sig.ty + postV);
     root.rotation.y = Math.atan2(fx, fz);
 
-    // Timber headblock sleeper linking the signal base directly to the rail bed
     const tie = new THREE.Mesh(this.tieGeo, this.tieMat);
     tie.position.set(
       TRACK_RIGHT_OFFSET * 0.5,
