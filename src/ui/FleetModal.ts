@@ -6,7 +6,7 @@ import {
 import type { StationGrid } from '../core/rail/StationGrid';
 import type { Train } from '../core/vehicles/TrainSystem';
 import { formatCurrency, t } from '../i18n';
-import { formatTrainLiveStatus } from './TrainModal';
+import { formatTrainLiveStatus, isTrainDeadlocked } from './TrainModal';
 
 export interface FleetModalState {
   activeTab: TransportCategory;
@@ -21,7 +21,10 @@ function formatSignedMoney(value: number): string {
   return abs;
 }
 
-function getTabMeta(cat: TransportCategory, trainCount: number): { icon: string; label: string; count: number } {
+function getTabMeta(
+  cat: TransportCategory,
+  trainCount: number
+): { icon: string; label: string; count: number } {
   switch (cat) {
     case 'rail':
       return { icon: '🚂', label: t('fleet.tabRail'), count: trainCount };
@@ -55,16 +58,29 @@ export function renderFleetSheetHtml(state: FleetModalState): string {
           const profitLastYear = tr.incomeLastYear - tr.runningCostLastYear;
           const profitCls =
             profitThisYear > 0 ? 'fin-pos' : profitThisYear < 0 ? 'fin-neg' : 'fin-zero';
-          const statusIcon = tr.stalledOnHill
-            ? '⚠️'
-            : tr.inDepot
-              ? '🏠'
-              : tr.stopped
-                ? '⏸'
-                : '🚂';
+          const deadlocked = isTrainDeadlocked(tr);
+
+          const cardStateClass =
+            tr.crashed || tr.stalledOnHill
+              ? 'stalled'
+              : deadlocked
+                ? 'deadlock'
+                : '';
+
+          const statusIcon = tr.crashed
+            ? '💥'
+            : tr.stalledOnHill || deadlocked
+              ? '⚠️'
+              : tr.waitingAtSignal
+                ? '🚦'
+                : tr.inDepot
+                  ? '🏠'
+                  : tr.stopped
+                    ? '⏸'
+                    : '🚂';
 
           return `
-            <button class="fleet-card ${tr.stalledOnHill ? 'stalled' : ''}" data-open-fleet-train="${tr.id}">
+            <button class="fleet-card ${cardStateClass}" data-open-fleet-train="${tr.id}">
               <div class="fleet-card-top">
                 <strong>${statusIcon} ${t('orders.windowTitle', { name: tr.name })} · ${locoName}</strong>
                 <span class="${profitCls}">${formatSignedMoney(profitThisYear)}</span>
