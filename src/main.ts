@@ -12,10 +12,11 @@ import { RailGrid } from './core/rail/RailGrid';
 import { applyRailPlan, planRailRoute, type RailPlan } from './core/rail/RailPlanner';
 import {
   DEPOT_BUILD_COST,
-  STATION_BUILD_COST,
-  STATION_LENGTH,
+  MAX_STATION_LENGTH,
+  MIN_STATION_LENGTH,
   StationGrid,
-  type BuildingAxis
+  type BuildingAxis,
+  type StationPlan
 } from './core/rail/StationGrid';
 import { BridgeGrid } from './core/world/BridgeGrid';
 import {
@@ -72,6 +73,7 @@ const isoCamera = new IsoCamera(currentSize, currentSize, window.innerWidth / wi
 
 let toolMode: ToolMode = 'inspect';
 let buildAxis: BuildingAxis = 'x';
+let stationLength = 3;
 let selectedTile: { tx: number; ty: number } | null = null;
 
 // Pending terraform state
@@ -85,7 +87,8 @@ let pendingRailPlan: RailPlan | null = null;
 
 // Pending station / depot placement
 let pendingBuildTile: { tx: number; ty: number } | null = null;
-let pendingBuildValid = false;
+let pendingStationPlan: StationPlan | null = null;
+let pendingDepotValid = false;
 
 // Pending demolish state
 let pendingDemolish: DemolishPlan | null = null;
@@ -105,7 +108,8 @@ function clearPendingAll(): void {
   railMesh.setGhostPlan(terrainGrid, null, null, true);
 
   pendingBuildTile = null;
-  pendingBuildValid = false;
+  pendingStationPlan = null;
+  pendingDepotValid = false;
   stationMesh.clearGhost();
 
   pendingDemolish = null;
@@ -115,51 +119,41 @@ function clearPendingAll(): void {
 function previewBuilding(tx: number, ty: number): void {
   pendingBuildTile = { tx, ty };
   if (toolMode === 'station') {
-    pendingBuildValid = stationGrid.canPlaceStation(
+    pendingStationPlan = stationGrid.planStationPlacement(
       tx,
       ty,
       buildAxis,
-      STATION_LENGTH,
+      stationLength,
       terrainGrid,
       bridgeGrid
     );
     stationMesh.setGhostStation(
       terrainGrid,
-      tx,
-      ty,
-      buildAxis,
-      STATION_LENGTH,
-      pendingBuildValid && cash >= STATION_BUILD_COST
+      pendingStationPlan,
+      pendingStationPlan.valid && cash >= pendingStationPlan.totalCost
     );
   } else if (toolMode === 'depot') {
-    pendingBuildValid = stationGrid.canPlaceDepot(tx, ty, terrainGrid, bridgeGrid);
+    pendingDepotValid = stationGrid.canPlaceDepot(tx, ty, terrainGrid, bridgeGrid);
     stationMesh.setGhostDepot(
       terrainGrid,
       tx,
       ty,
       buildAxis,
-      pendingBuildValid && cash >= DEPOT_BUILD_COST
+      pendingDepotValid && cash >= DEPOT_BUILD_COST
     );
   }
 }
 
 function commitBuilding(): void {
-  if (!pendingBuildTile || !pendingBuildValid) return;
+  if (!pendingBuildTile) return;
 
   if (toolMode === 'station') {
-    if (cash < STATION_BUILD_COST) return;
-    cash -= STATION_BUILD_COST;
-    stationGrid.placeStation(
-      pendingBuildTile.tx,
-      pendingBuildTile.ty,
-      buildAxis,
-      STATION_LENGTH,
-      terrainGrid,
-      railGrid,
-      treeSystem
-    );
+    if (!pendingStationPlan || !pendingStationPlan.valid) return;
+    if (cash < pendingStationPlan.totalCost) return;
+    cash -= pendingStationPlan.totalCost;
+    stationGrid.applyStationPlan(pendingStationPlan, railGrid, treeSystem);
   } else if (toolMode === 'depot') {
-    if (cash < DEPOT_BUILD_COST) return;
+    if (!pendingDepotValid || cash < DEPOT_BUILD_COST) return;
     cash -= DEPOT_BUILD_COST;
     stationGrid.placeDepot(
       pendingBuildTile.tx,
@@ -175,7 +169,8 @@ function commitBuilding(): void {
   railMesh.rebuild(terrainGrid, railGrid, bridgeGrid);
   stationMesh.rebuild(stationGrid);
   pendingBuildTile = null;
-  pendingBuildValid = false;
+  pendingStationPlan = null;
+  pendingDepotValid = false;
   stationMesh.clearGhost();
   renderHud();
 }
@@ -295,20 +290,32 @@ function renderHud(): void {
   let canConfirm = false;
   let confirmLabel = `✓ ${t('hud.build')}`;
 
-  if ((toolMode === 'station' || toolMode === 'depot') && pendingBuildTile) {
+  if (toolMode === 'station' && pendingStationPlan) {
     showConfirmBar = true;
-    const cost = toolMode === 'station' ? STATION_BUILD_COST : DEPOT_BUILD_COST;
-    const label = toolMode === 'station' ? `🏛 ${t('tools.station')}` : `🏭 ${t('tools.depot')}`;
-    if (!pendingBuildValid) {
+    if (!pendingStationPlan.valid) {
       badgeClass = 'tile-badge error';
       badgeText = t('hud.blockedFlat');
-    } else if (cash < cost) {
+    } else if (cash < pendingStationPlan.totalCost) {
       badgeClass = 'tile-badge error';
-      badgeText = `${formatCurrency(cost)} · ${t('hud.notEnoughCash')}`;
+      badgeText = `${formatCurrency(pendingStationPlan.totalCost)} · ${t('hud.notEnoughCash')}`;
     } else {
       canConfirm = true;
       badgeClass = 'tile-badge cost';
-      badgeText = `${label} (${buildAxis.toUpperCase()}) · ${formatCurrency(cost)}`;
+      const dims = `${pendingStationPlan.platforms}×${pendingStationPlan.length}`;
+      badgeText = `🏛 ${t('tools.station')} (${dims}) · ${formatCurrency(pendingStationPlan.totalCost)}`;
+    }
+  } else if (toolMode === 'depot' && pendingBuildTile) {
+    showConfirmBar = true;
+    if (!pendingDepotValid) {
+      badgeClass = 'tile-badge error';
+      badgeText = t('hud.blockedFlat');
+    } else if (cash < DEPOT_BUILD_COST) {
+      badgeClass = 'tile-badge error';
+      badgeText = `${formatCurrency(DEPOT_BUILD_COST)} · ${t('hud.notEnoughCash')}`;
+    } else {
+      canConfirm = true;
+      badgeClass = 'tile-badge cost';
+      badgeText = `🏭 ${t('tools.depot')} (${buildAxis.toUpperCase()}) · ${formatCurrency(DEPOT_BUILD_COST)}`;
     }
   } else if (toolMode === 'demolish' && pendingDemolish) {
     showConfirmBar = true;
@@ -377,6 +384,7 @@ function renderHud(): void {
   }
 
   const showAxisBtn = toolMode === 'station' || toolMode === 'depot';
+  const showLenBtn = toolMode === 'station';
 
   uiRoot.innerHTML = `
     <div class="hud-row">
@@ -394,6 +402,7 @@ function renderHud(): void {
         showConfirmBar || showAxisBtn
           ? `<div class="hud-row">
               ${showAxisBtn ? `<button id="btn-axis" class="hud-btn">⇄ ${buildAxis.toUpperCase()}</button>` : ''}
+              ${showLenBtn ? `<button id="btn-len" class="hud-btn">📏 ${stationLength}</button>` : ''}
               ${
                 showConfirmBar
                   ? `<button id="btn-build" class="hud-btn ${toolMode === 'demolish' ? 'cancel' : 'build'}" ${canConfirm ? '' : 'disabled'}>${confirmLabel}</button>
@@ -431,6 +440,15 @@ function renderHud(): void {
 
   document.getElementById('btn-axis')?.addEventListener('click', () => {
     buildAxis = buildAxis === 'x' ? 'y' : 'x';
+    if (pendingBuildTile) {
+      previewBuilding(pendingBuildTile.tx, pendingBuildTile.ty);
+    }
+    renderHud();
+  });
+
+  document.getElementById('btn-len')?.addEventListener('click', () => {
+    stationLength =
+      stationLength >= MAX_STATION_LENGTH ? MIN_STATION_LENGTH : stationLength + 1;
     if (pendingBuildTile) {
       previewBuilding(pendingBuildTile.tx, pendingBuildTile.ty);
     }
