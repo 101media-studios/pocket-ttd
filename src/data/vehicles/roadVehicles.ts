@@ -1,8 +1,5 @@
 import type { VehicleDef } from './types';
 
-/**
- * Ready-made catalog for upcoming road depots (trucks & buses).
- */
 export const ROAD_VEHICLES: readonly VehicleDef[] = [
   {
     id: 'road_logging_1935',
@@ -11,8 +8,6 @@ export const ROAD_VEHICLES: readonly VehicleDef[] = [
     nameKey: 'vehicles.loggingTruck1935',
     introYear: 1935,
     retireYear: 1968,
-    cost: 520,
-    runningCostPerYear: 75,
     weightTons: 8,
     maxSpeed: 2.1,
     traction: 'motor',
