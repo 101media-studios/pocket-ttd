@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getVehicleDef, type VehicleDef } from '../data/vehicles';
 import type { Train } from '../core/vehicles/TrainSystem';
 import { HEIGHT_SCALE } from './TerrainMesh';
 
@@ -9,9 +10,14 @@ interface SmokePuff {
   vy: number;
 }
 
+interface RenderedConsist {
+  version: number;
+  cars: THREE.Group[];
+}
+
 export class TrainMesh {
   public readonly group = new THREE.Group();
-  private readonly trainGroups = new Map<number, THREE.Group[]>();
+  private readonly rendered = new Map<number, RenderedConsist>();
   private readonly smokeGroup = new THREE.Group();
   private readonly puffs: SmokePuff[] = [];
   private smokeTimer = 0;
@@ -20,11 +26,6 @@ export class TrainMesh {
     color: 0x262a2e,
     flatShading: true,
     roughness: 0.7
-  });
-  private readonly cabMat = new THREE.MeshStandardMaterial({
-    color: 0x1d4d3a,
-    flatShading: true,
-    roughness: 0.8
   });
   private readonly redAccentMat = new THREE.MeshStandardMaterial({
     color: 0xb83227,
@@ -47,6 +48,22 @@ export class TrainMesh {
     flatShading: true,
     roughness: 0.92
   });
+  private readonly coalMat = new THREE.MeshStandardMaterial({
+    color: 0x1f2226,
+    flatShading: true,
+    roughness: 0.95
+  });
+  private readonly roofMat = new THREE.MeshStandardMaterial({
+    color: 0x3b4248,
+    flatShading: true,
+    roughness: 0.85
+  });
+  private readonly windowMat = new THREE.MeshStandardMaterial({
+    color: 0xdbeafe,
+    flatShading: true,
+    roughness: 0.3
+  });
+  private readonly accentMats = new Map<number, THREE.MeshStandardMaterial>();
   private readonly smokeGeo = new THREE.DodecahedronGeometry(0.11, 0);
 
   constructor() {
@@ -54,37 +71,41 @@ export class TrainMesh {
   }
 
   public sync(trains: readonly Train[], dt: number): void {
-    const activeIds = new Set<number>();
+    const visibleIds = new Set<number>();
 
     for (const train of trains) {
-      activeIds.add(train.id);
-      let carMeshes = this.trainGroups.get(train.id);
+      if (train.inDepot || train.cars.length === 0) continue;
+      visibleIds.add(train.id);
 
-      if (!carMeshes) {
-        carMeshes = [];
-        for (let i = 0; i <= train.wagonCount; i++) {
-          const mesh = i === 0 ? this.createSteamLoco() : this.createTimberWagon();
-          this.group.add(mesh);
-          carMeshes.push(mesh);
+      let entry = this.rendered.get(train.id);
+      if (!entry || entry.version !== train.consistVersion) {
+        if (entry) {
+          for (const c of entry.cars) this.group.remove(c);
         }
-        this.trainGroups.set(train.id, carMeshes);
+        const cars: THREE.Group[] = [];
+        const locoDef = getVehicleDef(train.locoId);
+        cars.push(this.buildCarMesh(locoDef));
+
+        for (const w of train.wagons) {
+          cars.push(this.buildCarMesh(getVehicleDef(w.defId)));
+        }
+        for (const c of cars) this.group.add(c);
+        entry = { version: train.consistVersion, cars };
+        this.rendered.set(train.id, entry);
       }
 
-      for (let i = 0; i < carMeshes.length && i < train.cars.length; i++) {
+      for (let i = 0; i < entry.cars.length && i < train.cars.length; i++) {
         const pose = train.cars[i];
-        const car = carMeshes[i];
+        const car = entry.cars[i];
         car.position.set(pose.x, pose.elev * HEIGHT_SCALE + 0.1, pose.z);
         car.rotation.y = pose.yaw;
       }
     }
 
-    // Remove meshes of deleted trains
-    for (const [id, meshes] of this.trainGroups.entries()) {
-      if (!activeIds.has(id)) {
-        for (const m of meshes) {
-          this.group.remove(m);
-        }
-        this.trainGroups.delete(id);
+    for (const [id, entry] of this.rendered.entries()) {
+      if (!visibleIds.has(id)) {
+        for (const c of entry.cars) this.group.remove(c);
+        this.rendered.delete(id);
       }
     }
 
@@ -92,12 +113,10 @@ export class TrainMesh {
   }
 
   public clear(): void {
-    for (const meshes of this.trainGroups.values()) {
-      for (const m of meshes) {
-        this.group.remove(m);
-      }
+    for (const entry of this.rendered.values()) {
+      for (const c of entry.cars) this.group.remove(c);
     }
-    this.trainGroups.clear();
+    this.rendered.clear();
 
     for (const p of this.puffs) {
       this.smokeGroup.remove(p.mesh);
@@ -109,47 +128,82 @@ export class TrainMesh {
   public dispose(): void {
     this.clear();
     this.boilerMat.dispose();
-    this.cabMat.dispose();
     this.redAccentMat.dispose();
     this.brassMat.dispose();
     this.woodMat.dispose();
     this.logMat.dispose();
+    this.coalMat.dispose();
+    this.roofMat.dispose();
+    this.windowMat.dispose();
+    for (const m of this.accentMats.values()) m.dispose();
+    this.accentMats.clear();
     this.smokeGeo.dispose();
   }
 
-  private createSteamLoco(): THREE.Group {
-    const g = new THREE.Group();
+  private getAccentMat(color: number): THREE.MeshStandardMaterial {
+    let mat = this.accentMats.get(color);
+    if (!mat) {
+      mat = new THREE.MeshStandardMaterial({
+        color,
+        flatShading: true,
+        roughness: 0.8
+      });
+      this.accentMats.set(color, mat);
+    }
+    return mat;
+  }
 
-    // Red undercarriage / buffer beam
-    const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.1, 0.72), this.redAccentMat);
+  private buildCarMesh(def: VehicleDef | undefined): THREE.Group {
+    const accent = this.getAccentMat(def?.accentColor ?? 0x1d4d3a);
+    switch (def?.visualKind) {
+      case 'steam_heavy':
+        return this.createSteamLoco(accent, true);
+      case 'steam_pioneer':
+        return this.createSteamLoco(accent, false);
+      case 'wagon_coal':
+        return this.createCoalHopper(accent);
+      case 'wagon_passenger':
+        return this.createCoach(accent, true);
+      case 'wagon_mail':
+        return this.createCoach(accent, false);
+      case 'wagon_boxcar':
+        return this.createBoxcar(accent);
+      case 'wagon_timber':
+      default:
+        return this.createTimberWagon();
+    }
+  }
+
+  private createSteamLoco(cabMat: THREE.Material, heavy: boolean): THREE.Group {
+    const g = new THREE.Group();
+    const len = heavy ? 0.78 : 0.72;
+
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.1, len), this.redAccentMat);
     chassis.position.set(0, 0.06, 0);
     g.add(chassis);
 
-    // Cylindrical black iron boiler
+    const boilerRadius = heavy ? 0.135 : 0.12;
     const boiler = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.12, 0.12, 0.44, 8),
+      new THREE.CylinderGeometry(boilerRadius, boilerRadius, heavy ? 0.5 : 0.44, 8),
       this.boilerMat
     );
     boiler.rotation.x = Math.PI * 0.5;
-    boiler.position.set(0, 0.2, 0.1);
+    boiler.position.set(0, 0.21, 0.1);
     g.add(boiler);
 
-    // Tall 1930s smokestack
     const chimney = new THREE.Mesh(
       new THREE.CylinderGeometry(0.05, 0.04, 0.2, 7),
       this.boilerMat
     );
-    chimney.position.set(0, 0.34, 0.22);
+    chimney.position.set(0, 0.35, 0.24);
     g.add(chimney);
 
-    // Brass steam dome
     const dome = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.09, 7), this.brassMat);
-    dome.position.set(0, 0.31, 0.04);
+    dome.position.set(0, 0.32, 0.04);
     g.add(dome);
 
-    // Engineer cab
-    const cab = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.28, 0.24), this.cabMat);
-    cab.position.set(0, 0.24, -0.2);
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.28, 0.24), cabMat);
+    cab.position.set(0, 0.24, -0.21);
     g.add(cab);
 
     return g;
@@ -157,12 +211,10 @@ export class TrainMesh {
 
   private createTimberWagon(): THREE.Group {
     const g = new THREE.Group();
-
     const bed = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.09, 0.64), this.woodMat);
     bed.position.set(0, 0.06, 0);
     g.add(bed);
 
-    // Stacked timber logs
     const logGeo = new THREE.CylinderGeometry(0.05, 0.05, 0.54, 6);
     for (const [lx, ly] of [
       [-0.06, 0.15],
@@ -174,7 +226,48 @@ export class TrainMesh {
       log.position.set(lx, ly, 0);
       g.add(log);
     }
+    return g;
+  }
 
+  private createCoalHopper(wallMat: THREE.Material): THREE.Group {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.18, 0.62), wallMat);
+    body.position.set(0, 0.12, 0);
+    g.add(body);
+
+    const coalLoad = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.07, 0.56), this.coalMat);
+    coalLoad.position.set(0, 0.22, 0);
+    g.add(coalLoad);
+    return g;
+  }
+
+  private createCoach(bodyMat: THREE.Material, hasWindows: boolean): THREE.Group {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.66), bodyMat);
+    body.position.set(0, 0.15, 0);
+    g.add(body);
+
+    if (hasWindows) {
+      const winBand = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.07, 0.54), this.windowMat);
+      winBand.position.set(0, 0.18, 0);
+      g.add(winBand);
+    }
+
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 0.68), this.roofMat);
+    roof.position.set(0, 0.28, 0);
+    g.add(roof);
+    return g;
+  }
+
+  private createBoxcar(bodyMat: THREE.Material): THREE.Group {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.23, 0.64), bodyMat);
+    body.position.set(0, 0.15, 0);
+    g.add(body);
+
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.04, 0.66), this.roofMat);
+    roof.position.set(0, 0.28, 0);
+    g.add(roof);
     return g;
   }
 
@@ -183,7 +276,7 @@ export class TrainMesh {
     if (this.smokeTimer >= 0.28 && this.puffs.length < 36) {
       this.smokeTimer = 0;
       for (const train of trains) {
-        if (train.state !== 'running' || train.cars.length === 0) continue;
+        if (train.inDepot || train.state !== 'running' || train.cars.length === 0) continue;
         const head = train.cars[0];
         const mat = new THREE.MeshBasicMaterial({
           color: 0xe6ece8,
