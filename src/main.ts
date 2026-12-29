@@ -12,7 +12,7 @@ import { ECONOMY, getSellRefund, getVehicleCost } from './data/economy';
 import { getIndustryDef, type IndustryDef } from './data/industries';
 import { getAvailableTownStructures, getPlayerTownStructureDef } from './data/towns';
 import { getVehicleDef } from './data/vehicles';
-import { FinanceSystem } from './core/economy/FinanceSystem';
+import { FinanceSystem, type TransportCategory } from './core/economy/FinanceSystem';
 import { IndustrySystem, type IndustryInstance } from './core/economy/IndustrySystem';
 import {
   formatIndustryName,
@@ -63,6 +63,7 @@ import {
   renderTownSheetHtml
 } from './ui/EntityInfoModal';
 import { renderFinanceSheetHtml } from './ui/FinanceModal';
+import { renderFleetSheetHtml } from './ui/FleetModal';
 import { TouchController } from './ui/TouchController';
 import {
   formatTrainLiveStatus,
@@ -269,6 +270,9 @@ let selectedDepot: Depot | null = null;
 let selectedDepotTrainId: number | null = null;
 let depotTab: DepotCatalogTab = 'engines';
 
+let fleetModalOpen = false;
+let fleetTab: TransportCategory = 'rail';
+
 let trainModalOpen = false;
 let selectedTrainId: number | null = null;
 let orderPickMode = false;
@@ -289,6 +293,7 @@ let lastStationWaiting = -1;
 let lastObservedOrderIdx = -1;
 let lastObservedInDepot = false;
 let lastObservedCargoTotal = -1;
+let lastObservedStalled = false;
 
 // Pending ghost plans
 let pendingCorner: { cx: number; cy: number } | null = null;
@@ -333,11 +338,18 @@ function clearPendingAll(): void {
   selectedTown = null;
   lastStationWaiting = -1;
 
+  fleetModalOpen = false;
   trainModalOpen = false;
   orderPickMode = false;
   trainNotice = null;
   financeModalOpen = false;
   terrainMesh.clearTileHighlight();
+}
+
+function openFleetModal(): void {
+  clearPendingAll();
+  fleetModalOpen = true;
+  renderHud();
 }
 
 function openTrainModal(trainId?: number): void {
@@ -347,6 +359,7 @@ function openTrainModal(trainId?: number): void {
   selectedStation = null;
   selectedTown = null;
   financeModalOpen = false;
+  fleetModalOpen = false;
   lastStationWaiting = -1;
   trainModalOpen = true;
   orderPickMode = false;
@@ -557,17 +570,18 @@ function commitDemolish(): void {
 }
 
 function advanceOneMonth(): void {
+  const townMonthlyUpkeep = Math.round(townSystem.getTotalAnnualStructureUpkeep() / 12);
+  const trainMonthlyUpkeep = trainSystem.consumeMonthlyRunningCosts();
+  finance.recordRunningCosts(townMonthlyUpkeep + trainMonthlyUpkeep);
+  finance.tickMonthlyInterest();
+
   currentMonth++;
   if (currentMonth >= 12) {
     currentMonth = 0;
     currentYear++;
     finance.onNewYear(currentYear);
+    trainSystem.onNewYear();
   }
-
-  const townMonthlyUpkeep = Math.round(townSystem.getTotalAnnualStructureUpkeep() / 12);
-  const trainMonthlyUpkeep = trainSystem.consumeMonthlyRunningCosts();
-  finance.recordRunningCosts(townMonthlyUpkeep + trainMonthlyUpkeep);
-  finance.tickMonthlyInterest();
 
   industrySystem.tickMonthly();
   const tickSeed = mapSeed + currentYear * 13 + currentMonth;
@@ -777,22 +791,47 @@ function wireDepotEvents(): void {
   });
 }
 
+function wireFleetModalEvents(): void {
+  if (!fleetModalOpen) return;
+
+  document.getElementById('btn-close-fleet')?.addEventListener('click', () => {
+    fleetModalOpen = false;
+    renderHud();
+  });
+
+  uiRoot.querySelectorAll<HTMLButtonElement>('[data-fleet-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tab = btn.dataset.fleetTab as TransportCategory | undefined;
+      if (tab) {
+        fleetTab = tab;
+        renderHud();
+      }
+    });
+  });
+
+  uiRoot.querySelectorAll<HTMLButtonElement>('[data-open-fleet-train]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      openTrainModal(Number(btn.dataset.openFleetTrain));
+    });
+  });
+}
+
 function wireTrainModalEvents(): void {
   if (!trainModalOpen) return;
+
+  document.getElementById('btn-back-fleet')?.addEventListener('click', () => {
+    trainModalOpen = false;
+    orderPickMode = false;
+    trainNotice = null;
+    fleetModalOpen = true;
+    renderHud();
+  });
 
   document.getElementById('btn-close-train')?.addEventListener('click', () => {
     trainModalOpen = false;
     orderPickMode = false;
     trainNotice = null;
     renderHud();
-  });
-
-  uiRoot.querySelectorAll<HTMLButtonElement>('[data-pick-train]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      selectedTrainId = Number(btn.dataset.pickTrain);
-      trainNotice = null;
-      renderHud();
-    });
   });
 
   uiRoot.querySelectorAll<HTMLButtonElement>('[data-open-train-depot]').forEach((btn) => {
@@ -1039,6 +1078,7 @@ function renderHud(): void {
     }
   } else if (
     !selectedDepot &&
+    !fleetModalOpen &&
     !trainModalOpen &&
     !financeModalOpen &&
     !selectedIndustry &&
@@ -1080,6 +1120,15 @@ function renderHud(): void {
         })
       : '';
 
+  const fleetSheetHtml =
+    toolMode === 'inspect' && fleetModalOpen
+      ? renderFleetSheetHtml({
+          activeTab: fleetTab,
+          trains: allTrains,
+          stationGrid
+        })
+      : '';
+
   const trainSheetHtml =
     toolMode === 'inspect' && trainModalOpen
       ? renderTrainSheetHtml({
@@ -1118,7 +1167,7 @@ function renderHud(): void {
         <span>${formatGameDate(currentYear, currentMonth)}</span>
         <button id="btn-speed" class="hud-btn" style="min-height:32px;padding:0 10px;">${speedLabel}</button>
       </div>
-      <button id="btn-fleet" class="hud-btn ${trainModalOpen ? 'active' : ''}">🚂 ${allTrains.length}</button>
+      <button id="btn-fleet" class="hud-btn ${fleetModalOpen || trainModalOpen ? 'active' : ''}">🚦 ${allTrains.length}</button>
       <button id="btn-lang" class="hud-btn">${locale.toUpperCase()}</button>
     </div>
 
@@ -1128,6 +1177,7 @@ function renderHud(): void {
 
     <div class="bottom-stack">
       ${depotSheetHtml}
+      ${fleetSheetHtml}
       ${trainSheetHtml}
       ${financeSheetHtml}
       ${entitySheetHtml}
@@ -1182,6 +1232,7 @@ function renderHud(): void {
   `;
 
   wireDepotEvents();
+  wireFleetModalEvents();
   wireTrainModalEvents();
   wireEntityModalEvents();
   wireFinanceModalEvents();
@@ -1206,15 +1257,14 @@ function renderHud(): void {
   });
 
   document.getElementById('btn-fleet')?.addEventListener('click', () => {
-    if (trainModalOpen) {
-      trainModalOpen = false;
-      orderPickMode = false;
+    if (fleetModalOpen) {
+      fleetModalOpen = false;
       renderHud();
     } else {
       toolMode = 'inspect';
       railMenuOpen = false;
       townMenuOpen = false;
-      openTrainModal();
+      openFleetModal();
     }
   });
 
@@ -1440,6 +1490,7 @@ new TouchController(
       selectedStation = null;
       selectedIndustry = null;
       selectedTown = null;
+      fleetModalOpen = false;
       financeModalOpen = false;
       lastStationWaiting = -1;
     }
@@ -1497,7 +1548,7 @@ function animate(now: number): void {
     industrySystem,
     townSystem,
     (revenue) => {
-      finance.recordDeliveryIncome(revenue);
+      finance.recordDeliveryIncome(revenue, 'rail');
       showRevenueToast(revenue);
       renderHud();
     }
@@ -1516,18 +1567,29 @@ function animate(now: number): void {
     }
   }
 
-  if (trainModalOpen && selectedTrainId !== null) {
+  if (fleetModalOpen) {
+    uiStatusTimer += dt;
+    if (uiStatusTimer >= 0.35) {
+      uiStatusTimer = 0;
+      for (const tr of trainSystem.getAllTrains()) {
+        const el = uiRoot.querySelector<HTMLElement>(`[data-fleet-status="${tr.id}"]`);
+        if (el) el.textContent = formatTrainLiveStatus(tr, stationGrid);
+      }
+    }
+  } else if (trainModalOpen && selectedTrainId !== null) {
     const tr = trainSystem.getTrainById(selectedTrainId);
     if (tr) {
       const cargoTotal = tr.wagons.reduce((sum, w) => sum + w.cargoAmount, 0);
       if (
         tr.currentOrderIndex !== lastObservedOrderIdx ||
         tr.inDepot !== lastObservedInDepot ||
-        cargoTotal !== lastObservedCargoTotal
+        cargoTotal !== lastObservedCargoTotal ||
+        tr.stalledOnHill !== lastObservedStalled
       ) {
         lastObservedOrderIdx = tr.currentOrderIndex;
         lastObservedInDepot = tr.inDepot;
         lastObservedCargoTotal = cargoTotal;
+        lastObservedStalled = tr.stalledOnHill;
         renderHud();
       } else {
         uiStatusTimer += dt;
