@@ -7,15 +7,15 @@ const YAW_ANGLES = [
   Math.PI * 1.75
 ];
 const PITCH_RAD = THREE.MathUtils.degToRad(35.264);
-const CAMERA_DISTANCE = 90;
+const CAMERA_DISTANCE = 260;
 
 export class IsoCamera {
   public readonly camera: THREE.OrthographicCamera;
   public readonly target = new THREE.Vector3();
 
-  private frustumSize = 26;
+  private frustumSize = 28;
   private minFrustum = 10;
-  private maxFrustum = 70;
+  private maxFrustum = 120;
   private yawIndex = 0;
   private currentYaw = YAW_ANGLES[0];
   private targetYaw = YAW_ANGLES[0];
@@ -34,10 +34,19 @@ export class IsoCamera {
       this.frustumSize / 2,
       -this.frustumSize / 2,
       0.1,
-      300
+      900
     );
 
+    this.setMapBounds(mapWidth, mapHeight);
+  }
+
+  public setMapBounds(mapWidth: number, mapHeight: number): void {
+    this.mapWidth = mapWidth;
+    this.mapHeight = mapHeight;
+    this.maxFrustum = Math.min(220, Math.max(70, Math.max(mapWidth, mapHeight) * 0.65));
+    this.frustumSize = THREE.MathUtils.clamp(this.frustumSize, this.minFrustum, this.maxFrustum);
     this.target.set(mapWidth * 0.5, 1, mapHeight * 0.5);
+    this.updateProjection();
     this.updateCameraTransform();
   }
 
