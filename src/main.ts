@@ -11,6 +11,11 @@ import {
 import { RailGrid } from './core/rail/RailGrid';
 import { applyRailPlan, planRailRoute, type RailPlan } from './core/rail/RailPlanner';
 import { BridgeGrid } from './core/world/BridgeGrid';
+import {
+  applyDemolishPlan,
+  planDemolishTile,
+  type DemolishPlan
+} from './core/world/DemolishSystem';
 import { generateRiverValleyMap } from './core/world/MapGen';
 import { TerrainGrid, type TerraformPlan } from './core/world/TerrainGrid';
 import { TreeSystem } from './core/world/TreeSystem';
@@ -20,7 +25,7 @@ import { TerrainMesh } from './render/TerrainMesh';
 import { TreeMesh } from './render/TreeMesh';
 import { TouchController } from './ui/TouchController';
 
-type ToolMode = 'inspect' | 'rail' | 'raise' | 'lower';
+type ToolMode = 'inspect' | 'rail' | 'demolish' | 'raise' | 'lower';
 
 const MAP_SIZES = [64, 128, 256, 512] as const;
 let mapSizeIndex = 1; // Default 128x128
@@ -67,6 +72,9 @@ let pendingTerraformCost = 0;
 let railStartTile: { tx: number; ty: number } | null = null;
 let pendingRailPlan: RailPlan | null = null;
 
+// Pending demolish state
+let pendingDemolish: DemolishPlan | null = null;
+
 let cash = 18400;
 const startYear = 1930;
 const startMonth = 4; // May (0-indexed)
@@ -80,6 +88,9 @@ function clearPendingAll(): void {
   railStartTile = null;
   pendingRailPlan = null;
   railMesh.setGhostPlan(terrainGrid, null, null, true);
+
+  pendingDemolish = null;
+  terrainMesh.clearTileHighlight();
 }
 
 function previewCorner(cx: number, cy: number): void {
@@ -124,11 +135,29 @@ function commitRail(): void {
   treeMesh.rebuild(terrainGrid, treeSystem);
   railMesh.rebuild(terrainGrid, railGrid, bridgeGrid);
 
-  // Chain next segment from the end of this route
   const lastTrack = pendingRailPlan.tracks[pendingRailPlan.tracks.length - 1];
   pendingRailPlan = null;
   railStartTile = lastTrack ? { tx: lastTrack.tx, ty: lastTrack.ty } : null;
   railMesh.setGhostPlan(terrainGrid, null, railStartTile, true);
+  renderHud();
+}
+
+function commitDemolish(): void {
+  if (!pendingDemolish || !pendingDemolish.valid) return;
+  if (cash < pendingDemolish.totalCost) return;
+
+  cash -= pendingDemolish.totalCost;
+  applyDemolishPlan(pendingDemolish, {
+    terrain: terrainGrid,
+    trees: treeSystem,
+    railGrid,
+    bridgeGrid
+  });
+  treeMesh.rebuild(terrainGrid, treeSystem);
+  railMesh.rebuild(terrainGrid, railGrid, bridgeGrid);
+
+  pendingDemolish = null;
+  terrainMesh.clearTileHighlight();
   renderHud();
 }
 
@@ -162,7 +191,6 @@ function rebuildMap(newSeed: number): void {
 function setTool(next: ToolMode): void {
   toolMode = toolMode === next ? 'inspect' : next;
   clearPendingAll();
-  terrainMesh.clearTileHighlight();
   renderHud();
 }
 
@@ -173,9 +201,27 @@ function renderHud(): void {
   let badgeText = '';
   let badgeClass = 'tile-badge hidden';
   let showConfirmBar = false;
-  let canBuild = false;
+  let canConfirm = false;
+  let confirmLabel = `✓ ${t('hud.build')}`;
 
-  if (toolMode === 'rail') {
+  if (toolMode === 'demolish' && pendingDemolish) {
+    showConfirmBar = true;
+    confirmLabel = `💣 ${t('hud.demolish')}`;
+    if (!pendingDemolish.valid) {
+      badgeClass = 'tile-badge error';
+      badgeText =
+        pendingDemolish.reason === 'protected'
+          ? t('hud.protectedStructure')
+          : t('hud.nothingToDemolish');
+    } else if (cash < pendingDemolish.totalCost) {
+      badgeClass = 'tile-badge error';
+      badgeText = `${formatCurrency(pendingDemolish.totalCost)} · ${t('hud.notEnoughCash')}`;
+    } else {
+      canConfirm = true;
+      badgeClass = 'tile-badge cost';
+      badgeText = `💣 ${t('tools.demolish')} · ${formatCurrency(pendingDemolish.totalCost)}`;
+    }
+  } else if (toolMode === 'rail') {
     if (pendingRailPlan) {
       showConfirmBar = true;
       if (!pendingRailPlan.valid) {
@@ -191,7 +237,7 @@ function renderHud(): void {
         badgeClass = 'tile-badge error';
         badgeText = `${formatCurrency(pendingRailPlan.totalCost)} · ${t('hud.notEnoughCash')}`;
       } else {
-        canBuild = true;
+        canConfirm = true;
         badgeClass = 'tile-badge cost';
         badgeText = `🛤 ${t('tools.rail')} · ${formatCurrency(pendingRailPlan.totalCost)}`;
       }
@@ -208,7 +254,7 @@ function renderHud(): void {
       badgeClass = 'tile-badge error';
       badgeText = `${formatCurrency(pendingTerraformCost)} · ${t('hud.notEnoughCash')}`;
     } else {
-      canBuild = true;
+      canConfirm = true;
       badgeClass = 'tile-badge cost';
       badgeText = `${toolMode === 'raise' ? '▲ ' + t('hud.raise') : '▼ ' + t('hud.lower')} · ${formatCurrency(pendingTerraformCost)}`;
     }
@@ -239,13 +285,14 @@ function renderHud(): void {
       ${
         showConfirmBar
           ? `<div class="hud-row">
-              <button id="btn-build" class="hud-btn build" ${canBuild ? '' : 'disabled'}>✓ ${t('hud.build')}</button>
-              <button id="btn-cancel" class="hud-btn cancel">✕</button>
+              <button id="btn-build" class="hud-btn ${toolMode === 'demolish' ? 'cancel' : 'build'}" ${canConfirm ? '' : 'disabled'}>${confirmLabel}</button>
+              <button id="btn-cancel" class="hud-btn">✕</button>
             </div>`
           : ''
       }
       <div class="toolbar-scroll">
         <button id="btn-rail" class="hud-btn ${toolMode === 'rail' ? 'active' : ''}">🛤 ${t('tools.rail')}</button>
+        <button id="btn-demolish" class="hud-btn ${toolMode === 'demolish' ? 'active' : ''}">💣</button>
         <button id="btn-raise" class="hud-btn ${toolMode === 'raise' ? 'active' : ''}">▲</button>
         <button id="btn-lower" class="hud-btn ${toolMode === 'lower' ? 'active' : ''}">▼</button>
         <button id="btn-rotate" class="hud-btn">↻</button>
@@ -261,11 +308,14 @@ function renderHud(): void {
   });
 
   document.getElementById('btn-rail')?.addEventListener('click', () => setTool('rail'));
+  document.getElementById('btn-demolish')?.addEventListener('click', () => setTool('demolish'));
   document.getElementById('btn-raise')?.addEventListener('click', () => setTool('raise'));
   document.getElementById('btn-lower')?.addEventListener('click', () => setTool('lower'));
 
   document.getElementById('btn-build')?.addEventListener('click', () => {
-    if (toolMode === 'rail') {
+    if (toolMode === 'demolish') {
+      commitDemolish();
+    } else if (toolMode === 'rail') {
       commitRail();
     } else {
       commitTerraform();
@@ -301,6 +351,19 @@ new TouchController(
   isoCamera,
   () => terrainMesh.terrainSurface,
   (tx, ty, wx, wz) => {
+    if (toolMode === 'demolish') {
+      if (!terrainGrid.isValidTile(tx, ty)) return;
+      terrainMesh.highlightTile(tx, ty);
+      pendingDemolish = planDemolishTile(tx, ty, {
+        terrain: terrainGrid,
+        trees: treeSystem,
+        railGrid,
+        bridgeGrid
+      });
+      renderHud();
+      return;
+    }
+
     if (toolMode === 'rail') {
       if (!terrainGrid.isValidTile(tx, ty)) return;
       if (!railStartTile) {
