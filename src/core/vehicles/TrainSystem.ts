@@ -1,5 +1,9 @@
 import type { CargoId } from '../../data/cargos';
+import { ECONOMY } from '../../data/economy';
 import { getVehicleDef } from '../../data/vehicles';
+import type { IndustrySystem } from '../economy/IndustrySystem';
+import type { StationCargoSystem } from '../economy/StationCargoSystem';
+import type { TownSystem } from '../economy/TownSystem';
 import {
   canEnterDepot,
   canReachStation,
@@ -46,6 +50,8 @@ export interface TrainWagon {
   cargoType: CargoId;
   cargoAmount: number;
   capacity: number;
+  originStationId: number | null;
+  loadedDay: number;
 }
 
 export interface Train {
@@ -69,7 +75,8 @@ export interface Train {
   speed: number;
   maxSpeed: number;
   state: 'in_depot' | 'running' | 'loading';
-  waitTimer: number;
+  loadingElapsed: number;
+  activeLoadAction: OrderAction;
   lastStationId: number | null;
   reverseAfterLoad: boolean;
   totalDist: number;
@@ -80,11 +87,12 @@ export interface Train {
 
 export const MAX_WAGONS_PER_TRAIN = 8;
 const CAR_SPACING = 0.78;
+const FULL_LOAD_MIN_DWELL_SECONDS = 1.5;
 
 function getDwellSeconds(action: OrderAction): number {
   switch (action) {
     case 'full_load':
-      return 3.6;
+      return ECONOMY.stationCargo.fullLoadMaxWaitSeconds;
     case 'unload_only':
       return 1.4;
     case 'normal':
@@ -232,7 +240,8 @@ export class TrainSystem {
       speed: loco.maxSpeed,
       maxSpeed: loco.maxSpeed,
       state: 'in_depot',
-      waitTimer: 0,
+      loadingElapsed: 0,
+      activeLoadAction: 'normal',
       lastStationId: null,
       reverseAfterLoad: false,
       totalDist: 0,
@@ -258,7 +267,9 @@ export class TrainSystem {
       defId: def.id,
       cargoType: def.cargoType,
       cargoAmount: 0,
-      capacity: def.capacity ?? 20
+      capacity: def.capacity ?? 20,
+      originStationId: null,
+      loadedDay: 0
     };
     train.wagons.push(wagon);
     train.maxSpeed = computeConsistMaxSpeed(train.locoId, train.wagons);
@@ -288,13 +299,10 @@ export class TrainSystem {
     return removed;
   }
 
-  // --- Route Orders Management ---
-
   public addOrder(trainId: number, stationId: number): TrainOrder | null {
     const train = this.getTrainById(trainId);
     if (!train) return null;
 
-    // Avoid duplicate consecutive identical station stops
     const last = train.orders[train.orders.length - 1];
     if (last && last.stationId === stationId) return null;
 
@@ -318,9 +326,7 @@ export class TrainSystem {
     if (idx === -1) return false;
 
     train.orders.splice(idx, 1);
-    if (train.orders.length === 0) {
-      train.currentOrderIndex = 0;
-    } else if (train.currentOrderIndex >= train.orders.length) {
+    if (train.orders.length === 0 || train.currentOrderIndex >= train.orders.length) {
       train.currentOrderIndex = 0;
     } else if (idx < train.currentOrderIndex) {
       train.currentOrderIndex--;
@@ -354,10 +360,13 @@ export class TrainSystem {
       if (train.lastStationId === stationId) {
         train.lastStationId = null;
       }
+      for (const w of train.wagons) {
+        if (w.originStationId === stationId) {
+          w.originStationId = null;
+        }
+      }
     }
   }
-
-  // --- Live Train Controls ---
 
   public toggleTrainStopped(trainId: number): boolean {
     const train = this.getTrainById(trainId);
@@ -374,7 +383,7 @@ export class TrainSystem {
     const train = this.getTrainById(trainId);
     if (!train || train.inDepot) return false;
     train.state = 'running';
-    train.waitTimer = 0;
+    train.loadingElapsed = 0;
     train.reverseAfterLoad = false;
     this.reverseTrainInPlace(train, terrain, bridgeGrid);
     return true;
@@ -423,7 +432,7 @@ export class TrainSystem {
 
     if (found.reverseImmediately) {
       train.state = 'running';
-      train.waitTimer = 0;
+      train.loadingElapsed = 0;
       train.reverseAfterLoad = false;
       this.reverseTrainInPlace(train, terrain, bridgeGrid);
     }
@@ -465,6 +474,8 @@ export class TrainSystem {
     train.targetDepotId = null;
     train.enteringDepotId = null;
     train.state = 'running';
+    train.loadingElapsed = 0;
+    train.activeLoadAction = 'normal';
     train.lastStationId = null;
     train.reverseAfterLoad = false;
     train.totalDist = 0;
@@ -495,6 +506,7 @@ export class TrainSystem {
     train.targetDepotId = null;
     train.enteringDepotId = null;
     train.state = 'in_depot';
+    train.loadingElapsed = 0;
     train.tx = depot.tx;
     train.ty = depot.ty;
     train.cars = [];
@@ -508,7 +520,12 @@ export class TrainSystem {
     terrain: TerrainGrid,
     railGrid: RailGrid,
     bridgeGrid: BridgeGrid,
-    stationGrid: StationGrid
+    stationGrid: StationGrid,
+    currentDay: number,
+    stationCargo: StationCargoSystem,
+    industrySystem: IndustrySystem,
+    townSystem: TownSystem,
+    onDeliveryRevenue?: (amount: number) => void
   ): void {
     if (dt <= 0) return;
 
@@ -516,18 +533,30 @@ export class TrainSystem {
       if (train.inDepot || train.state === 'in_depot' || train.stopped) continue;
 
       if (train.state === 'loading') {
-        train.waitTimer -= dt;
-        if (train.waitTimer <= 0) {
+        train.loadingElapsed += dt;
+        const curSt = stationGrid.getStationAt(train.tx, train.ty);
+
+        let isFull = true;
+        if (curSt && train.activeLoadAction !== 'unload_only') {
+          const loadRes = stationCargo.loadTrainAtStation(train, curSt, true, currentDay);
+          isFull = loadRes.isFull;
+        }
+
+        const done =
+          train.activeLoadAction === 'full_load'
+            ? (isFull && train.loadingElapsed >= FULL_LOAD_MIN_DWELL_SECONDS) ||
+              train.loadingElapsed >= ECONOMY.stationCargo.fullLoadMaxWaitSeconds
+            : train.loadingElapsed >= getDwellSeconds(train.activeLoadAction);
+
+        if (done) {
           train.state = 'running';
-          train.waitTimer = 0;
+          train.loadingElapsed = 0;
 
           let shouldReverse = train.reverseAfterLoad;
           train.reverseAfterLoad = false;
 
-          // On through-stations, check if the NEW active order is behind the train
           if (!shouldReverse && !train.returnToDepot && train.orders.length > 0) {
             const nextTarget = train.orders[train.currentOrderIndex]?.stationId;
-            const curSt = stationGrid.getStationAt(train.tx, train.ty);
             if (nextTarget !== undefined && nextTarget !== curSt?.id) {
               const fwdOk = canReachStation(
                 train.tx,
@@ -565,7 +594,6 @@ export class TrainSystem {
       train.progress += stepDist;
       train.totalDist += stepDist;
 
-      // Park inside depot once locomotive reaches middle of target depot tile
       if (train.enteringDepotId !== null && train.progress >= 0.5) {
         const dep = stationGrid.getDepotById(train.enteringDepotId);
         if (dep) {
@@ -575,7 +603,6 @@ export class TrainSystem {
         train.enteringDepotId = null;
       }
 
-      // Station stop check (far platform tile alignment)
       const activeOrder =
         !train.returnToDepot && train.orders.length > 0
           ? train.orders[train.currentOrderIndex]
@@ -609,8 +636,25 @@ export class TrainSystem {
           train.totalDist -= overshoot;
           train.lastStationId = curStation.id;
           train.state = 'loading';
-          train.waitTimer = getDwellSeconds(activeOrder?.action ?? 'normal');
+          train.loadingElapsed = 0;
+          train.activeLoadAction = activeOrder?.action ?? 'normal';
           train.reverseAfterLoad = aheadExits.length === 0;
+
+          const delivery = stationCargo.unloadTrainAtStation(
+            train,
+            curStation,
+            stationGrid,
+            industrySystem,
+            townSystem,
+            currentDay
+          );
+          if (delivery.revenue > 0) {
+            onDeliveryRevenue?.(delivery.revenue);
+          }
+
+          if (train.activeLoadAction !== 'unload_only') {
+            stationCargo.loadTrainAtStation(train, curStation, true, currentDay);
+          }
 
           if (activeOrder && train.orders.length > 0) {
             train.currentOrderIndex = (train.currentOrderIndex + 1) % train.orders.length;
@@ -625,7 +669,6 @@ export class TrainSystem {
           const [nextTx, nextTy] = stepTile(train.tx, train.ty, train.exitEdge);
           const nextEnter = oppositeEdge(train.exitEdge);
 
-          // Enter depot doorway when ordered to depot
           if (train.returnToDepot && canEnterDepot(nextTx, nextTy, nextEnter, stationGrid)) {
             const dep = stationGrid.getDepotAt(nextTx, nextTy)!;
             if (train.targetDepotId === null || dep.id === train.targetDepotId) {
@@ -690,7 +733,10 @@ export class TrainSystem {
           if (prevStation && (!nextStation || nextStation.id !== prevStation.id)) {
             const singleStopOrder =
               train.orders.length === 1 && train.orders[0].stationId === prevStation.id;
-            if (singleStopOrder || (train.orders.length === 0 && stationGrid.getAllStations().length <= 1)) {
+            if (
+              singleStopOrder ||
+              (train.orders.length === 0 && stationGrid.getAllStations().length <= 1)
+            ) {
               train.lastStationId = null;
             }
           }
