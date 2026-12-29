@@ -1,5 +1,5 @@
 :root {
-  --glass-bg: rgba(20, 26, 24, 0.78);
+  --glass-bg: rgba(20, 26, 24, 0.8);
   --glass-border: rgba(255, 255, 255, 0.14);
   --text-primary: #f4f7f5;
   --text-muted: #b4c2bc;
@@ -21,7 +21,7 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background-color: #141a18;
+  background-color: #1d322a;
   color: var(--text-primary);
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
@@ -37,11 +37,18 @@ body {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
-    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+}
+
+.hud-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .hud-pill {
@@ -51,11 +58,64 @@ body {
   -webkit-backdrop-filter: blur(10px);
   border: 1px solid var(--glass-border);
   border-radius: 14px;
-  padding: 10px 14px;
+  padding: 8px 12px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   font-size: 14px;
   font-weight: 600;
+}
+
+.hud-pill.grow {
+  flex: 1;
+  justify-content: space-between;
+}
+
+.hud-btn {
+  pointer-events: auto;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hud-btn:active {
+  transform: scale(0.96);
+}
+
+.hud-btn.active {
+  border-color: var(--accent-ghost);
+  color: var(--accent-ghost);
+}
+
+.bottom-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.tile-badge {
+  pointer-events: none;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: 10px;
+  padding: 6px 12px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.tile-badge.hidden {
+  display: none;
 }
