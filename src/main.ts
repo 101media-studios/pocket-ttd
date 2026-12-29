@@ -14,7 +14,8 @@ import { IsoCamera } from './render/IsoCamera';
 import { TerrainMesh } from './render/TerrainMesh';
 import { TouchController } from './ui/TouchController';
 
-const MAP_SIZE = 64;
+const MAP_SIZES = [64, 128, 256, 512] as const;
+let mapSizeIndex = 1; // Default 128x128
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui-root') as HTMLDivElement;
@@ -27,21 +28,40 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color('#22392f');
 
 const sun = new THREE.DirectionalLight(0xfff7e6, 1.8);
-sun.position.set(45, 70, 35);
+sun.position.set(90, 140, 70);
 scene.add(sun);
 scene.add(new THREE.HemisphereLight(0xcfe8ff, 0x5c4d3c, 0.75));
 
 let mapSeed = 193005;
-let terrainGrid: TerrainGrid = generateRiverValleyMap(MAP_SIZE, MAP_SIZE, mapSeed);
+let currentSize = MAP_SIZES[mapSizeIndex];
+let terrainGrid: TerrainGrid = generateRiverValleyMap(currentSize, currentSize, mapSeed);
 let terrainMesh = new TerrainMesh(terrainGrid);
 scene.add(terrainMesh.group);
 
-const isoCamera = new IsoCamera(MAP_SIZE, MAP_SIZE, window.innerWidth / window.innerHeight);
+const isoCamera = new IsoCamera(currentSize, currentSize, window.innerWidth / window.innerHeight);
 
 let selectedTile: { tx: number; ty: number } | null = null;
 const cash = 18400;
 const startYear = 1930;
 const startMonth = 4; // May (0-indexed)
+
+function rebuildMap(newSeed: number): void {
+  const keepGridVisible = terrainMesh.isGridVisible();
+  mapSeed = newSeed;
+  currentSize = MAP_SIZES[mapSizeIndex];
+
+  scene.remove(terrainMesh.group);
+  terrainMesh.dispose();
+
+  terrainGrid = generateRiverValleyMap(currentSize, currentSize, mapSeed);
+  terrainMesh = new TerrainMesh(terrainGrid);
+  terrainMesh.setGridVisible(keepGridVisible);
+  scene.add(terrainMesh.group);
+
+  isoCamera.setMapBounds(currentSize, currentSize);
+  selectedTile = null;
+  renderHud();
+}
 
 function renderHud(): void {
   const locale = getLocale();
@@ -74,6 +94,7 @@ function renderHud(): void {
       <div class="hud-row">
         <button id="btn-rotate" class="hud-btn">↻ ${t('hud.rotate')}</button>
         <button id="btn-grid" class="hud-btn ${gridActive ? 'active' : ''}"># ${t('hud.grid')}</button>
+        <button id="btn-size" class="hud-btn">${currentSize}×${currentSize}</button>
         <button id="btn-newmap" class="hud-btn">🗺 ${t('hud.newMap')}</button>
       </div>
     </div>
@@ -92,15 +113,13 @@ function renderHud(): void {
     renderHud();
   });
 
+  document.getElementById('btn-size')?.addEventListener('click', () => {
+    mapSizeIndex = (mapSizeIndex + 1) % MAP_SIZES.length;
+    rebuildMap(mapSeed);
+  });
+
   document.getElementById('btn-newmap')?.addEventListener('click', () => {
-    mapSeed = Math.floor(Math.random() * 999999);
-    scene.remove(terrainMesh.group);
-    terrainMesh.dispose();
-    terrainGrid = generateRiverValleyMap(MAP_SIZE, MAP_SIZE, mapSeed);
-    terrainMesh = new TerrainMesh(terrainGrid);
-    scene.add(terrainMesh.group);
-    selectedTile = null;
-    renderHud();
+    rebuildMap(Math.floor(Math.random() * 999999));
   });
 }
 
