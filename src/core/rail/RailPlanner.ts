@@ -13,8 +13,6 @@ import {
   type TrackBit
 } from './RailGrid';
 
-bridgeCost += spanLen * ECONOMY.rail.bridges.wood;
-trackCost += ECONOMY.rail.trackTile;
 const MAX_BRIDGE_LENGTH = 18;
 
 type EdgeDir = 'N' | 'E' | 'S' | 'W';
@@ -473,7 +471,7 @@ export function planRailRoute(
         endY: items[range.end].ty,
         elevation: Math.max(2, Math.min(elevBefore, elevAfter))
       });
-      bridgeCost += spanLen * WOOD_BRIDGE_TILE_COST;
+      bridgeCost += spanLen * ECONOMY.rail.bridges.wood;
       i = range.end + 1;
       continue;
     }
@@ -497,7 +495,7 @@ export function planRailRoute(
     });
 
     if (!alreadyBuilt) {
-      trackCost += TRACK_TILE_COST;
+      trackCost += ECONOMY.rail.trackTile;
       treeCost += trees.getClearCost(item.tx, item.ty);
     }
     i++;
