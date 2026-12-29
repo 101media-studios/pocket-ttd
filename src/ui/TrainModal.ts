@@ -3,7 +3,7 @@ import { getVehicleDef } from '../data/vehicles';
 import type { Station, StationGrid } from '../core/rail/StationGrid';
 import type { OrderAction } from '../core/vehicles/Orders';
 import type { Train } from '../core/vehicles/TrainSystem';
-import { t } from '../i18n';
+import { formatCurrency, t } from '../i18n';
 
 export interface TrainModalState {
   trains: readonly Train[];
@@ -14,6 +14,12 @@ export interface TrainModalState {
   notice: string | null;
 }
 
+function formatSlopeBadge(train: Train): string {
+  if (train.currentSlope === 1) return ` · ⛰️ ${t('orders.slopeUphill')}`;
+  if (train.currentSlope === -1) return ` · 📉 ${t('orders.slopeDownhill')}`;
+  return '';
+}
+
 export function formatTrainLiveStatus(train: Train, stationGrid: StationGrid): string {
   if (train.inDepot) {
     return t('orders.statusInDepot', { id: train.homeDepotId });
@@ -22,8 +28,9 @@ export function formatTrainLiveStatus(train: Train, stationGrid: StationGrid): s
     return `⏸ ${t('orders.statusStopped')}`;
   }
   const kmh = Math.round(train.speed * 28);
+  const slopeTag = formatSlopeBadge(train);
   if (train.returnToDepot) {
-    return `🏠 ${t('orders.statusHeadingDepot', { id: train.targetDepotId ?? train.homeDepotId, speed: kmh })}`;
+    return `🏠 ${t('orders.statusHeadingDepot', { id: train.targetDepotId ?? train.homeDepotId, speed: kmh })}${slopeTag}`;
   }
   if (train.state === 'loading') {
     const st = stationGrid.getStationAt(train.tx, train.ty);
@@ -32,9 +39,17 @@ export function formatTrainLiveStatus(train: Train, stationGrid: StationGrid): s
   if (train.orders.length > 0) {
     const ord = train.orders[train.currentOrderIndex];
     const st = ord ? stationGrid.getStationById(ord.stationId) : undefined;
-    return `▶ ${t('orders.statusRunningTo', { station: st?.name ?? '?', speed: kmh })}`;
+    return `▶ ${t('orders.statusRunningTo', { station: st?.name ?? '?', speed: kmh })}${slopeTag}`;
   }
-  return `🚂 ${t('orders.statusFreeRoam', { speed: kmh })}`;
+  return `🚂 ${t('orders.statusFreeRoam', { speed: kmh })}${slopeTag}`;
+}
+
+export function formatTrainLiveUpkeep(train: Train): string {
+  if (train.inDepot) return '';
+  return `🔥 ${t('orders.liveUpkeep', {
+    cost: formatCurrency(train.liveAnnualRunningCost),
+    mult: train.runningCostMultiplier.toFixed(2)
+  })}`;
 }
 
 function formatOrderActionLabel(action: OrderAction): string {
@@ -133,6 +148,8 @@ export function renderTrainSheetHtml(state: TrainModalState): string {
         </div>
       `;
 
+  const liveUpkeep = formatTrainLiveUpkeep(train);
+
   return `
     <div class="depot-sheet">
       <div class="depot-header">
@@ -147,6 +164,7 @@ export function renderTrainSheetHtml(state: TrainModalState): string {
           ${formatTrainLiveStatus(train, state.stationGrid)}
         </div>
 
+        ${liveUpkeep ? `<div id="train-live-upkeep" class="depot-hint">${liveUpkeep}</div>` : ''}
         ${state.notice ? `<div class="train-notice">${state.notice}</div>` : ''}
 
         <div class="consist-strip">
