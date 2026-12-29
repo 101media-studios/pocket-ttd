@@ -133,6 +133,21 @@ export const en = {
     skipOrder: 'Skip',
     noDepotFound: 'No reachable depot on this track'
   }
+  naming: {
+    fallbackTown: 'Valley',
+    compassCentral: 'Central',
+    compassNorth: 'North',
+    compassEast: 'East',
+    compassSouth: 'South',
+    compassWest: 'West',
+    industryPattern: '{town} {industry}',
+    stationIndustryPattern: '{town} {industry} Station',
+    stationCompassPattern: '{town} {compass} Station',
+    shortForest: 'Forest',
+    shortSawmill: 'Sawmill',
+    shortCoalMine: 'Mine',
+    shortPowerPlant: 'Plant'
+  }
 } as const;
 
 type DeepString<T> = {
