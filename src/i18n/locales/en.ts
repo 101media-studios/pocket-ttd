@@ -78,6 +78,10 @@ export const en = {
     monthlyOutput: '{n} / month',
     powerSinkHint: 'Consumes delivered coal to power regional growth.'
   },
+  stations: {
+    waiting: 'Waiting Cargo',
+    noWaiting: 'No cargo waiting yet. Cargo arrives monthly from nearby towns and industries.'
+  },
   towns: {
     park: 'City Park',
     cinema: 'Cinema',
