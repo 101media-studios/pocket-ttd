@@ -442,7 +442,99 @@ body {
   pointer-events: none;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
 }
+/* Fleet list, per-train finances, hill stall & finance sub-rows */
+.fleet-tabs-scroll {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
 
+.fleet-tab-btn {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.fleet-card {
+  width: 100%;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  padding: 9px 11px;
+  color: #f1f5f9;
+  font: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fleet-card.stalled,
+.train-status-banner.stalled {
+  border-color: rgba(239, 68, 68, 0.65);
+  background: rgba(239, 68, 68, 0.16);
+}
+
+.fleet-card-top,
+.fleet-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.fleet-card-status {
+  font-size: 12px;
+  color: #7dd3fc;
+}
+
+.fleet-card-meta {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.train-finance-box {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.train-finance-row {
+  display: grid;
+  grid-template-columns: 54px 1fr 1fr auto;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.train-finance-row span:first-child {
+  color: #94a3b8;
+}
+
+.finance-table tr.fin-group td {
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.finance-table tr.fin-subrow td {
+  font-size: 12px;
+  padding-top: 3px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.finance-table tr.fin-subrow td:first-child {
+  padding-left: 16px;
+  color: #94a3b8;
+}
 .revenue-toast.hidden {
   display: none;
 }
