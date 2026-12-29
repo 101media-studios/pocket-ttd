@@ -4,7 +4,6 @@ import { TreeSystem } from '../world/TreeSystem';
 import type { TunnelGrid } from '../world/TunnelGrid';
 import { ECONOMY } from '../../data/economy';
 import { StationGrid } from './StationGrid';
-import { ROAD_EW, ROAD_NS, type RoadGrid } from '../road/RoadGrid';
 import {
   RailGrid,
   TRACK_NE,
