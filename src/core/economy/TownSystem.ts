@@ -120,9 +120,13 @@ export class TownSystem {
     );
   }
 
-  public findNearestTown(tx: number, ty: number, maxRadius = ECONOMY.towns.maxTownRadius): Town | null {
+  public findNearestTown(
+    tx: number,
+    ty: number,
+    maxRadius: number = ECONOMY.towns.maxTownRadius
+  ): Town | null {
     let best: Town | null = null;
-    let bestDist = maxRadius;
+    let bestDist: number = maxRadius;
 
     for (const town of this.towns.values()) {
       const d = Math.max(Math.abs(town.centerX - tx), Math.abs(town.centerY - ty));
