@@ -135,7 +135,7 @@ export const en = {
     actionUnload: 'Unload Only',
     skipOrder: 'Skip',
     noDepotFound: 'No reachable depot on this track'
-  }
+  },
   naming: {
     fallbackTown: 'Valley',
     compassCentral: 'Central',
