@@ -66,6 +66,18 @@ export const ECONOMY = {
     playerTownStructure: 140
   },
 
+  /** Signal routing, waiting & train crash clearing balance */
+  signals: {
+    /** Extra pathfinder cost when a branch enters an already-occupied signal block */
+    occupiedBlockPathPenalty: 8.0,
+    /** Running cost multiplier while idling at a red signal */
+    waitCostMultiplier: 0.35,
+    /** Seconds waiting at a red signal before flagging a possible deadlock */
+    deadlockWarningSeconds: 18,
+    /** Seconds a train collision blocks the track before wreckage is cleared */
+    crashClearSeconds: 10
+  },
+
   /** All vehicle purchase & annual maintenance costs keyed by VehicleDef.id */
   vehicles: {
     loco_steam_k3: { cost: 1200, runningCostPerYear: 180 },
