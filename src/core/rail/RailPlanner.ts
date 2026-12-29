@@ -23,6 +23,7 @@ export interface PlannedTrackTile {
   ty: number;
   bit: TrackBit;
   alreadyBuilt: boolean;
+  replaceStubBit?: TrackBit;
 }
 
 export interface RailPlan {
@@ -118,6 +119,44 @@ function getConnectedEdges(
   return Array.from(edges);
 }
 
+/**
+ * Finds which neighbor tiles actually connect into (tx, ty) via existing rail or bridge.
+ * Used to detect a dead-end stub so turning replaces it cleanly instead of leaving a spike.
+ */
+function getIncomingNeighborEdges(
+  tx: number,
+  ty: number,
+  railGrid: RailGrid,
+  bridgeGrid: BridgeGrid
+): EdgeDir[] {
+  const incoming: EdgeDir[] = [];
+  if (
+    getConnectedEdges(tx - 1, ty, railGrid, bridgeGrid).includes('E') ||
+    bridgeGrid.getSpanAt(tx - 1, ty)?.axis === 'x'
+  ) {
+    incoming.push('W');
+  }
+  if (
+    getConnectedEdges(tx + 1, ty, railGrid, bridgeGrid).includes('W') ||
+    bridgeGrid.getSpanAt(tx + 1, ty)?.axis === 'x'
+  ) {
+    incoming.push('E');
+  }
+  if (
+    getConnectedEdges(tx, ty - 1, railGrid, bridgeGrid).includes('S') ||
+    bridgeGrid.getSpanAt(tx, ty - 1)?.axis === 'y'
+  ) {
+    incoming.push('N');
+  }
+  if (
+    getConnectedEdges(tx, ty + 1, railGrid, bridgeGrid).includes('N') ||
+    bridgeGrid.getSpanAt(tx, ty + 1)?.axis === 'y'
+  ) {
+    incoming.push('S');
+  }
+  return incoming;
+}
+
 function pickConnectionEdge(existingEdges: EdgeDir[], travelDir: EdgeDir): EdgeDir {
   const straight = oppositeDir(travelDir);
   if (existingEdges.includes(straight)) {
@@ -127,16 +166,13 @@ function pickConnectionEdge(existingEdges: EdgeDir[], travelDir: EdgeDir): EdgeD
   return turn ?? straight;
 }
 
-/**
- * Authentic TTD 8-directional path:
- * Pure 45-degree diagonal section first (alternating X and Y), then pure straight section.
- * Eliminates zig-zags and sharp 90-degree kinks.
- */
 function buildTTDPath(
   sx: number,
   sy: number,
   ex: number,
-  ey: number
+  ey: number,
+  preferStraightFirst: boolean,
+  preferXFirst: boolean
 ): Array<{ tx: number; ty: number }> {
   const path: Array<{ tx: number; ty: number }> = [{ tx: sx, ty: sy }];
   let cx = sx;
@@ -148,56 +184,54 @@ function buildTTDPath(
   const stepY = sy < ey ? 1 : -1;
 
   const diagSteps = Math.min(dx, dy);
-  const xFirst = dx >= dy;
+  const straightX = dx - diagSteps;
+  const straightY = dy - diagSteps;
 
-  for (let i = 0; i < diagSteps; i++) {
-    if (xFirst) {
-      cx += stepX;
-      path.push({ tx: cx, ty: cy });
-      cy += stepY;
-      path.push({ tx: cx, ty: cy });
-    } else {
-      cy += stepY;
-      path.push({ tx: cx, ty: cy });
+  const pushStraight = (): void => {
+    for (let i = 0; i < straightX; i++) {
       cx += stepX;
       path.push({ tx: cx, ty: cy });
     }
-  }
+    for (let i = 0; i < straightY; i++) {
+      cy += stepY;
+      path.push({ tx: cx, ty: cy });
+    }
+  };
 
-  while (cx !== ex) {
-    cx += stepX;
-    path.push({ tx: cx, ty: cy });
-  }
-  while (cy !== ey) {
-    cy += stepY;
-    path.push({ tx: cx, ty: cy });
+  const pushDiagonal = (): void => {
+    for (let i = 0; i < diagSteps; i++) {
+      if (preferXFirst) {
+        cx += stepX;
+        path.push({ tx: cx, ty: cy });
+        cy += stepY;
+        path.push({ tx: cx, ty: cy });
+      } else {
+        cy += stepY;
+        path.push({ tx: cx, ty: cy });
+        cx += stepX;
+        path.push({ tx: cx, ty: cy });
+      }
+    }
+  };
+
+  if (preferStraightFirst) {
+    pushStraight();
+    pushDiagonal();
+  } else {
+    pushDiagonal();
+    pushStraight();
   }
 
   return path;
 }
 
 /**
- * TTD slope rule:
- * - Flat tile: any of the 6 track bits allowed.
- * - Uniform X-slope (west/east edges level, diff 1): only TRACK_X allowed.
- * - Uniform Y-slope (north/south edges level, diff 1): only TRACK_Y allowed.
- * - Diagonal tracks on slopes and steep/uneven slopes are blocked.
+ * Only genuinely steep cliffs (height diff >= 2 within one tile) block track placement.
+ * Gentle 1-level slopes are allowed just like TTD foundations.
  */
-function canPlaceTrackOnSlope(grid: TerrainGrid, tx: number, ty: number, bit: TrackBit): boolean {
+function canPlaceTrackOnSlope(grid: TerrainGrid, tx: number, ty: number): boolean {
   const { nw, ne, se, sw } = grid.getTileCorners(tx, ty);
-  const minH = Math.min(nw, ne, se, sw);
-  const maxH = Math.max(nw, ne, se, sw);
-
-  if (maxH === minH) return true;
-  if (maxH - minH >= 2) return false;
-
-  if (bit === TRACK_X) {
-    return nw === sw && ne === se;
-  }
-  if (bit === TRACK_Y) {
-    return nw === ne && sw === se;
-  }
-  return false;
+  return Math.max(nw, ne, se, sw) - Math.min(nw, ne, se, sw) <= 1;
 }
 
 function isShoreOrWater(grid: TerrainGrid, tx: number, ty: number): boolean {
@@ -228,25 +262,81 @@ export function planRailRoute(
     return empty;
   }
 
-  const rawPath = buildTTDPath(startX, startY, endX, endY);
-  const items: Array<{ tx: number; ty: number; bit: TrackBit; isWater: boolean }> = [];
+  const dx = Math.abs(endX - startX);
+  const dy = Math.abs(endY - startY);
+  const stepXDir: EdgeDir = endX >= startX ? 'E' : 'W';
+  const stepYDir: EdgeDir = endY >= startY ? 'S' : 'N';
+
+  // Choose path order that continues smoothly from any existing track at startTile
+  const startIncoming = getIncomingNeighborEdges(startX, startY, railGrid, bridgeGrid);
+  let preferStraightFirst = false;
+  let preferXFirst = dx >= dy;
+
+  if (startIncoming.length === 1) {
+    const forwardDir = oppositeDir(startIncoming[0]);
+    if (forwardDir === stepXDir && dx > dy) {
+      preferStraightFirst = true;
+      preferXFirst = true;
+    } else if (forwardDir === stepYDir && dy > dx) {
+      preferStraightFirst = true;
+      preferXFirst = false;
+    } else if (forwardDir === stepXDir) {
+      preferXFirst = true;
+    } else if (forwardDir === stepYDir) {
+      preferXFirst = false;
+    }
+  }
+
+  const rawPath = buildTTDPath(
+    startX,
+    startY,
+    endX,
+    endY,
+    preferStraightFirst,
+    preferXFirst
+  );
+
+  const items: Array<{
+    tx: number;
+    ty: number;
+    bit: TrackBit;
+    isWater: boolean;
+    replaceStubBit?: TrackBit;
+  }> = [];
 
   for (let i = 0; i < rawPath.length; i++) {
     const cur = rawPath[i];
     let bit: TrackBit = TRACK_X;
+    let replaceStubBit: TrackBit | undefined;
 
     if (rawPath.length === 1) {
       bit = TRACK_X;
     } else if (i === 0) {
       const next = rawPath[1];
       const outDir = stepDir(cur.tx, cur.ty, next.tx, next.ty);
-      const existing = getConnectedEdges(cur.tx, cur.ty, railGrid, bridgeGrid);
+      const incoming = getIncomingNeighborEdges(cur.tx, cur.ty, railGrid, bridgeGrid);
+      const existing = incoming.length > 0
+        ? incoming
+        : getConnectedEdges(cur.tx, cur.ty, railGrid, bridgeGrid);
       const inDir = pickConnectionEdge(existing, outDir);
       bit = pairToTrackBit(inDir, outDir);
+
+      // If start tile is a single dead-end straight stub, replace it cleanly with the turn
+      const currentMask = railGrid.getBits(cur.tx, cur.ty);
+      if (
+        incoming.length === 1 &&
+        (currentMask === TRACK_X || currentMask === TRACK_Y) &&
+        currentMask !== bit
+      ) {
+        replaceStubBit = currentMask as TrackBit;
+      }
     } else if (i === rawPath.length - 1) {
       const prev = rawPath[i - 1];
       const inDir = oppositeDir(stepDir(prev.tx, prev.ty, cur.tx, cur.ty));
-      const existing = getConnectedEdges(cur.tx, cur.ty, railGrid, bridgeGrid);
+      const incoming = getIncomingNeighborEdges(cur.tx, cur.ty, railGrid, bridgeGrid);
+      const existing = incoming.length > 0
+        ? incoming
+        : getConnectedEdges(cur.tx, cur.ty, railGrid, bridgeGrid);
       const outDir = pickConnectionEdge(existing, inDir);
       bit = pairToTrackBit(inDir, outDir);
     } else {
@@ -261,7 +351,8 @@ export function planRailRoute(
       tx: cur.tx,
       ty: cur.ty,
       bit,
-      isWater: terrain.isWaterTile(cur.tx, cur.ty)
+      isWater: terrain.isWaterTile(cur.tx, cur.ty),
+      replaceStubBit
     });
   }
 
@@ -363,7 +454,7 @@ export function planRailRoute(
     }
 
     const item = items[i];
-    if (!canPlaceTrackOnSlope(terrain, item.tx, item.ty, item.bit)) {
+    if (!canPlaceTrackOnSlope(terrain, item.tx, item.ty)) {
       valid = false;
       reason = 'slope';
     } else if (bridgeGrid.hasBridgeAt(item.tx, item.ty)) {
@@ -376,7 +467,8 @@ export function planRailRoute(
       tx: item.tx,
       ty: item.ty,
       bit: item.bit,
-      alreadyBuilt
+      alreadyBuilt,
+      replaceStubBit: item.replaceStubBit
     });
 
     if (!alreadyBuilt) {
@@ -407,6 +499,9 @@ export function applyRailPlan(
   if (!plan.valid) return;
 
   for (const t of plan.tracks) {
+    if (t.replaceStubBit !== undefined) {
+      railGrid.removeTrack(t.tx, t.ty, t.replaceStubBit);
+    }
     if (!t.alreadyBuilt) {
       trees.clearTile(t.tx, t.ty);
       railGrid.addTrack(t.tx, t.ty, t.bit);
