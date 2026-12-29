@@ -10,6 +10,13 @@ import {
 } from './i18n';
 import { RailGrid } from './core/rail/RailGrid';
 import { applyRailPlan, planRailRoute, type RailPlan } from './core/rail/RailPlanner';
+import {
+  DEPOT_BUILD_COST,
+  STATION_BUILD_COST,
+  STATION_LENGTH,
+  StationGrid,
+  type BuildingAxis
+} from './core/rail/StationGrid';
 import { BridgeGrid } from './core/world/BridgeGrid';
 import {
   applyDemolishPlan,
@@ -21,11 +28,12 @@ import { TerrainGrid, type TerraformPlan } from './core/world/TerrainGrid';
 import { TreeSystem } from './core/world/TreeSystem';
 import { IsoCamera } from './render/IsoCamera';
 import { RailMesh } from './render/RailMesh';
+import { StationMesh } from './render/StationMesh';
 import { TerrainMesh } from './render/TerrainMesh';
 import { TreeMesh } from './render/TreeMesh';
 import { TouchController } from './ui/TouchController';
 
-type ToolMode = 'inspect' | 'rail' | 'demolish' | 'raise' | 'lower';
+type ToolMode = 'inspect' | 'rail' | 'station' | 'depot' | 'demolish' | 'raise' | 'lower';
 
 const MAP_SIZES = [64, 128, 256, 512] as const;
 let mapSizeIndex = 1; // Default 128x128
@@ -52,15 +60,18 @@ let treeSystem = new TreeSystem(currentSize, currentSize);
 treeSystem.populateInitialForests(terrainGrid, mapSeed);
 let railGrid = new RailGrid(currentSize, currentSize);
 let bridgeGrid = new BridgeGrid(currentSize, currentSize);
+let stationGrid = new StationGrid(currentSize, currentSize);
 
 let terrainMesh = new TerrainMesh(terrainGrid);
 let treeMesh = new TreeMesh(terrainGrid, treeSystem);
 const railMesh = new RailMesh();
-scene.add(terrainMesh.group, treeMesh.group, railMesh.group);
+const stationMesh = new StationMesh();
+scene.add(terrainMesh.group, treeMesh.group, railMesh.group, stationMesh.group);
 
 const isoCamera = new IsoCamera(currentSize, currentSize, window.innerWidth / window.innerHeight);
 
 let toolMode: ToolMode = 'inspect';
+let buildAxis: BuildingAxis = 'x';
 let selectedTile: { tx: number; ty: number } | null = null;
 
 // Pending terraform state
@@ -71,6 +82,10 @@ let pendingTerraformCost = 0;
 // Pending rail ghost state
 let railStartTile: { tx: number; ty: number } | null = null;
 let pendingRailPlan: RailPlan | null = null;
+
+// Pending station / depot placement
+let pendingBuildTile: { tx: number; ty: number } | null = null;
+let pendingBuildValid = false;
 
 // Pending demolish state
 let pendingDemolish: DemolishPlan | null = null;
@@ -89,8 +104,80 @@ function clearPendingAll(): void {
   pendingRailPlan = null;
   railMesh.setGhostPlan(terrainGrid, null, null, true);
 
+  pendingBuildTile = null;
+  pendingBuildValid = false;
+  stationMesh.clearGhost();
+
   pendingDemolish = null;
   terrainMesh.clearTileHighlight();
+}
+
+function previewBuilding(tx: number, ty: number): void {
+  pendingBuildTile = { tx, ty };
+  if (toolMode === 'station') {
+    pendingBuildValid = stationGrid.canPlaceStation(
+      tx,
+      ty,
+      buildAxis,
+      STATION_LENGTH,
+      terrainGrid,
+      bridgeGrid
+    );
+    stationMesh.setGhostStation(
+      terrainGrid,
+      tx,
+      ty,
+      buildAxis,
+      STATION_LENGTH,
+      pendingBuildValid && cash >= STATION_BUILD_COST
+    );
+  } else if (toolMode === 'depot') {
+    pendingBuildValid = stationGrid.canPlaceDepot(tx, ty, terrainGrid, bridgeGrid);
+    stationMesh.setGhostDepot(
+      terrainGrid,
+      tx,
+      ty,
+      buildAxis,
+      pendingBuildValid && cash >= DEPOT_BUILD_COST
+    );
+  }
+}
+
+function commitBuilding(): void {
+  if (!pendingBuildTile || !pendingBuildValid) return;
+
+  if (toolMode === 'station') {
+    if (cash < STATION_BUILD_COST) return;
+    cash -= STATION_BUILD_COST;
+    stationGrid.placeStation(
+      pendingBuildTile.tx,
+      pendingBuildTile.ty,
+      buildAxis,
+      STATION_LENGTH,
+      terrainGrid,
+      railGrid,
+      treeSystem
+    );
+  } else if (toolMode === 'depot') {
+    if (cash < DEPOT_BUILD_COST) return;
+    cash -= DEPOT_BUILD_COST;
+    stationGrid.placeDepot(
+      pendingBuildTile.tx,
+      pendingBuildTile.ty,
+      buildAxis,
+      terrainGrid,
+      railGrid,
+      treeSystem
+    );
+  }
+
+  treeMesh.rebuild(terrainGrid, treeSystem);
+  railMesh.rebuild(terrainGrid, railGrid, bridgeGrid);
+  stationMesh.rebuild(stationGrid);
+  pendingBuildTile = null;
+  pendingBuildValid = false;
+  stationMesh.clearGhost();
+  renderHud();
 }
 
 function previewCorner(cx: number, cy: number): void {
@@ -151,10 +238,12 @@ function commitDemolish(): void {
     terrain: terrainGrid,
     trees: treeSystem,
     railGrid,
-    bridgeGrid
+    bridgeGrid,
+    stationGrid
   });
   treeMesh.rebuild(terrainGrid, treeSystem);
   railMesh.rebuild(terrainGrid, railGrid, bridgeGrid);
+  stationMesh.rebuild(stationGrid);
 
   pendingDemolish = null;
   terrainMesh.clearTileHighlight();
@@ -175,11 +264,13 @@ function rebuildMap(newSeed: number): void {
   treeSystem.populateInitialForests(terrainGrid, mapSeed);
   railGrid = new RailGrid(currentSize, currentSize);
   bridgeGrid = new BridgeGrid(currentSize, currentSize);
+  stationGrid = new StationGrid(currentSize, currentSize);
 
   terrainMesh = new TerrainMesh(terrainGrid);
   terrainMesh.setGridVisible(keepGridVisible);
   treeMesh = new TreeMesh(terrainGrid, treeSystem);
   railMesh.rebuild(terrainGrid, railGrid, bridgeGrid);
+  stationMesh.rebuild(stationGrid);
   scene.add(terrainMesh.group, treeMesh.group);
 
   isoCamera.setMapBounds(currentSize, currentSize);
@@ -204,7 +295,22 @@ function renderHud(): void {
   let canConfirm = false;
   let confirmLabel = `✓ ${t('hud.build')}`;
 
-  if (toolMode === 'demolish' && pendingDemolish) {
+  if ((toolMode === 'station' || toolMode === 'depot') && pendingBuildTile) {
+    showConfirmBar = true;
+    const cost = toolMode === 'station' ? STATION_BUILD_COST : DEPOT_BUILD_COST;
+    const label = toolMode === 'station' ? `🏛 ${t('tools.station')}` : `🏭 ${t('tools.depot')}`;
+    if (!pendingBuildValid) {
+      badgeClass = 'tile-badge error';
+      badgeText = t('hud.blockedFlat');
+    } else if (cash < cost) {
+      badgeClass = 'tile-badge error';
+      badgeText = `${formatCurrency(cost)} · ${t('hud.notEnoughCash')}`;
+    } else {
+      canConfirm = true;
+      badgeClass = 'tile-badge cost';
+      badgeText = `${label} (${buildAxis.toUpperCase()}) · ${formatCurrency(cost)}`;
+    }
+  } else if (toolMode === 'demolish' && pendingDemolish) {
     showConfirmBar = true;
     confirmLabel = `💣 ${t('hud.demolish')}`;
     if (!pendingDemolish.valid) {
@@ -270,6 +376,8 @@ function renderHud(): void {
     badgeText = `${t('hud.tileInfo', { x: tx, y: ty, h: elev })} · ${kind}`;
   }
 
+  const showAxisBtn = toolMode === 'station' || toolMode === 'depot';
+
   uiRoot.innerHTML = `
     <div class="hud-row">
       <div class="hud-pill grow">
@@ -283,15 +391,22 @@ function renderHud(): void {
     <div class="bottom-stack">
       <div class="${badgeClass}">${badgeText}</div>
       ${
-        showConfirmBar
+        showConfirmBar || showAxisBtn
           ? `<div class="hud-row">
-              <button id="btn-build" class="hud-btn ${toolMode === 'demolish' ? 'cancel' : 'build'}" ${canConfirm ? '' : 'disabled'}>${confirmLabel}</button>
-              <button id="btn-cancel" class="hud-btn">✕</button>
+              ${showAxisBtn ? `<button id="btn-axis" class="hud-btn">⇄ ${buildAxis.toUpperCase()}</button>` : ''}
+              ${
+                showConfirmBar
+                  ? `<button id="btn-build" class="hud-btn ${toolMode === 'demolish' ? 'cancel' : 'build'}" ${canConfirm ? '' : 'disabled'}>${confirmLabel}</button>
+                     <button id="btn-cancel" class="hud-btn">✕</button>`
+                  : ''
+              }
             </div>`
           : ''
       }
       <div class="toolbar-scroll">
         <button id="btn-rail" class="hud-btn ${toolMode === 'rail' ? 'active' : ''}">🛤 ${t('tools.rail')}</button>
+        <button id="btn-station" class="hud-btn ${toolMode === 'station' ? 'active' : ''}">🏛 ${t('tools.station')}</button>
+        <button id="btn-depot" class="hud-btn ${toolMode === 'depot' ? 'active' : ''}">🏭 ${t('tools.depot')}</button>
         <button id="btn-demolish" class="hud-btn ${toolMode === 'demolish' ? 'active' : ''}">💣</button>
         <button id="btn-raise" class="hud-btn ${toolMode === 'raise' ? 'active' : ''}">▲</button>
         <button id="btn-lower" class="hud-btn ${toolMode === 'lower' ? 'active' : ''}">▼</button>
@@ -308,12 +423,24 @@ function renderHud(): void {
   });
 
   document.getElementById('btn-rail')?.addEventListener('click', () => setTool('rail'));
+  document.getElementById('btn-station')?.addEventListener('click', () => setTool('station'));
+  document.getElementById('btn-depot')?.addEventListener('click', () => setTool('depot'));
   document.getElementById('btn-demolish')?.addEventListener('click', () => setTool('demolish'));
   document.getElementById('btn-raise')?.addEventListener('click', () => setTool('raise'));
   document.getElementById('btn-lower')?.addEventListener('click', () => setTool('lower'));
 
+  document.getElementById('btn-axis')?.addEventListener('click', () => {
+    buildAxis = buildAxis === 'x' ? 'y' : 'x';
+    if (pendingBuildTile) {
+      previewBuilding(pendingBuildTile.tx, pendingBuildTile.ty);
+    }
+    renderHud();
+  });
+
   document.getElementById('btn-build')?.addEventListener('click', () => {
-    if (toolMode === 'demolish') {
+    if (toolMode === 'station' || toolMode === 'depot') {
+      commitBuilding();
+    } else if (toolMode === 'demolish') {
       commitDemolish();
     } else if (toolMode === 'rail') {
       commitRail();
@@ -351,6 +478,13 @@ new TouchController(
   isoCamera,
   () => terrainMesh.terrainSurface,
   (tx, ty, wx, wz) => {
+    if (toolMode === 'station' || toolMode === 'depot') {
+      if (!terrainGrid.isValidTile(tx, ty)) return;
+      previewBuilding(tx, ty);
+      renderHud();
+      return;
+    }
+
     if (toolMode === 'demolish') {
       if (!terrainGrid.isValidTile(tx, ty)) return;
       terrainMesh.highlightTile(tx, ty);
@@ -358,7 +492,8 @@ new TouchController(
         terrain: terrainGrid,
         trees: treeSystem,
         railGrid,
-        bridgeGrid
+        bridgeGrid,
+        stationGrid
       });
       renderHud();
       return;
