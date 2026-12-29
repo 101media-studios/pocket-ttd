@@ -28,7 +28,7 @@ export interface PlannedTrackTile {
 
 export interface RailPlan {
   valid: boolean;
-  reason?: 'water' | 'slope' | 'bridge';
+  reason?: 'water' | 'slope' | 'bridge' | 'building';
   tracks: PlannedTrackTile[];
   bridges: Array<Omit<BridgeSpan, 'id'>>;
   trackCost: number;
@@ -270,7 +270,8 @@ export function planRailRoute(
   terrain: TerrainGrid,
   railGrid: RailGrid,
   bridgeGrid: BridgeGrid,
-  trees: TreeSystem
+  trees: TreeSystem,
+  stationGrid: StationGrid
 ): RailPlan {
   const empty: RailPlan = {
     valid: false,
@@ -484,6 +485,15 @@ export function planRailRoute(
     } else if (bridgeGrid.hasBridgeAt(item.tx, item.ty)) {
       valid = false;
       reason = 'bridge';
+    } else if (stationGrid.hasStructureAt(item.tx, item.ty)) {
+      const st = stationGrid.getStationAt(item.tx, item.ty);
+      const dep = stationGrid.getDepotAt(item.tx, item.ty);
+      const stationBit = st ? (st.axis === 'x' ? TRACK_X : TRACK_Y) : 0;
+      const depotBit = dep ? (dep.dir === 'E' || dep.dir === 'W' ? TRACK_X : TRACK_Y) : 0;
+      if ((st && item.bit !== stationBit) || (dep && item.bit !== depotBit)) {
+        valid = false;
+        reason = 'building';
+      }
     }
 
     const alreadyBuilt = railGrid.hasTrack(item.tx, item.ty, item.bit);
