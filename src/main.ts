@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import './style.css';
+import { ECONOMY } from './data/economy';
 import {
   formatCurrency,
   formatGameDate,
@@ -11,7 +12,6 @@ import {
 import { RailGrid } from './core/rail/RailGrid';
 import { applyRailPlan, planRailRoute, type RailPlan } from './core/rail/RailPlanner';
 import {
-  DEPOT_BUILD_COST,
   MAX_STATION_LENGTH,
   MIN_STATION_LENGTH,
   StationGrid,
@@ -93,7 +93,7 @@ let pendingDepotValid = false;
 // Pending demolish state
 let pendingDemolish: DemolishPlan | null = null;
 
-let cash = 18400;
+let cash = ECONOMY.startingCash;
 const startYear = 1930;
 const startMonth = 4; // May (0-indexed)
 
@@ -139,7 +139,7 @@ function previewBuilding(tx: number, ty: number): void {
       tx,
       ty,
       buildAxis,
-      pendingDepotValid && cash >= DEPOT_BUILD_COST
+      pendingDepotValid && cash >= ECONOMY.rail.depot
     );
   }
 }
@@ -153,8 +153,8 @@ function commitBuilding(): void {
     cash -= pendingStationPlan.totalCost;
     stationGrid.applyStationPlan(pendingStationPlan, railGrid, treeSystem);
   } else if (toolMode === 'depot') {
-    if (!pendingDepotValid || cash < DEPOT_BUILD_COST) return;
-    cash -= DEPOT_BUILD_COST;
+    if (!pendingDepotValid || cash < ECONOMY.rail.depot) return;
+    cash -= ECONOMY.rail.depot;
     stationGrid.placeDepot(
       pendingBuildTile.tx,
       pendingBuildTile.ty,
@@ -311,11 +311,11 @@ function renderHud(): void {
       badgeText = t('hud.blockedFlat');
     } else if (cash < DEPOT_BUILD_COST) {
       badgeClass = 'tile-badge error';
-      badgeText = `${formatCurrency(DEPOT_BUILD_COST)} · ${t('hud.notEnoughCash')}`;
+      badgeText = `${formatCurrency(ECONOMY.rail.depot)} · ${t('hud.notEnoughCash')}`;
     } else {
       canConfirm = true;
       badgeClass = 'tile-badge cost';
-      badgeText = `🏭 ${t('tools.depot')} (${buildAxis.toUpperCase()}) · ${formatCurrency(DEPOT_BUILD_COST)}`;
+      badgeText = `🏭 ${t('tools.depot')} (${buildAxis.toUpperCase()}) · ${formatCurrency(ECONOMY.rail.depot)}`;
     }
   } else if (toolMode === 'demolish' && pendingDemolish) {
     showConfirmBar = true;
