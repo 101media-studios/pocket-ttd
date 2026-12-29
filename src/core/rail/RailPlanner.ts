@@ -110,7 +110,6 @@ function getConnectedEdges(
     edges.add('W');
   }
 
-  // Also detect adjacent bridge ends connecting into this tile
   if (bridgeGrid.getSpanAt(tx - 1, ty)?.axis === 'x') edges.add('W');
   if (bridgeGrid.getSpanAt(tx + 1, ty)?.axis === 'x') edges.add('E');
   if (bridgeGrid.getSpanAt(tx, ty - 1)?.axis === 'y') edges.add('N');
@@ -128,7 +127,12 @@ function pickConnectionEdge(existingEdges: EdgeDir[], travelDir: EdgeDir): EdgeD
   return turn ?? straight;
 }
 
-function buildDiagonalPath(
+/**
+ * Authentic TTD 8-directional path:
+ * Pure 45-degree diagonal section first (alternating X and Y), then pure straight section.
+ * Eliminates zig-zags and sharp 90-degree kinks.
+ */
+function buildTTDPath(
   sx: number,
   sy: number,
   ex: number,
@@ -143,30 +147,57 @@ function buildDiagonalPath(
   const stepX = sx < ex ? 1 : -1;
   const stepY = sy < ey ? 1 : -1;
 
-  // Alternate X and Y steps for true 45-degree TTD diagonal tracks
-  let remX = dx;
-  let remY = dy;
-  let err = dx - dy;
+  const diagSteps = Math.min(dx, dy);
+  const xFirst = dx >= dy;
 
-  while (remX > 0 || remY > 0) {
-    if (remX > 0 && (remY === 0 || err >= 0)) {
+  for (let i = 0; i < diagSteps; i++) {
+    if (xFirst) {
       cx += stepX;
-      remX--;
-      err -= dy;
+      path.push({ tx: cx, ty: cy });
+      cy += stepY;
+      path.push({ tx: cx, ty: cy });
     } else {
       cy += stepY;
-      remY--;
-      err += dx;
+      path.push({ tx: cx, ty: cy });
+      cx += stepX;
+      path.push({ tx: cx, ty: cy });
     }
+  }
+
+  while (cx !== ex) {
+    cx += stepX;
+    path.push({ tx: cx, ty: cy });
+  }
+  while (cy !== ey) {
+    cy += stepY;
     path.push({ tx: cx, ty: cy });
   }
 
   return path;
 }
 
-function isSteepTile(grid: TerrainGrid, tx: number, ty: number): boolean {
+/**
+ * TTD slope rule:
+ * - Flat tile: any of the 6 track bits allowed.
+ * - Uniform X-slope (west/east edges level, diff 1): only TRACK_X allowed.
+ * - Uniform Y-slope (north/south edges level, diff 1): only TRACK_Y allowed.
+ * - Diagonal tracks on slopes and steep/uneven slopes are blocked.
+ */
+function canPlaceTrackOnSlope(grid: TerrainGrid, tx: number, ty: number, bit: TrackBit): boolean {
   const { nw, ne, se, sw } = grid.getTileCorners(tx, ty);
-  return Math.max(nw, ne, se, sw) - Math.min(nw, ne, se, sw) >= 2;
+  const minH = Math.min(nw, ne, se, sw);
+  const maxH = Math.max(nw, ne, se, sw);
+
+  if (maxH === minH) return true;
+  if (maxH - minH >= 2) return false;
+
+  if (bit === TRACK_X) {
+    return nw === sw && ne === se;
+  }
+  if (bit === TRACK_Y) {
+    return nw === ne && sw === se;
+  }
+  return false;
 }
 
 function isShoreOrWater(grid: TerrainGrid, tx: number, ty: number): boolean {
@@ -197,7 +228,7 @@ export function planRailRoute(
     return empty;
   }
 
-  const rawPath = buildDiagonalPath(startX, startY, endX, endY);
+  const rawPath = buildTTDPath(startX, startY, endX, endY);
   const items: Array<{ tx: number; ty: number; bit: TrackBit; isWater: boolean }> = [];
 
   for (let i = 0; i < rawPath.length; i++) {
@@ -234,7 +265,6 @@ export function planRailRoute(
     });
   }
 
-  // Pre-detect bridge spans, expanding over coastal slopes so bridges land flush on dry ground
   const bridgeRanges: Array<{ start: number; end: number; bit: TrackBit }> = [];
   let idx = 0;
   while (idx < items.length) {
@@ -333,7 +363,7 @@ export function planRailRoute(
     }
 
     const item = items[i];
-    if (isSteepTile(terrain, item.tx, item.ty)) {
+    if (!canPlaceTrackOnSlope(terrain, item.tx, item.ty, item.bit)) {
       valid = false;
       reason = 'slope';
     } else if (bridgeGrid.hasBridgeAt(item.tx, item.ty)) {
