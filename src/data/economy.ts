@@ -9,6 +9,8 @@ export interface CargoEconomySpec {
   baseRate: number;
   graceDays: number;
   decayPerDay: number;
+  /** Weight in metric tons per 1 loaded unit of this cargo */
+  weightTonsPerUnit: number;
 }
 
 export interface IndustryEconomySpec {
@@ -74,39 +76,40 @@ export const ECONOMY = {
     road_logging_1935: { cost: 520, runningCostPerYear: 75 }
   } satisfies Record<string, VehiclePriceSpec>,
 
-  /** Train slope physics, cargo weight & dynamic running cost multipliers */
+  /** Train slope physics, cargo mass, stall thresholds & dynamic running costs */
   trainOperation: {
-    /** Extra weight (tons) added per 1 loaded cargo unit */
-    cargoTonPerUnit: 0.65,
-    /** Power-to-weight divisor on flat ground (lower = stronger pull) */
-    flatPowerFactor: 6.0,
-    /** Extra weight resistance multiplier when climbing uphill */
-    uphillResistance: 1.85,
-    /** Minimum crawl speed on steep climbs (fraction of consist maxSpeed) */
-    minUphillSpeedRatio: 0.25,
+    /** Required hp per ton on flat ground to maintain full top speed */
+    flatPowerPerTon: 3.1,
+    /** Required hp per ton on a full uphill slope (higher = hills feel heavier) */
+    uphillPowerPerTon: 4.2,
+    /** If (powerHp / requiredUphillHp) drops below this, the train stalls on the hill */
+    uphillStallRatio: 0.65,
+    /** Minimum crawl speed ratio just above the stall threshold */
+    minUphillSpeedRatio: 0.18,
     /** Speed boost multiplier when coasting downhill (1.18 = +18%) */
     downhillSpeedBonus: 1.18,
-    /** Acceleration / deceleration rates in tiles/sec^2 */
+    /** Base acceleration / deceleration rates in tiles/sec^2 */
     accelRate: 1.35,
     decelRate: 2.6,
     /** Running cost multipliers relative to base annual running cost */
     costMultiplierFlat: 1.0,
-    cargoFlatCostBonus: 0.15,
-    costMultiplierUphill: 1.75,
-    cargoUphillCostBonus: 0.55,
+    cargoFlatCostBonus: 0.2,
+    costMultiplierUphill: 1.85,
+    cargoUphillCostBonus: 0.65,
     costMultiplierDownhill: 0.45,
     costMultiplierIdle: 0.35,
+    costMultiplierStalled: 1.1,
     /** Pathfinder cost penalty for climbing uphill when choosing between branches */
     pathfinderUphillPenalty: 0.65
   },
 
-  /** Cargo delivery payout balance parameters */
+  /** Cargo delivery payout & weight balance parameters */
   cargos: {
-    timber: { baseRate: 14, graceDays: 14, decayPerDay: 0.008 },
-    coal: { baseRate: 16, graceDays: 16, decayPerDay: 0.007 },
-    passengers: { baseRate: 12, graceDays: 6, decayPerDay: 0.022 },
-    mail: { baseRate: 15, graceDays: 7, decayPerDay: 0.02 },
-    goods: { baseRate: 18, graceDays: 10, decayPerDay: 0.014 }
+    timber: { baseRate: 14, graceDays: 14, decayPerDay: 0.008, weightTonsPerUnit: 1.3 },
+    coal: { baseRate: 16, graceDays: 16, decayPerDay: 0.007, weightTonsPerUnit: 1.45 },
+    passengers: { baseRate: 12, graceDays: 6, decayPerDay: 0.022, weightTonsPerUnit: 0.25 },
+    mail: { baseRate: 15, graceDays: 7, decayPerDay: 0.02, weightTonsPerUnit: 0.4 },
+    goods: { baseRate: 18, graceDays: 10, decayPerDay: 0.014, weightTonsPerUnit: 0.9 }
   } satisfies Record<CargoId, CargoEconomySpec>,
 
   /** Modular industry production & funding balance keyed by IndustryDef.id */
@@ -181,6 +184,10 @@ export function getVehicleRunningCost(vehicleId: string): number {
 
 export function getCargoEconomy(cargoId: CargoId): CargoEconomySpec {
   return ECONOMY.cargos[cargoId];
+}
+
+export function getCargoWeightPerUnit(cargoId: CargoId): number {
+  return ECONOMY.cargos[cargoId].weightTonsPerUnit;
 }
 
 export function getIndustryEconomy(industryId: string): IndustryEconomySpec {
