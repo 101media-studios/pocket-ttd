@@ -1,5 +1,5 @@
 import type { CargoId } from '../../data/cargos';
-import { ECONOMY } from '../../data/economy';
+import { ECONOMY, getVehicleRunningCost } from '../../data/economy';
 import { getVehicleDef } from '../../data/vehicles';
 import type { IndustrySystem } from '../economy/IndustrySystem';
 import type { StationCargoSystem } from '../economy/StationCargoSystem';
@@ -13,6 +13,7 @@ import {
   findNearestReachableDepot,
   getExitsFromEdge,
   oppositeEdge,
+  sampleTrackElev,
   stepTile,
   type EdgeDir
 } from '../rail/Pathfinder';
@@ -23,6 +24,7 @@ import { TerrainGrid } from '../world/TerrainGrid';
 import { nextOrderAction, type OrderAction, type TrainOrder } from './Orders';
 
 export type { EdgeDir };
+export type TrainSlope = -1 | 0 | 1;
 
 export interface CarPose {
   x: number;
@@ -74,6 +76,14 @@ export interface Train {
   progress: number;
   speed: number;
   maxSpeed: number;
+  /** -1 downhill, 0 flat, 1 uphill */
+  currentSlope: TrainSlope;
+  /** Live multiplier over base annual running cost */
+  runningCostMultiplier: number;
+  /** Instantaneous equivalent annual running cost at current effort */
+  liveAnnualRunningCost: number;
+  /** Accumulated fractional cost during the current month */
+  accruedRunningCost: number;
   state: 'in_depot' | 'running' | 'loading';
   loadingElapsed: number;
   activeLoadAction: OrderAction;
@@ -100,26 +110,6 @@ function getDwellSeconds(action: OrderAction): number {
   }
 }
 
-function sampleElev(
-  terrain: TerrainGrid,
-  bridgeGrid: BridgeGrid,
-  tx: number,
-  ty: number,
-  u: number,
-  v: number
-): number {
-  const bridge = bridgeGrid.getSpanAt(tx, ty);
-  if (bridge) {
-    return bridge.elevation + 0.12;
-  }
-  const cu = Math.max(0, Math.min(1, u));
-  const cv = Math.max(0, Math.min(1, v));
-  const { nw, ne, se, sw } = terrain.getTileCorners(tx, ty);
-  const top = nw * (1 - cu) + ne * cu;
-  const bottom = sw * (1 - cu) + se * cu;
-  return top * (1 - cv) + bottom * cv;
-}
-
 function evaluatePoseOnTile(
   tx: number,
   ty: number,
@@ -135,7 +125,7 @@ function evaluatePoseOnTile(
   if (oppositeEdge(enterEdge) === exitEdge) {
     const u = u0 + (u1 - u0) * t;
     const v = v0 + (v1 - v0) * t;
-    const elev = sampleElev(terrain, bridgeGrid, tx, ty, u, v);
+    const elev = sampleTrackElev(terrain, bridgeGrid, tx, ty, u, v);
     const yaw = Math.atan2(u1 - u0, v1 - v0);
     return { x: tx + u, elev, z: ty + v, yaw };
   }
@@ -145,29 +135,87 @@ function evaluatePoseOnTile(
   const v = inv * inv * v0 + 2 * inv * t * 0.5 + t * t * v1;
   const du = 2 * inv * (0.5 - u0) + 2 * t * (u1 - 0.5);
   const dv = 2 * inv * (0.5 - v0) + 2 * t * (v1 - 0.5);
-  const elev = sampleElev(terrain, bridgeGrid, tx, ty, u, v);
+  const elev = sampleTrackElev(terrain, bridgeGrid, tx, ty, u, v);
   const yaw = Math.atan2(du, dv);
   return { x: tx + u, elev, z: ty + v, yaw };
 }
 
-function computeConsistMaxSpeed(locoId: string, wagons: readonly TrainWagon[]): number {
-  const loco = getVehicleDef(locoId);
-  if (!loco) return 2.0;
+function getBaseAnnualRunningCost(train: Train): number {
+  let total = getVehicleRunningCost(train.locoId);
+  for (const w of train.wagons) {
+    total += getVehicleRunningCost(w.defId);
+  }
+  return total;
+}
 
-  let limit = loco.maxSpeed;
-  let totalWeight = loco.weightTons;
+function getConsistMassAndPower(locoId: string, wagons: readonly TrainWagon[]): {
+  baseSpeedLimit: number;
+  powerHp: number;
+  totalWeightTons: number;
+  loadRatio: number;
+} {
+  const loco = getVehicleDef(locoId);
+  if (!loco) {
+    return { baseSpeedLimit: 2.0, powerHp: 600, totalWeightTons: 60, loadRatio: 0 };
+  }
+
+  let baseSpeedLimit = loco.maxSpeed;
+  let totalWeightTons = loco.weightTons;
+  let totalCargo = 0;
+  let totalCapacity = 0;
 
   for (const w of wagons) {
     const def = getVehicleDef(w.defId);
     if (def) {
-      limit = Math.min(limit, def.maxSpeed);
-      totalWeight += def.weightTons;
+      baseSpeedLimit = Math.min(baseSpeedLimit, def.maxSpeed);
+      totalWeightTons += def.weightTons;
+    }
+    totalWeightTons += w.cargoAmount * ECONOMY.trainOperation.cargoTonPerUnit;
+    totalCargo += w.cargoAmount;
+    totalCapacity += w.capacity;
+  }
+
+  return {
+    baseSpeedLimit,
+    powerHp: loco.powerHp ?? 600,
+    totalWeightTons,
+    loadRatio: totalCapacity > 0 ? totalCargo / totalCapacity : 0
+  };
+}
+
+function computeConsistMaxSpeed(locoId: string, wagons: readonly TrainWagon[]): number {
+  const { baseSpeedLimit, powerHp, totalWeightTons } = getConsistMassAndPower(locoId, wagons);
+  const ratio = Math.min(
+    1,
+    Math.max(0.45, powerHp / (totalWeightTons * ECONOMY.trainOperation.flatPowerFactor))
+  );
+  return baseSpeedLimit * ratio;
+}
+
+function detectEffectiveGrade(
+  train: Train,
+  terrain: TerrainGrid,
+  bridgeGrid: BridgeGrid
+): number {
+  const [u0, v0] = edgeToOffset(train.enterEdge);
+  const [u1, v1] = edgeToOffset(train.exitEdge);
+  const locoGrade =
+    sampleTrackElev(terrain, bridgeGrid, train.tx, train.ty, u1, v1) -
+    sampleTrackElev(terrain, bridgeGrid, train.tx, train.ty, u0, v0);
+
+  if (Math.abs(locoGrade) > 0.1) {
+    return Math.max(-1, Math.min(1, locoGrade));
+  }
+
+  // Even after the locomotive crests a hill, trailing wagons still pull back until they clear it
+  if (train.cars.length > 1) {
+    const diff = train.cars[0].elev - train.cars[train.cars.length - 1].elev;
+    if (Math.abs(diff) > 0.15) {
+      return Math.max(-1, Math.min(1, diff));
     }
   }
 
-  const power = loco.powerHp ?? 600;
-  const ratioFactor = Math.min(1, Math.max(0.45, power / (totalWeight * 8)));
-  return limit * ratioFactor;
+  return 0;
 }
 
 export class TrainSystem {
@@ -190,6 +238,16 @@ export class TrainSystem {
 
   public getActiveTrainsForDepot(depotId: number): Train[] {
     return this.trains.filter((tr) => !tr.inDepot && tr.homeDepotId === depotId);
+  }
+
+  /** Consumes and returns the accumulated slope- & effort-adjusted running costs for the month. */
+  public consumeMonthlyRunningCosts(): number {
+    let total = 0;
+    for (const tr of this.trains) {
+      total += tr.accruedRunningCost;
+      tr.accruedRunningCost = 0;
+    }
+    return Math.round(total);
   }
 
   public findTrainNearWorldPoint(wx: number, wz: number, maxDist = 0.75): Train | null {
@@ -237,8 +295,12 @@ export class TrainSystem {
       enterEdge,
       exitEdge,
       progress: 0.5,
-      speed: loco.maxSpeed,
+      speed: 0,
       maxSpeed: loco.maxSpeed,
+      currentSlope: 0,
+      runningCostMultiplier: 0,
+      liveAnnualRunningCost: 0,
+      accruedRunningCost: 0,
       state: 'in_depot',
       loadingElapsed: 0,
       activeLoadAction: 'normal',
@@ -273,7 +335,6 @@ export class TrainSystem {
     };
     train.wagons.push(wagon);
     train.maxSpeed = computeConsistMaxSpeed(train.locoId, train.wagons);
-    train.speed = train.maxSpeed;
     train.consistVersion++;
     return wagon;
   }
@@ -287,7 +348,6 @@ export class TrainSystem {
 
     const [removed] = train.wagons.splice(idx, 1);
     train.maxSpeed = computeConsistMaxSpeed(train.locoId, train.wagons);
-    train.speed = train.maxSpeed;
     train.consistVersion++;
     return removed;
   }
@@ -372,6 +432,10 @@ export class TrainSystem {
     const train = this.getTrainById(trainId);
     if (!train || train.inDepot) return false;
     train.stopped = !train.stopped;
+    if (train.stopped) {
+      train.speed = 0;
+      train.currentSlope = 0;
+    }
     return true;
   }
 
@@ -385,6 +449,7 @@ export class TrainSystem {
     train.state = 'running';
     train.loadingElapsed = 0;
     train.reverseAfterLoad = false;
+    train.speed = Math.min(train.speed, 0.45);
     this.reverseTrainInPlace(train, terrain, bridgeGrid);
     return true;
   }
@@ -418,6 +483,7 @@ export class TrainSystem {
       revTx,
       revTy,
       revExit,
+      terrain,
       railGrid,
       bridgeGrid,
       stationGrid
@@ -434,6 +500,7 @@ export class TrainSystem {
       train.state = 'running';
       train.loadingElapsed = 0;
       train.reverseAfterLoad = false;
+      train.speed = Math.min(train.speed, 0.45);
       this.reverseTrainInPlace(train, terrain, bridgeGrid);
     }
 
@@ -467,7 +534,12 @@ export class TrainSystem {
     train.exitEdge = exitEdge;
     train.progress = 0.5;
     train.maxSpeed = computeConsistMaxSpeed(train.locoId, train.wagons);
-    train.speed = train.maxSpeed;
+    train.speed = Math.min(0.6, train.maxSpeed);
+    train.currentSlope = 0;
+    train.runningCostMultiplier = ECONOMY.trainOperation.costMultiplierFlat;
+    train.liveAnnualRunningCost = Math.round(
+      getBaseAnnualRunningCost(train) * train.runningCostMultiplier
+    );
     train.inDepot = false;
     train.stopped = false;
     train.returnToDepot = false;
@@ -506,6 +578,10 @@ export class TrainSystem {
     train.targetDepotId = null;
     train.enteringDepotId = null;
     train.state = 'in_depot';
+    train.speed = 0;
+    train.currentSlope = 0;
+    train.runningCostMultiplier = 0;
+    train.liveAnnualRunningCost = 0;
     train.loadingElapsed = 0;
     train.tx = depot.tx;
     train.ty = depot.ty;
@@ -529,10 +605,30 @@ export class TrainSystem {
   ): void {
     if (dt <= 0) return;
 
+    const op = ECONOMY.trainOperation;
+    const simSecondsPerYear = 12 * ECONOMY.secondsPerMonthAt1x;
+
     for (const train of this.trains) {
-      if (train.inDepot || train.state === 'in_depot' || train.stopped) continue;
+      if (train.inDepot || train.state === 'in_depot') continue;
+
+      const baseAnnualCost = getBaseAnnualRunningCost(train);
+
+      if (train.stopped) {
+        train.speed = 0;
+        train.currentSlope = 0;
+        train.runningCostMultiplier = op.costMultiplierIdle;
+        train.liveAnnualRunningCost = Math.round(baseAnnualCost * train.runningCostMultiplier);
+        train.accruedRunningCost += (train.liveAnnualRunningCost / simSecondsPerYear) * dt;
+        continue;
+      }
 
       if (train.state === 'loading') {
+        train.speed = 0;
+        train.currentSlope = 0;
+        train.runningCostMultiplier = op.costMultiplierIdle;
+        train.liveAnnualRunningCost = Math.round(baseAnnualCost * train.runningCostMultiplier);
+        train.accruedRunningCost += (train.liveAnnualRunningCost / simSecondsPerYear) * dt;
+
         train.loadingElapsed += dt;
         const curSt = stationGrid.getStationAt(train.tx, train.ty);
 
@@ -551,6 +647,8 @@ export class TrainSystem {
         if (done) {
           train.state = 'running';
           train.loadingElapsed = 0;
+          train.maxSpeed = computeConsistMaxSpeed(train.locoId, train.wagons);
+          train.speed = Math.min(0.45, train.maxSpeed);
 
           let shouldReverse = train.reverseAfterLoad;
           train.reverseAfterLoad = false;
@@ -563,6 +661,7 @@ export class TrainSystem {
                 train.ty,
                 train.exitEdge,
                 nextTarget,
+                terrain,
                 railGrid,
                 bridgeGrid,
                 stationGrid
@@ -574,6 +673,7 @@ export class TrainSystem {
                   tail ? tail.ty : train.ty,
                   tail ? tail.enterEdge : train.enterEdge,
                   nextTarget,
+                  terrain,
                   railGrid,
                   bridgeGrid,
                   stationGrid
@@ -589,6 +689,48 @@ export class TrainSystem {
         }
         continue;
       }
+
+      // Compute slope physics, target speed & live running cost multiplier
+      const grade = detectEffectiveGrade(train, terrain, bridgeGrid);
+      const slope: TrainSlope = grade > 0.1 ? 1 : grade < -0.1 ? -1 : 0;
+      train.currentSlope = slope;
+
+      const { baseSpeedLimit, powerHp, totalWeightTons, loadRatio } = getConsistMassAndPower(
+        train.locoId,
+        train.wagons
+      );
+      train.maxSpeed = computeConsistMaxSpeed(train.locoId, train.wagons);
+
+      let targetSpeed = train.maxSpeed;
+      let accel = op.accelRate;
+      let costMult: number;
+
+      if (slope === 1) {
+        const effectiveWeight = totalWeightTons * (1 + Math.abs(grade) * op.uphillResistance);
+        const uphillRatio = Math.min(
+          0.85,
+          Math.max(op.minUphillSpeedRatio, powerHp / (effectiveWeight * op.flatPowerFactor))
+        );
+        targetSpeed = baseSpeedLimit * uphillRatio;
+        accel = op.accelRate * 0.65;
+        costMult = op.costMultiplierUphill + loadRatio * op.cargoUphillCostBonus;
+      } else if (slope === -1) {
+        targetSpeed = baseSpeedLimit * op.downhillSpeedBonus;
+        accel = op.accelRate * 1.45;
+        costMult = op.costMultiplierDownhill;
+      } else {
+        costMult = op.costMultiplierFlat + loadRatio * op.cargoFlatCostBonus;
+      }
+
+      if (train.speed < targetSpeed) {
+        train.speed = Math.min(targetSpeed, train.speed + accel * dt);
+      } else if (train.speed > targetSpeed) {
+        train.speed = Math.max(targetSpeed, train.speed - op.decelRate * dt);
+      }
+
+      train.runningCostMultiplier = Number(costMult.toFixed(2));
+      train.liveAnnualRunningCost = Math.round(baseAnnualCost * costMult);
+      train.accruedRunningCost += (train.liveAnnualRunningCost / simSecondsPerYear) * dt;
 
       const stepDist = train.speed * dt;
       train.progress += stepDist;
@@ -636,6 +778,7 @@ export class TrainSystem {
           train.totalDist -= overshoot;
           train.lastStationId = curStation.id;
           train.state = 'loading';
+          train.speed = 0;
           train.loadingElapsed = 0;
           train.activeLoadAction = activeOrder?.action ?? 'normal';
           train.reverseAfterLoad = aheadExits.length === 0;
@@ -695,6 +838,7 @@ export class TrainSystem {
 
           if (exits.length === 0) {
             train.progress = 0.5;
+            train.speed = Math.min(train.speed, 0.45);
             this.reverseTrainInPlace(train, terrain, bridgeGrid);
             break;
           }
@@ -707,6 +851,7 @@ export class TrainSystem {
               nextEnter,
               exits,
               train.targetDepotId,
+              terrain,
               railGrid,
               bridgeGrid,
               stationGrid
@@ -719,6 +864,7 @@ export class TrainSystem {
               nextEnter,
               exits,
               targetStationId,
+              terrain,
               railGrid,
               bridgeGrid,
               stationGrid
