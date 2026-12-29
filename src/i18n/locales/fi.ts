@@ -22,6 +22,7 @@ export const fi: TranslationDict = {
     blockedSlope: 'Liian jyrkkä rinne',
     blockedWater: 'Vettä ei voi ylittää tästä',
     blockedBridge: 'Silta tiellä',
+    blockedFlat: 'Vaatii tasaisen vapaan maan',
     nothingToDemolish: 'Ei purettavaa',
     protectedStructure: 'Teollisuutta ei voi purkaa',
     tileInfo: 'Ruutu ({x}, {y}) · Korkeus {h}'
@@ -29,11 +30,11 @@ export const fi: TranslationDict = {
   tools: {
     inspect: 'Tutki',
     rail: 'Kisko',
+    station: 'Asema',
+    depot: 'Varikko',
     demolish: 'Pura',
     terraform: 'Maansiirto',
     signal: 'Opastin',
-    station: 'Asema',
-    depot: 'Varikko',
     finance: 'Talous'
   },
   terrain: {
