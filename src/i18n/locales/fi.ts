@@ -28,7 +28,10 @@ export const fi: TranslationDict = {
     nothingToDemolish: 'Ei purettavaa',
     protectedStructure: 'Teollisuutta ei voi purkaa',
     tileInfo: 'Ruutu ({x}, {y}) · Korkeus {h}',
-    blockedBuilding: 'Rakennus tiellä'
+    blockedBuilding: 'Rakennus tiellä',
+    tileInfo: 'Ruutu ({x}, {y}) · Korkeus {h}',
+    blockedBuilding: 'Rakennus tiellä',
+    blockedTrack: 'Kisko tai silta tiellä'
   },
   tools: {
     inspect: 'Tutki',
