@@ -1,4 +1,5 @@
-import { LOCOMOTIVES } from '../../data/vehicles';
+import type { CargoId } from '../../data/cargos';
+import { getVehicleDef } from '../../data/vehicles';
 import {
   RailGrid,
   TRACK_NE,
@@ -16,7 +17,6 @@ export type EdgeDir = 'N' | 'E' | 'S' | 'W';
 
 export interface CarPose {
   x: number;
-  /** Elevation in terrain height units (multiplied by HEIGHT_SCALE in renderer) */
   elev: number;
   z: number;
   yaw: number;
@@ -30,27 +30,41 @@ interface TrailSample {
   yaw: number;
 }
 
+export interface TrainWagon {
+  uid: number;
+  defId: string;
+  cargoType: CargoId;
+  cargoAmount: number;
+  capacity: number;
+}
+
 export interface Train {
   id: number;
+  name: string;
   locoId: string;
-  wagonId: string;
-  wagonCount: number;
+  wagons: TrainWagon[];
+  /** Non-null when parked inside a depot for editing */
+  homeDepotId: number;
+  inDepot: boolean;
+  returnToDepot: boolean;
   tx: number;
   ty: number;
   enterEdge: EdgeDir;
   exitEdge: EdgeDir;
-  /** 0..1 progress across current tile */
   progress: number;
   speed: number;
   maxSpeed: number;
-  state: 'running' | 'loading';
+  state: 'in_depot' | 'running' | 'loading';
   waitTimer: number;
   lastStationId: number | null;
   totalDist: number;
   trail: TrailSample[];
   cars: CarPose[];
+  /** Incremented whenever wagons change so renderer rebuilds car meshes */
+  consistVersion: number;
 }
 
+export const MAX_WAGONS_PER_TRAIN = 8;
 const CAR_SPACING = 0.78;
 const STATION_WAIT_SECONDS = 2.0;
 
@@ -162,7 +176,6 @@ function evaluatePoseOnTile(
   const [u0, v0] = edgeToOffset(enterEdge);
   const [u1, v1] = edgeToOffset(exitEdge);
 
-  // Straight segment
   if (oppositeEdge(enterEdge) === exitEdge) {
     const u = u0 + (u1 - u0) * t;
     const v = v0 + (v1 - v0) * t;
@@ -171,7 +184,6 @@ function evaluatePoseOnTile(
     return { x: tx + u, elev, z: ty + v, yaw };
   }
 
-  // Quadratic Bezier curve through tile center for smooth 90-degree turns
   const inv = 1 - t;
   const u = inv * inv * u0 + 2 * inv * t * 0.5 + t * t * u1;
   const v = inv * inv * v0 + 2 * inv * t * 0.5 + t * t * v1;
@@ -182,24 +194,136 @@ function evaluatePoseOnTile(
   return { x: tx + u, elev, z: ty + v, yaw };
 }
 
+function computeConsistMaxSpeed(locoId: string, wagons: readonly TrainWagon[]): number {
+  const loco = getVehicleDef(locoId);
+  if (!loco) return 2.0;
+
+  let limit = loco.maxSpeed;
+  let totalWeight = loco.weightTons;
+
+  for (const w of wagons) {
+    const def = getVehicleDef(w.defId);
+    if (def) {
+      limit = Math.min(limit, def.maxSpeed);
+      totalWeight += def.weightTons;
+    }
+  }
+
+  // Heavy consists slightly reduce top speed if power-to-weight drops
+  const power = loco.powerHp ?? 600;
+  const ratioFactor = Math.min(1, Math.max(0.45, power / (totalWeight * 8)));
+  return limit * ratioFactor;
+}
+
 export class TrainSystem {
   private readonly trains: Train[] = [];
-  private nextId = 1;
+  private nextTrainId = 1;
+  private nextWagonUid = 1;
 
   public getAllTrains(): readonly Train[] {
     return this.trains;
   }
 
-  public spawnFromDepot(
+  public getTrainById(id: number): Train | undefined {
+    return this.trains.find((t) => t.id === id);
+  }
+
+  public getTrainsInDepot(depotId: number): Train[] {
+    return this.trains.filter((t) => t.inDepot && t.homeDepotId === depotId);
+  }
+
+  public getActiveTrainsForDepot(depotId: number): Train[] {
+    return this.trains.filter((t) => !t.inDepot && t.homeDepotId === depotId);
+  }
+
+  /** Buys a standalone locomotive parked inside the depot, ready for wagon assembly. */
+  public createLocomotiveInDepot(depot: Depot, locoId: string): Train | null {
+    const loco = getVehicleDef(locoId);
+    if (!loco || loco.role !== 'engine') return null;
+
+    const id = this.nextTrainId++;
+    const exitEdge: EdgeDir = depot.dir;
+    const enterEdge: EdgeDir = oppositeEdge(depot.dir);
+
+    const train: Train = {
+      id,
+      name: `#${id}`,
+      locoId,
+      wagons: [],
+      homeDepotId: depot.id,
+      inDepot: true,
+      returnToDepot: false,
+      tx: depot.tx,
+      ty: depot.ty,
+      enterEdge,
+      exitEdge,
+      progress: 0.5,
+      speed: loco.maxSpeed,
+      maxSpeed: loco.maxSpeed,
+      state: 'in_depot',
+      waitTimer: 0,
+      lastStationId: null,
+      totalDist: 0,
+      trail: [],
+      cars: [],
+      consistVersion: 1
+    };
+
+    this.trains.push(train);
+    return train;
+  }
+
+  public attachWagon(trainId: number, wagonDefId: string): TrainWagon | null {
+    const train = this.getTrainById(trainId);
+    const def = getVehicleDef(wagonDefId);
+    if (!train || !train.inDepot || !def || def.role !== 'wagon' || !def.cargoType) {
+      return null;
+    }
+    if (train.wagons.length >= MAX_WAGONS_PER_TRAIN) return null;
+
+    const wagon: TrainWagon = {
+      uid: this.nextWagonUid++,
+      defId: def.id,
+      cargoType: def.cargoType,
+      cargoAmount: 0,
+      capacity: def.capacity ?? 20
+    };
+    train.wagons.push(wagon);
+    train.maxSpeed = computeConsistMaxSpeed(train.locoId, train.wagons);
+    train.speed = train.maxSpeed;
+    train.consistVersion++;
+    return wagon;
+  }
+
+  public removeWagon(trainId: number, wagonUid: number): TrainWagon | null {
+    const train = this.getTrainById(trainId);
+    if (!train || !train.inDepot) return null;
+
+    const idx = train.wagons.findIndex((w) => w.uid === wagonUid);
+    if (idx === -1) return null;
+
+    const [removed] = train.wagons.splice(idx, 1);
+    train.maxSpeed = computeConsistMaxSpeed(train.locoId, train.wagons);
+    train.speed = train.maxSpeed;
+    train.consistVersion++;
+    return removed;
+  }
+
+  public sellTrainInDepot(trainId: number): Train | null {
+    const idx = this.trains.findIndex((t) => t.id === trainId && t.inDepot);
+    if (idx === -1) return null;
+    const [removed] = this.trains.splice(idx, 1);
+    return removed;
+  }
+
+  public launchFromDepot(
+    trainId: number,
     depot: Depot,
-    locoId: string,
-    wagonId: string,
-    wagonCount: number,
     terrain: TerrainGrid,
     bridgeGrid: BridgeGrid
-  ): Train | null {
-    const loco = LOCOMOTIVES[locoId];
-    if (!loco) return null;
+  ): boolean {
+    const train = this.getTrainById(trainId);
+    if (!train || !train.inDepot) return false;
 
     const exitEdge: EdgeDir = depot.dir;
     const enterEdge: EdgeDir = oppositeEdge(depot.dir);
@@ -213,33 +337,38 @@ export class TrainSystem {
       bridgeGrid
     );
 
-    const cars: CarPose[] = [];
-    for (let i = 0; i <= wagonCount; i++) {
-      cars.push({ ...pose });
-    }
+    train.tx = depot.tx;
+    train.ty = depot.ty;
+    train.enterEdge = enterEdge;
+    train.exitEdge = exitEdge;
+    train.progress = 0.5;
+    train.maxSpeed = computeConsistMaxSpeed(train.locoId, train.wagons);
+    train.speed = train.maxSpeed;
+    train.inDepot = false;
+    train.returnToDepot = false;
+    train.state = 'running';
+    train.totalDist = 0;
+    train.trail = [{ dist: 0, ...pose }];
+    train.cars = Array.from({ length: 1 + train.wagons.length }, () => ({ ...pose }));
+    train.consistVersion++;
+    return true;
+  }
 
-    const train: Train = {
-      id: this.nextId++,
-      locoId,
-      wagonId,
-      wagonCount,
-      tx: depot.tx,
-      ty: depot.ty,
-      enterEdge,
-      exitEdge,
-      progress: 0.5,
-      speed: loco.maxSpeed,
-      maxSpeed: loco.maxSpeed,
-      state: 'running',
-      waitTimer: 0,
-      lastStationId: null,
-      totalDist: 0,
-      trail: [{ dist: 0, ...pose }],
-      cars
-    };
+  /** Recalls a running train back inside its depot for editing. */
+  public recallToDepot(trainId: number, depot: Depot): boolean {
+    const train = this.getTrainById(trainId);
+    if (!train || train.inDepot) return false;
 
-    this.trains.push(train);
-    return train;
+    train.homeDepotId = depot.id;
+    train.inDepot = true;
+    train.returnToDepot = false;
+    train.state = 'in_depot';
+    train.tx = depot.tx;
+    train.ty = depot.ty;
+    train.cars = [];
+    train.trail = [];
+    train.consistVersion++;
+    return true;
   }
 
   public tick(
@@ -252,6 +381,8 @@ export class TrainSystem {
     if (dt <= 0) return;
 
     for (const train of this.trains) {
+      if (train.inDepot || train.state === 'in_depot') continue;
+
       if (train.state === 'loading') {
         train.waitTimer -= dt;
         if (train.waitTimer <= 0) {
@@ -273,7 +404,6 @@ export class TrainSystem {
         const exits = getExitsFromEdge(nextTx, nextTy, nextEnter, railGrid, bridgeGrid);
 
         if (exits.length === 0) {
-          // Dead end: reverse smoothly on current tile
           const oldEnter = train.enterEdge;
           train.enterEdge = train.exitEdge;
           train.exitEdge = oldEnter;
@@ -282,7 +412,6 @@ export class TrainSystem {
           break;
         }
 
-        // Prefer straight continuation if available at switches
         const straightExit = oppositeEdge(nextEnter);
         const chosenExit = exits.includes(straightExit) ? straightExit : exits[0];
 
@@ -291,7 +420,6 @@ export class TrainSystem {
         train.enterEdge = nextEnter;
         train.exitEdge = chosenExit;
 
-        // Pause briefly when entering a new station
         const station = stationGrid.getStationAt(train.tx, train.ty);
         if (station && station.id !== train.lastStationId) {
           train.lastStationId = station.id;
@@ -313,14 +441,17 @@ export class TrainSystem {
       );
 
       train.trail.push({ dist: train.totalDist, ...headPose });
-      const maxTrailLen = (train.wagonCount + 2) * CAR_SPACING;
+      const maxTrailLen = (train.wagons.length + 2) * CAR_SPACING;
       while (train.trail.length > 2 && train.totalDist - train.trail[0].dist > maxTrailLen) {
         train.trail.shift();
       }
 
-      // Position locomotive + trailing wagons along trail buffer
+      if (train.cars.length !== 1 + train.wagons.length) {
+        train.cars = Array.from({ length: 1 + train.wagons.length }, () => ({ ...headPose }));
+      }
+
       train.cars[0] = headPose;
-      for (let i = 1; i <= train.wagonCount; i++) {
+      for (let i = 1; i <= train.wagons.length; i++) {
         const targetDist = train.totalDist - i * CAR_SPACING;
         train.cars[i] = this.sampleTrail(train.trail, targetDist);
       }
@@ -329,7 +460,8 @@ export class TrainSystem {
 
   public clear(): void {
     this.trains.length = 0;
-    this.nextId = 1;
+    this.nextTrainId = 1;
+    this.nextWagonUid = 1;
   }
 
   private sampleTrail(trail: TrailSample[], targetDist: number): CarPose {
