@@ -9,7 +9,7 @@ import {
   t
 } from './i18n';
 import { ECONOMY } from './data/economy';
-import { getConsistCost } from './data/vehicles';
+import { getSellRefund, getVehicleDef } from './data/vehicles';
 import { RailGrid } from './core/rail/RailGrid';
 import { applyRailPlan, planRailRoute, type RailPlan } from './core/rail/RailPlanner';
 import {
@@ -37,6 +37,7 @@ import { StationMesh } from './render/StationMesh';
 import { TerrainMesh } from './render/TerrainMesh';
 import { TrainMesh } from './render/TrainMesh';
 import { TreeMesh } from './render/TreeMesh';
+import { renderDepotSheetHtml, type DepotCatalogTab } from './ui/DepotModal';
 import { TouchController } from './ui/TouchController';
 
 type ToolMode = 'inspect' | 'rail' | 'station' | 'depot' | 'demolish' | 'raise' | 'lower';
@@ -88,7 +89,11 @@ let depotDirIndex = 1; // Default East
 let railMenuOpen = false;
 let stationLength = 3;
 let selectedTile: { tx: number; ty: number } | null = null;
+
+// Open depot interior state
 let selectedDepot: Depot | null = null;
+let selectedDepotTrainId: number | null = null;
+let depotTab: DepotCatalogTab = 'engines';
 
 // Pending terraform state
 let pendingCorner: { cx: number; cy: number } | null = null;
@@ -108,8 +113,8 @@ let pendingDepotValid = false;
 let pendingDemolish: DemolishPlan | null = null;
 
 let cash = ECONOMY.startingCash;
-const startYear = 1930;
-const startMonth = 4; // May (0-indexed)
+const currentYear = 1930;
+const currentMonth = 4; // May (0-indexed)
 
 function clearPendingAll(): void {
   pendingCorner = null;
@@ -128,6 +133,7 @@ function clearPendingAll(): void {
 
   pendingDemolish = null;
   selectedDepot = null;
+  selectedDepotTrainId = null;
   terrainMesh.clearTileHighlight();
 }
 
@@ -187,23 +193,6 @@ function commitBuilding(): void {
   pendingStationPlan = null;
   pendingDepotValid = false;
   stationMesh.clearGhost();
-  renderHud();
-}
-
-function buySteamTrain(): void {
-  if (!selectedDepot) return;
-  const cost = getConsistCost('steam_1930', 'timber_1930', 2);
-  if (cash < cost) return;
-
-  cash -= cost;
-  trainSystem.spawnFromDepot(
-    selectedDepot,
-    'steam_1930',
-    'timber_1930',
-    2,
-    terrainGrid,
-    bridgeGrid
-  );
   renderHud();
 }
 
@@ -317,6 +306,115 @@ function setTool(next: ToolMode): void {
   renderHud();
 }
 
+function wireDepotEvents(): void {
+  if (!selectedDepot) return;
+  const depot = selectedDepot;
+
+  document.getElementById('btn-close-depot')?.addEventListener('click', () => {
+    selectedDepot = null;
+    selectedDepotTrainId = null;
+    renderHud();
+  });
+
+  uiRoot.querySelectorAll<HTMLElement>('[data-depot-tab]').forEach((el) => {
+    el.addEventListener('click', () => {
+      depotTab = el.dataset.depotTab === 'wagons' ? 'wagons' : 'engines';
+      renderHud();
+    });
+  });
+
+  uiRoot.querySelectorAll<HTMLElement>('[data-select-train]').forEach((el) => {
+    el.addEventListener('click', (ev) => {
+      if ((ev.target as HTMLElement).closest('button')) return;
+      selectedDepotTrainId = Number(el.dataset.selectTrain);
+      renderHud();
+    });
+  });
+
+  uiRoot.querySelectorAll<HTMLButtonElement>('[data-buy-engine]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const locoId = btn.dataset.buyEngine ?? '';
+      const def = getVehicleDef(locoId);
+      if (!def || cash < def.cost) return;
+      const train = trainSystem.createLocomotiveInDepot(depot, locoId);
+      if (train) {
+        cash -= def.cost;
+        selectedDepotTrainId = train.id;
+        depotTab = 'wagons'; // Jump straight to wagons for quick TTD assembly
+        renderHud();
+      }
+    });
+  });
+
+  uiRoot.querySelectorAll<HTMLButtonElement>('[data-buy-wagon]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const wagonId = btn.dataset.buyWagon ?? '';
+      const def = getVehicleDef(wagonId);
+      if (!def || cash < def.cost) return;
+      const parked = trainSystem.getTrainsInDepot(depot.id);
+      const target =
+        parked.find((tr) => tr.id === selectedDepotTrainId) ?? parked[0] ?? null;
+      if (!target) return;
+      if (trainSystem.attachWagon(target.id, wagonId)) {
+        cash -= def.cost;
+        selectedDepotTrainId = target.id;
+        renderHud();
+      }
+    });
+  });
+
+  uiRoot.querySelectorAll<HTMLButtonElement>('[data-sell-wagon]').forEach((btn) => {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const [trainStr, uidStr] = (btn.dataset.sellWagon ?? '').split(':');
+      const removed = trainSystem.removeWagon(Number(trainStr), Number(uidStr));
+      if (removed) {
+        const def = getVehicleDef(removed.defId);
+        if (def) cash += getSellRefund(def.cost);
+        renderHud();
+      }
+    });
+  });
+
+  uiRoot.querySelectorAll<HTMLButtonElement>('[data-sell-train]').forEach((btn) => {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const removed = trainSystem.sellTrainInDepot(Number(btn.dataset.sellTrain));
+      if (removed) {
+        const locoDef = getVehicleDef(removed.locoId);
+        if (locoDef) cash += getSellRefund(locoDef.cost);
+        for (const w of removed.wagons) {
+          const wd = getVehicleDef(w.defId);
+          if (wd) cash += getSellRefund(wd.cost);
+        }
+        if (selectedDepotTrainId === removed.id) selectedDepotTrainId = null;
+        renderHud();
+      }
+    });
+  });
+
+  uiRoot.querySelectorAll<HTMLButtonElement>('[data-launch-train]').forEach((btn) => {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const id = Number(btn.dataset.launchTrain);
+      if (trainSystem.launchFromDepot(id, depot, terrainGrid, bridgeGrid)) {
+        if (selectedDepotTrainId === id) selectedDepotTrainId = null;
+        renderHud();
+      }
+    });
+  });
+
+  uiRoot.querySelectorAll<HTMLButtonElement>('[data-recall-train]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = Number(btn.dataset.recallTrain);
+      if (trainSystem.recallToDepot(id, depot)) {
+        selectedDepotTrainId = id;
+        renderHud();
+      }
+    });
+  });
+}
+
 function renderHud(): void {
   const locale = getLocale();
   const gridActive = terrainMesh.isGridVisible();
@@ -329,11 +427,7 @@ function renderHud(): void {
   let canConfirm = false;
   let confirmLabel = `✓ ${t('hud.build')}`;
 
-  if (toolMode === 'inspect' && selectedDepot) {
-    const trainCost = getConsistCost('steam_1930', 'timber_1930', 2);
-    badgeClass = cash >= trainCost ? 'tile-badge cost' : 'tile-badge error';
-    badgeText = `🚂 ${t('vehicles.steam1930')} + 2× · ${formatCurrency(trainCost)}`;
-  } else if (toolMode === 'station' && pendingStationPlan) {
+  if (toolMode === 'station' && pendingStationPlan) {
     showConfirmBar = true;
     if (!pendingStationPlan.valid) {
       badgeClass = 'tile-badge error';
@@ -416,7 +510,11 @@ function renderHud(): void {
       badgeClass = 'tile-badge cost';
       badgeText = `${toolMode === 'raise' ? '▲ ' + t('hud.raise') : '▼ ' + t('hud.lower')} · ${formatCurrency(pendingTerraformCost)}`;
     }
-  } else if (selectedTile && terrainGrid.isValidTile(selectedTile.tx, selectedTile.ty)) {
+  } else if (
+    !selectedDepot &&
+    selectedTile &&
+    terrainGrid.isValidTile(selectedTile.tx, selectedTile.ty)
+  ) {
     const { tx, ty } = selectedTile;
     const elev = terrainGrid.getTileMinHeight(tx, ty);
     const kind = terrainGrid.isWaterTile(tx, ty)
@@ -431,38 +529,46 @@ function renderHud(): void {
   const showAxisBtn = toolMode === 'station' || toolMode === 'depot';
   const showLenBtn = toolMode === 'station';
   const axisLabel = toolMode === 'depot' ? DEPOT_DIRS[depotDirIndex] : buildAxis.toUpperCase();
-  const trainCost = getConsistCost('steam_1930', 'timber_1930', 2);
+
+  const depotSheetHtml =
+    toolMode === 'inspect' && selectedDepot
+      ? renderDepotSheetHtml({
+          depot: selectedDepot,
+          year: currentYear,
+          cash,
+          parkedTrains: trainSystem.getTrainsInDepot(selectedDepot.id),
+          activeTrains: trainSystem.getActiveTrainsForDepot(selectedDepot.id),
+          selectedTrainId: selectedDepotTrainId,
+          tab: depotTab
+        })
+      : '';
 
   uiRoot.innerHTML = `
     <div class="hud-row">
       <div class="hud-pill grow">
         <span>${formatCurrency(cash)}</span>
-        <span>${formatGameDate(startYear, startMonth)}</span>
+        <span>${formatGameDate(currentYear, currentMonth)}</span>
         <button id="btn-speed" class="hud-btn" style="min-height:32px;padding:0 10px;">${speedLabel}</button>
       </div>
       <button id="btn-lang" class="hud-btn">${locale.toUpperCase()}</button>
     </div>
 
     <div class="bottom-stack">
+      ${depotSheetHtml}
       <div class="${badgeClass}">${badgeText}</div>
       ${
-        toolMode === 'inspect' && selectedDepot
+        showConfirmBar || showAxisBtn
           ? `<div class="hud-row">
-              <button id="btn-buy-train" class="hud-btn build" ${cash >= trainCost ? '' : 'disabled'}>🚂 ${t('hud.buyTrain')}</button>
-              <button id="btn-cancel" class="hud-btn">✕</button>
+              ${showAxisBtn ? `<button id="btn-axis" class="hud-btn">⇄ ${axisLabel}</button>` : ''}
+              ${showLenBtn ? `<button id="btn-len" class="hud-btn">📏 ${stationLength}</button>` : ''}
+              ${
+                showConfirmBar
+                  ? `<button id="btn-build" class="hud-btn ${toolMode === 'demolish' ? 'cancel' : 'build'}" ${canConfirm ? '' : 'disabled'}>${confirmLabel}</button>
+                     <button id="btn-cancel" class="hud-btn">✕</button>`
+                  : ''
+              }
             </div>`
-          : showConfirmBar || showAxisBtn
-            ? `<div class="hud-row">
-                ${showAxisBtn ? `<button id="btn-axis" class="hud-btn">⇄ ${axisLabel}</button>` : ''}
-                ${showLenBtn ? `<button id="btn-len" class="hud-btn">📏 ${stationLength}</button>` : ''}
-                ${
-                  showConfirmBar
-                    ? `<button id="btn-build" class="hud-btn ${toolMode === 'demolish' ? 'cancel' : 'build'}" ${canConfirm ? '' : 'disabled'}>${confirmLabel}</button>
-                       <button id="btn-cancel" class="hud-btn">✕</button>`
-                    : ''
-                }
-              </div>`
-            : ''
+          : ''
       }
       ${
         railMenuOpen
@@ -485,6 +591,8 @@ function renderHud(): void {
       </div>
     </div>
   `;
+
+  wireDepotEvents();
 
   document.getElementById('btn-speed')?.addEventListener('click', () => {
     speedIndex = (speedIndex + 1) % SPEEDS.length;
@@ -510,10 +618,6 @@ function renderHud(): void {
   document.getElementById('btn-demolish')?.addEventListener('click', () => setTool('demolish'));
   document.getElementById('btn-raise')?.addEventListener('click', () => setTool('raise'));
   document.getElementById('btn-lower')?.addEventListener('click', () => setTool('lower'));
-
-  document.getElementById('btn-buy-train')?.addEventListener('click', () => {
-    buySteamTrain();
-  });
 
   document.getElementById('btn-axis')?.addEventListener('click', () => {
     if (toolMode === 'depot') {
@@ -638,7 +742,11 @@ new TouchController(
 
     if (!terrainGrid.isValidTile(tx, ty)) return;
     selectedTile = { tx, ty };
-    selectedDepot = stationGrid.getDepotAt(tx, ty) ?? null;
+    const tappedDepot = stationGrid.getDepotAt(tx, ty) ?? null;
+    if (tappedDepot) {
+      selectedDepot = tappedDepot;
+      depotTab = 'engines';
+    }
     terrainMesh.highlightTile(tx, ty);
     renderHud();
   }
