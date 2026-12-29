@@ -4,6 +4,7 @@ import { TreeSystem } from '../world/TreeSystem';
 import type { TunnelGrid } from '../world/TunnelGrid';
 import { ECONOMY } from '../../data/economy';
 import { StationGrid } from './StationGrid';
+import { ROAD_EW, ROAD_NS, type RoadGrid } from '../road/RoadGrid';
 import {
   RailGrid,
   TRACK_NE,
@@ -244,6 +245,7 @@ function canUseDryTileBit(
 
   const portal = tunnelGrid?.getPortalAt(tx, ty);
   if (portal) {
+    if (portal.tunnel.mode !== 'rail') return false;
     const portalBit = portal.tunnel.axis === 'x' ? TRACK_X : TRACK_Y;
     return bit === portalBit;
   }
