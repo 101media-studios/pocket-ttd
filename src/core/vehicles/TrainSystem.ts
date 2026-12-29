@@ -43,7 +43,6 @@ export interface Train {
   name: string;
   locoId: string;
   wagons: TrainWagon[];
-  /** Non-null when parked inside a depot for editing */
   homeDepotId: number;
   inDepot: boolean;
   returnToDepot: boolean;
@@ -57,10 +56,11 @@ export interface Train {
   state: 'in_depot' | 'running' | 'loading';
   waitTimer: number;
   lastStationId: number | null;
+  /** True when the train must reverse right after finishing its station stop */
+  reverseAfterLoad: boolean;
   totalDist: number;
   trail: TrailSample[];
   cars: CarPose[];
-  /** Incremented whenever wagons change so renderer rebuilds car meshes */
   consistVersion: number;
 }
 
@@ -209,7 +209,6 @@ function computeConsistMaxSpeed(locoId: string, wagons: readonly TrainWagon[]): 
     }
   }
 
-  // Heavy consists slightly reduce top speed if power-to-weight drops
   const power = loco.powerHp ?? 600;
   const ratioFactor = Math.min(1, Math.max(0.45, power / (totalWeight * 8)));
   return limit * ratioFactor;
@@ -236,7 +235,6 @@ export class TrainSystem {
     return this.trains.filter((t) => !t.inDepot && t.homeDepotId === depotId);
   }
 
-  /** Buys a standalone locomotive parked inside the depot, ready for wagon assembly. */
   public createLocomotiveInDepot(depot: Depot, locoId: string): Train | null {
     const loco = getVehicleDef(locoId);
     if (!loco || loco.role !== 'engine') return null;
@@ -263,6 +261,7 @@ export class TrainSystem {
       state: 'in_depot',
       waitTimer: 0,
       lastStationId: null,
+      reverseAfterLoad: false,
       totalDist: 0,
       trail: [],
       cars: [],
@@ -347,6 +346,8 @@ export class TrainSystem {
     train.inDepot = false;
     train.returnToDepot = false;
     train.state = 'running';
+    train.lastStationId = null;
+    train.reverseAfterLoad = false;
     train.totalDist = 0;
     train.trail = [{ dist: 0, ...pose }];
     train.cars = Array.from({ length: 1 + train.wagons.length }, () => ({ ...pose }));
@@ -354,7 +355,6 @@ export class TrainSystem {
     return true;
   }
 
-  /** Recalls a running train back inside its depot for editing. */
   public recallToDepot(trainId: number, depot: Depot): boolean {
     const train = this.getTrainById(trainId);
     if (!train || train.inDepot) return false;
@@ -388,6 +388,10 @@ export class TrainSystem {
         if (train.waitTimer <= 0) {
           train.state = 'running';
           train.waitTimer = 0;
+          if (train.reverseAfterLoad) {
+            train.reverseAfterLoad = false;
+            this.reverseTrainInPlace(train, terrain, bridgeGrid);
+          }
         }
         continue;
       }
@@ -396,41 +400,135 @@ export class TrainSystem {
       train.progress += stepDist;
       train.totalDist += stepDist;
 
-      while (train.progress >= 1) {
-        train.progress -= 1;
+      // Check if locomotive has reached the far end of a station platform (t >= 0.5)
+      const curStation = stationGrid.getStationAt(train.tx, train.ty);
+      if (
+        curStation &&
+        curStation.id !== train.lastStationId &&
+        train.progress >= 0.5
+      ) {
+        const [aheadTx, aheadTy] = stepTile(train.tx, train.ty, train.exitEdge);
+        const aheadEnter = oppositeEdge(train.exitEdge);
+        const aheadExits = getExitsFromEdge(
+          aheadTx,
+          aheadTy,
+          aheadEnter,
+          railGrid,
+          bridgeGrid
+        );
+        const nextStation =
+          aheadExits.length > 0 ? stationGrid.getStationAt(aheadTx, aheadTy) : undefined;
+        const isLastPlatformTile = !nextStation || nextStation.id !== curStation.id;
 
-        const [nextTx, nextTy] = stepTile(train.tx, train.ty, train.exitEdge);
-        const nextEnter = oppositeEdge(train.exitEdge);
-        const exits = getExitsFromEdge(nextTx, nextTy, nextEnter, railGrid, bridgeGrid);
-
-        if (exits.length === 0) {
-          const oldEnter = train.enterEdge;
-          train.enterEdge = train.exitEdge;
-          train.exitEdge = oldEnter;
-          train.progress = 1 - train.progress;
-          train.lastStationId = null;
-          break;
-        }
-
-        const straightExit = oppositeEdge(nextEnter);
-        const chosenExit = exits.includes(straightExit) ? straightExit : exits[0];
-
-        train.tx = nextTx;
-        train.ty = nextTy;
-        train.enterEdge = nextEnter;
-        train.exitEdge = chosenExit;
-
-        const station = stationGrid.getStationAt(train.tx, train.ty);
-        if (station && station.id !== train.lastStationId) {
-          train.lastStationId = station.id;
+        if (isLastPlatformTile) {
+          // Clamp excess distance so wagons stop smoothly aligned along the platform
+          const overshoot = train.progress - 0.5;
+          train.progress = 0.5;
+          train.totalDist -= overshoot;
+          train.lastStationId = curStation.id;
           train.state = 'loading';
           train.waitTimer = STATION_WAIT_SECONDS;
-          train.progress = 0.5;
-          break;
+          train.reverseAfterLoad = aheadExits.length === 0;
         }
       }
 
-      const headPose = evaluatePoseOnTile(
+      if (train.state === 'running') {
+        while (train.progress >= 1) {
+          train.progress -= 1;
+
+          const [nextTx, nextTy] = stepTile(train.tx, train.ty, train.exitEdge);
+          const nextEnter = oppositeEdge(train.exitEdge);
+          const exits = getExitsFromEdge(nextTx, nextTy, nextEnter, railGrid, bridgeGrid);
+
+          if (exits.length === 0) {
+            // Non-station dead end: reverse the whole consist cleanly
+            train.progress = 0.5;
+            this.reverseTrainInPlace(train, terrain, bridgeGrid);
+            break;
+          }
+
+          const straightExit = oppositeEdge(nextEnter);
+          const chosenExit = exits.includes(straightExit) ? straightExit : exits[0];
+
+          const prevStation = stationGrid.getStationAt(train.tx, train.ty);
+          const nextStation = stationGrid.getStationAt(nextTx, nextTy);
+
+          // Once the train leaves a station completely, allow stopping at it again on return
+          if (prevStation && (!nextStation || nextStation.id !== prevStation.id)) {
+            if (train.lastStationId === prevStation.id && prevStation.platforms >= 1) {
+              // Keep lastStationId until we enter another station OR leave on a single-station line
+              if (stationGrid.getAllStations().length <= 1) {
+                train.lastStationId = null;
+              }
+            }
+          }
+
+          train.tx = nextTx;
+          train.ty = nextTy;
+          train.enterEdge = nextEnter;
+          train.exitEdge = chosenExit;
+        }
+      }
+
+      this.updateCarPoses(train, terrain, bridgeGrid);
+    }
+  }
+
+  public clear(): void {
+    this.trains.length = 0;
+    this.nextTrainId = 1;
+    this.nextWagonUid = 1;
+  }
+
+  /**
+   * TTD-style consist reversal at a terminal platform or dead-end:
+   * flips travel direction and mirrors the trail so the locomotive leads from the new front
+   * without stopping a second time on the same platform.
+   */
+  private reverseTrainInPlace(
+    train: Train,
+    terrain: TerrainGrid,
+    bridgeGrid: BridgeGrid
+  ): void {
+    const oldEnter = train.enterEdge;
+    train.enterEdge = train.exitEdge;
+    train.exitEdge = oldEnter;
+    train.progress = 1 - train.progress;
+
+    // If the consist had trailing cars, swap end-to-end along the existing occupied track
+    if (train.cars.length > 1) {
+      const reversedPoses = [...train.cars]
+        .reverse()
+        .map((c) => ({ ...c, yaw: c.yaw + Math.PI }));
+
+      // Snap locomotive tile coordinates to the former tail car's tile so it departs cleanly
+      const newLead = reversedPoses[0];
+      const snappedTx = Math.floor(newLead.x);
+      const snappedTy = Math.floor(newLead.z);
+      if (terrain.isValidTile(snappedTx, snappedTy)) {
+        train.tx = snappedTx;
+        train.ty = snappedTy;
+        const localU = newLead.x - snappedTx;
+        const localV = newLead.z - snappedTy;
+        if (train.exitEdge === 'E') train.progress = localU;
+        else if (train.exitEdge === 'W') train.progress = 1 - localU;
+        else if (train.exitEdge === 'S') train.progress = localV;
+        else if (train.exitEdge === 'N') train.progress = 1 - localV;
+        train.progress = Math.max(0.1, Math.min(0.9, train.progress));
+      }
+
+      // Rebuild trail behind the new locomotive position
+      train.trail = [];
+      const baseDist = train.totalDist;
+      for (let i = reversedPoses.length - 1; i >= 0; i--) {
+        train.trail.push({
+          dist: baseDist - i * CAR_SPACING,
+          ...reversedPoses[i]
+        });
+      }
+      train.cars = reversedPoses;
+    } else {
+      const pose = evaluatePoseOnTile(
         train.tx,
         train.ty,
         train.enterEdge,
@@ -439,29 +537,47 @@ export class TrainSystem {
         terrain,
         bridgeGrid
       );
-
-      train.trail.push({ dist: train.totalDist, ...headPose });
-      const maxTrailLen = (train.wagons.length + 2) * CAR_SPACING;
-      while (train.trail.length > 2 && train.totalDist - train.trail[0].dist > maxTrailLen) {
-        train.trail.shift();
-      }
-
-      if (train.cars.length !== 1 + train.wagons.length) {
-        train.cars = Array.from({ length: 1 + train.wagons.length }, () => ({ ...headPose }));
-      }
-
-      train.cars[0] = headPose;
-      for (let i = 1; i <= train.wagons.length; i++) {
-        const targetDist = train.totalDist - i * CAR_SPACING;
-        train.cars[i] = this.sampleTrail(train.trail, targetDist);
-      }
+      train.trail = [{ dist: train.totalDist, ...pose }];
+      train.cars = [pose];
     }
   }
 
-  public clear(): void {
-    this.trains.length = 0;
-    this.nextTrainId = 1;
-    this.nextWagonUid = 1;
+  private updateCarPoses(
+    train: Train,
+    terrain: TerrainGrid,
+    bridgeGrid: BridgeGrid
+  ): void {
+    const headPose = evaluatePoseOnTile(
+      train.tx,
+      train.ty,
+      train.enterEdge,
+      train.exitEdge,
+      train.progress,
+      terrain,
+      bridgeGrid
+    );
+
+    const lastSample = train.trail[train.trail.length - 1];
+    if (!lastSample || train.totalDist > lastSample.dist) {
+      train.trail.push({ dist: train.totalDist, ...headPose });
+    } else {
+      train.trail[train.trail.length - 1] = { dist: train.totalDist, ...headPose };
+    }
+
+    const maxTrailLen = (train.wagons.length + 2) * CAR_SPACING;
+    while (train.trail.length > 2 && train.totalDist - train.trail[0].dist > maxTrailLen) {
+      train.trail.shift();
+    }
+
+    if (train.cars.length !== 1 + train.wagons.length) {
+      train.cars = Array.from({ length: 1 + train.wagons.length }, () => ({ ...headPose }));
+    }
+
+    train.cars[0] = headPose;
+    for (let i = 1; i <= train.wagons.length; i++) {
+      const targetDist = train.totalDist - i * CAR_SPACING;
+      train.cars[i] = this.sampleTrail(train.trail, targetDist);
+    }
   }
 
   private sampleTrail(trail: TrailSample[], targetDist: number): CarPose {
