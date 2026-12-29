@@ -19,6 +19,7 @@ export const fi: TranslationDict = {
     lower: 'Laske',
     notEnoughCash: 'Ei tarpeeksi rahaa',
     selectEndTile: 'Napauta radan loppuruutu',
+    selectRoadEndTile: 'Napauta tien loppuruutu',
     blockedSlope: 'Liian jyrkkä rinne',
     blockedWater: 'Vettä ei voi ylittää tästä',
     blockedBridge: 'Silta tiellä',
@@ -30,20 +31,32 @@ export const fi: TranslationDict = {
     protectedStructure: 'Teollisuutta ei voi purkaa',
     tileInfo: 'Ruutu ({x}, {y}) · Korkeus {h}',
     blockedBuilding: 'Rakennus tiellä',
-    blockedTrack: 'Kisko tai silta tiellä'
+    blockedTrack: 'Kisko, tie tai silta tiellä',
+    blockedRail: 'Radan ylitys vain suorassa 90° tasoristeyksessä'
   },
   tools: {
     inspect: 'Tutki',
     rail: 'Kisko',
+    road: 'Tie',
     town: 'Palvelut',
     station: 'Asema',
     depot: 'Varikko',
     tunnel: 'Tunneli',
+    crossingLight: 'Valot',
     demolish: 'Pura',
     terraform: 'Maansiirto',
     signal: 'Opastin',
     finance: 'Talous',
     track: 'Rata'
+  },
+  roads: {
+    needCrossing: 'Aseta tien ja radan tasoristeykseen',
+    alreadyHasLights: 'Tasoristeyksessä on jo varoitusvalot',
+    demolishRoad: 'Pura tie',
+    demolishLights: 'Poista tasoristeysvalot',
+    inspectCrossing: 'Tasoristeys · {lights}',
+    lightsInstalled: 'Varoitusvalot',
+    lightsNone: 'Vartioimaton (ei valoja)'
   },
   tunnels: {
     needSlope: 'Napauta suoraa rinneruutua kaivaaksesi tunnelin',
@@ -53,7 +66,8 @@ export const fi: TranslationDict = {
     conflict: 'Leikkaa toisen tunnelin',
     trainInside: 'Tunnelissa on juna',
     demolishTunnel: 'Pura tunneli ({len} ruutua)',
-    inspectInfo: 'Rautatietunneli · {len} ruutua · Korkeus {h}'
+    inspectInfo: 'Rautatietunneli · {len} ruutua · Korkeus {h}',
+    inspectRoadInfo: 'Maantietunneli · {len} ruutua · Korkeus {h}'
   },
   signals: {
     modeTwoWay: '2-suunt.',
