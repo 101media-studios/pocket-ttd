@@ -17,6 +17,7 @@ import {
 import { getIndustryDef, type IndustryDef } from './data/industries';
 import { getAvailableTownStructures, getPlayerTownStructureDef } from './data/towns';
 import { getVehicleDef } from './data/vehicles';
+import { FinanceSystem } from './core/economy/FinanceSystem';
 import { IndustrySystem, type IndustryInstance } from './core/economy/IndustrySystem';
 import {
   formatIndustryName,
@@ -66,6 +67,7 @@ import {
   renderStationSheetHtml,
   renderTownSheetHtml
 } from './ui/EntityInfoModal';
+import { renderFinanceSheetHtml } from './ui/FinanceModal';
 import { TouchController } from './ui/TouchController';
 import { formatTrainLiveStatus, renderTrainSheetHtml } from './ui/TrainModal';
 
@@ -103,10 +105,11 @@ scene.add(new THREE.HemisphereLight(0xcfe8ff, 0x5c4d3c, 0.75));
 
 let mapSeed = 193005;
 let currentSize = MAP_SIZES[mapSizeIndex];
-let cash = ECONOMY.startingCash;
 let currentYear = 1930;
 let currentMonth = 4; // May (0-indexed)
 let monthTimer = 0;
+
+const finance = new FinanceSystem(currentYear);
 
 let terrainGrid: TerrainGrid = generateRiverValleyMap(currentSize, currentSize, mapSeed);
 let treeSystem = new TreeSystem(currentSize, currentSize);
@@ -272,9 +275,15 @@ let selectedTrainId: number | null = null;
 let orderPickMode = false;
 let trainNotice: string | null = null;
 
+let financeModalOpen = false;
+
 let selectedIndustry: IndustryInstance | null = null;
 let selectedStation: Station | null = null;
 let selectedTown: Town | null = null;
+
+// Delivery revenue toast state
+let revenueToastText: string | null = null;
+let revenueToastTimer = 0;
 
 // Live UI tracking
 let lastStationWaiting = -1;
@@ -328,6 +337,7 @@ function clearPendingAll(): void {
   trainModalOpen = false;
   orderPickMode = false;
   trainNotice = null;
+  financeModalOpen = false;
   terrainMesh.clearTileHighlight();
 }
 
@@ -337,6 +347,7 @@ function openTrainModal(trainId?: number): void {
   selectedIndustry = null;
   selectedStation = null;
   selectedTown = null;
+  financeModalOpen = false;
   lastStationWaiting = -1;
   trainModalOpen = true;
   orderPickMode = false;
@@ -349,6 +360,11 @@ function openTrainModal(trainId?: number): void {
     selectedTrainId = all[0]?.id ?? null;
   }
   renderHud();
+}
+
+function showRevenueToast(amount: number): void {
+  revenueToastText = `💰 ${t('finance.deliveredToast', { amount: formatCurrency(amount) })}`;
+  revenueToastTimer = 2.6;
 }
 
 function previewBuilding(tx: number, ty: number): void {
@@ -366,7 +382,7 @@ function previewBuilding(tx: number, ty: number): void {
     stationMesh.setGhostStation(
       terrainGrid,
       pendingStationPlan,
-      pendingStationPlan.valid && cash >= pendingStationPlan.totalCost
+      pendingStationPlan.valid && finance.canAfford(pendingStationPlan.totalCost)
     );
   } else if (toolMode === 'depot') {
     pendingDepotValid = stationGrid.canPlaceDepot(
@@ -381,7 +397,7 @@ function previewBuilding(tx: number, ty: number): void {
       tx,
       ty,
       DEPOT_DIRS[depotDirIndex],
-      pendingDepotValid && cash >= ECONOMY.rail.depot
+      pendingDepotValid && finance.canAfford(ECONOMY.rail.depot)
     );
   } else if (toolMode === 'town_build') {
     pendingTownStructPlan = townSystem.planPlayerStructure(
@@ -395,7 +411,7 @@ function previewBuilding(tx: number, ty: number): void {
       terrainGrid,
       tx,
       ty,
-      pendingTownStructPlan.valid && cash >= pendingTownStructPlan.cost
+      pendingTownStructPlan.valid && finance.canAfford(pendingTownStructPlan.cost)
     );
   }
 }
@@ -405,16 +421,14 @@ function commitBuilding(): void {
 
   if (toolMode === 'station') {
     if (!pendingStationPlan || !pendingStationPlan.valid) return;
-    if (cash < pendingStationPlan.totalCost) return;
-    cash -= pendingStationPlan.totalCost;
+    if (!finance.recordConstruction(pendingStationPlan.totalCost)) return;
     stationGrid.applyStationPlan(pendingStationPlan, railGrid, treeSystem);
     refreshNamesAndCatchments();
     railMesh.rebuild(terrainGrid, railGrid, bridgeGrid);
     stationMesh.rebuild(stationGrid);
     stationMesh.clearGhost();
   } else if (toolMode === 'depot') {
-    if (!pendingDepotValid || cash < ECONOMY.rail.depot) return;
-    cash -= ECONOMY.rail.depot;
+    if (!pendingDepotValid || !finance.recordConstruction(ECONOMY.rail.depot)) return;
     stationGrid.placeDepot(
       pendingBuildTile.tx,
       pendingBuildTile.ty,
@@ -428,8 +442,7 @@ function commitBuilding(): void {
     stationMesh.clearGhost();
   } else if (toolMode === 'town_build') {
     if (!pendingTownStructPlan || !pendingTownStructPlan.valid) return;
-    if (cash < pendingTownStructPlan.cost) return;
-    cash -= pendingTownStructPlan.cost;
+    if (!finance.recordConstruction(pendingTownStructPlan.cost)) return;
     townSystem.applyPlayerStructurePlan(pendingTownStructPlan, terrainGrid, treeSystem);
     townMesh.rebuild(townSystem);
     townMesh.clearGhost();
@@ -469,15 +482,14 @@ function previewCorner(cx: number, cy: number): void {
   terrainMesh.highlightCorner(
     cx,
     cy,
-    pendingTerraform.valid && cash >= pendingTerraformCost
+    pendingTerraform.valid && finance.canAfford(pendingTerraformCost)
   );
 }
 
 function commitTerraform(): void {
   if (!pendingTerraform || !pendingTerraform.valid || !pendingCorner) return;
-  if (cash < pendingTerraformCost) return;
+  if (!finance.recordConstruction(pendingTerraformCost)) return;
 
-  cash -= pendingTerraformCost;
   for (const tile of pendingTerraform.affectedTiles) {
     treeSystem.clearTile(tile.tx, tile.ty);
   }
@@ -492,9 +504,8 @@ function commitTerraform(): void {
 
 function commitRail(): void {
   if (!pendingRailPlan || !pendingRailPlan.valid) return;
-  if (cash < pendingRailPlan.totalCost) return;
+  if (!finance.recordConstruction(pendingRailPlan.totalCost)) return;
 
-  cash -= pendingRailPlan.totalCost;
   applyRailPlan(pendingRailPlan, railGrid, bridgeGrid, treeSystem);
   treeMesh.rebuild(terrainGrid, treeSystem);
   railMesh.rebuild(terrainGrid, railGrid, bridgeGrid);
@@ -508,13 +519,12 @@ function commitRail(): void {
 
 function commitDemolish(): void {
   if (!pendingDemolish || !pendingDemolish.valid) return;
-  if (cash < pendingDemolish.totalCost) return;
+  if (!finance.recordConstruction(pendingDemolish.totalCost)) return;
 
   const removedStationId = pendingDemolish.removeStationId;
   const removedTownBuilding =
     pendingDemolish.removeHouseId !== null || pendingDemolish.removeTownStructId !== null;
 
-  cash -= pendingDemolish.totalCost;
   applyDemolishPlan(pendingDemolish, {
     terrain: terrainGrid,
     trees: treeSystem,
@@ -552,6 +562,7 @@ function advanceOneMonth(): void {
   if (currentMonth >= 12) {
     currentMonth = 0;
     currentYear++;
+    finance.onNewYear(currentYear);
   }
 
   let annualUpkeep = townSystem.getTotalAnnualStructureUpkeep();
@@ -563,7 +574,8 @@ function advanceOneMonth(): void {
       }
     }
   }
-  cash -= Math.round(annualUpkeep / 12);
+  finance.recordRunningCosts(Math.round(annualUpkeep / 12));
+  finance.tickMonthlyInterest();
 
   industrySystem.tickMonthly();
   const tickSeed = mapSeed + currentYear * 13 + currentMonth;
@@ -594,10 +606,12 @@ function rebuildMap(newSeed: number): void {
   const keepGridVisible = terrainMesh.isGridVisible();
   mapSeed = newSeed;
   currentSize = MAP_SIZES[mapSizeIndex];
-  cash = ECONOMY.startingCash;
   currentYear = 1930;
   currentMonth = 4;
   monthTimer = 0;
+  finance.reset(currentYear);
+  revenueToastText = null;
+  revenueToastTimer = 0;
 
   scene.remove(terrainMesh.group, treeMesh.group);
   terrainMesh.dispose();
@@ -684,10 +698,10 @@ function wireDepotEvents(): void {
       const locoId = btn.dataset.buyEngine ?? '';
       const def = getVehicleDef(locoId);
       const cost = getVehicleCost(locoId);
-      if (!def || cash < cost) return;
+      if (!def || !finance.canAfford(cost)) return;
       const train = trainSystem.createLocomotiveInDepot(depot, locoId);
       if (train) {
-        cash -= cost;
+        finance.recordVehiclePurchase(cost);
         selectedDepotTrainId = train.id;
         depotTab = 'wagons';
         renderHud();
@@ -700,13 +714,13 @@ function wireDepotEvents(): void {
       const wagonId = btn.dataset.buyWagon ?? '';
       const def = getVehicleDef(wagonId);
       const cost = getVehicleCost(wagonId);
-      if (!def || cash < cost) return;
+      if (!def || !finance.canAfford(cost)) return;
       const parked = trainSystem.getTrainsInDepot(depot.id);
       const target =
         parked.find((tr) => tr.id === selectedDepotTrainId) ?? parked[0] ?? null;
       if (!target) return;
       if (trainSystem.attachWagon(target.id, wagonId)) {
-        cash -= cost;
+        finance.recordVehiclePurchase(cost);
         selectedDepotTrainId = target.id;
         renderHud();
       }
@@ -719,7 +733,7 @@ function wireDepotEvents(): void {
       const [trainStr, uidStr] = (btn.dataset.sellWagon ?? '').split(':');
       const removed = trainSystem.removeWagon(Number(trainStr), Number(uidStr));
       if (removed) {
-        cash += getSellRefund(getVehicleCost(removed.defId));
+        finance.recordVehicleSale(getSellRefund(getVehicleCost(removed.defId)));
         renderHud();
       }
     });
@@ -730,10 +744,11 @@ function wireDepotEvents(): void {
       ev.stopPropagation();
       const removed = trainSystem.sellTrainInDepot(Number(btn.dataset.sellTrain));
       if (removed) {
-        cash += getSellRefund(getVehicleCost(removed.locoId));
+        let refund = getSellRefund(getVehicleCost(removed.locoId));
         for (const w of removed.wagons) {
-          cash += getSellRefund(getVehicleCost(w.defId));
+          refund += getSellRefund(getVehicleCost(w.defId));
         }
+        finance.recordVehicleSale(refund);
         if (selectedDepotTrainId === removed.id) selectedDepotTrainId = null;
         if (selectedTrainId === removed.id) selectedTrainId = null;
         renderHud();
@@ -888,8 +903,26 @@ function wireEntityModalEvents(): void {
   });
 }
 
+function wireFinanceModalEvents(): void {
+  if (!financeModalOpen) return;
+
+  document.getElementById('btn-close-finance')?.addEventListener('click', () => {
+    financeModalOpen = false;
+    renderHud();
+  });
+
+  document.getElementById('btn-loan-borrow')?.addEventListener('click', () => {
+    if (finance.borrow() > 0) renderHud();
+  });
+
+  document.getElementById('btn-loan-repay')?.addEventListener('click', () => {
+    if (finance.repay() > 0) renderHud();
+  });
+}
+
 function renderHud(): void {
   const locale = getLocale();
+  const cash = finance.getCash();
   const gridActive = terrainMesh.isGridVisible();
   const speed = SPEEDS[speedIndex];
   const speedLabel = speed === 0 ? `⏸ ${t('hud.pause')}` : `${speed}x`;
@@ -916,7 +949,7 @@ function renderHud(): void {
             ? 'hud.blockedTownLimit'
             : 'hud.blockedFlat';
       badgeText = t(key);
-    } else if (cash < pendingTownStructPlan.cost) {
+    } else if (!finance.canAfford(pendingTownStructPlan.cost)) {
       badgeClass = 'tile-badge error';
       badgeText = `${formatCurrency(pendingTownStructPlan.cost)} · ${t('hud.notEnoughCash')}`;
     } else {
@@ -929,7 +962,7 @@ function renderHud(): void {
     if (!pendingStationPlan.valid) {
       badgeClass = 'tile-badge error';
       badgeText = t('hud.blockedFlat');
-    } else if (cash < pendingStationPlan.totalCost) {
+    } else if (!finance.canAfford(pendingStationPlan.totalCost)) {
       badgeClass = 'tile-badge error';
       badgeText = `${formatCurrency(pendingStationPlan.totalCost)} · ${t('hud.notEnoughCash')}`;
     } else {
@@ -943,7 +976,7 @@ function renderHud(): void {
     if (!pendingDepotValid) {
       badgeClass = 'tile-badge error';
       badgeText = t('hud.blockedFlat');
-    } else if (cash < ECONOMY.rail.depot) {
+    } else if (!finance.canAfford(ECONOMY.rail.depot)) {
       badgeClass = 'tile-badge error';
       badgeText = `${formatCurrency(ECONOMY.rail.depot)} · ${t('hud.notEnoughCash')}`;
     } else {
@@ -960,7 +993,7 @@ function renderHud(): void {
         pendingDemolish.reason === 'protected'
           ? t('hud.protectedStructure')
           : t('hud.nothingToDemolish');
-    } else if (cash < pendingDemolish.totalCost) {
+    } else if (!finance.canAfford(pendingDemolish.totalCost)) {
       badgeClass = 'tile-badge error';
       badgeText = `${formatCurrency(pendingDemolish.totalCost)} · ${t('hud.notEnoughCash')}`;
     } else {
@@ -982,7 +1015,7 @@ function renderHud(): void {
                 ? 'hud.blockedBuilding'
                 : 'hud.blockedWater';
         badgeText = t(reasonKey);
-      } else if (cash < pendingRailPlan.totalCost) {
+      } else if (!finance.canAfford(pendingRailPlan.totalCost)) {
         badgeClass = 'tile-badge error';
         badgeText = `${formatCurrency(pendingRailPlan.totalCost)} · ${t('hud.notEnoughCash')}`;
       } else {
@@ -1004,7 +1037,7 @@ function renderHud(): void {
           : pendingTerraformBlockReason === 'building'
             ? t('hud.blockedBuilding')
             : `${toolMode === 'raise' ? t('hud.raise') : t('hud.lower')} · —`;
-    } else if (cash < pendingTerraformCost) {
+    } else if (!finance.canAfford(pendingTerraformCost)) {
       badgeClass = 'tile-badge error';
       badgeText = `${formatCurrency(pendingTerraformCost)} · ${t('hud.notEnoughCash')}`;
     } else {
@@ -1015,6 +1048,7 @@ function renderHud(): void {
   } else if (
     !selectedDepot &&
     !trainModalOpen &&
+    !financeModalOpen &&
     !selectedIndustry &&
     !selectedStation &&
     !selectedTown &&
@@ -1066,6 +1100,9 @@ function renderHud(): void {
         })
       : '';
 
+  const financeSheetHtml =
+    toolMode === 'inspect' && financeModalOpen ? renderFinanceSheetHtml(finance) : '';
+
   const entitySheetHtml =
     toolMode === 'inspect' && selectedIndustry
       ? renderIndustrySheetHtml(selectedIndustry)
@@ -1085,7 +1122,7 @@ function renderHud(): void {
   uiRoot.innerHTML = `
     <div class="hud-row">
       <div class="hud-pill grow">
-        <span>${formatCurrency(cash)}</span>
+        <button id="btn-finance" class="hud-cash-btn ${financeModalOpen ? 'active' : ''}">💰 ${formatCurrency(cash)}</button>
         <span>${formatGameDate(currentYear, currentMonth)}</span>
         <button id="btn-speed" class="hud-btn" style="min-height:32px;padding:0 10px;">${speedLabel}</button>
       </div>
@@ -1093,9 +1130,14 @@ function renderHud(): void {
       <button id="btn-lang" class="hud-btn">${locale.toUpperCase()}</button>
     </div>
 
+    <div id="revenue-toast" class="revenue-toast ${revenueToastText ? '' : 'hidden'}">
+      ${revenueToastText ?? ''}
+    </div>
+
     <div class="bottom-stack">
       ${depotSheetHtml}
       ${trainSheetHtml}
+      ${financeSheetHtml}
       ${entitySheetHtml}
       <div class="${badgeClass}">${badgeText}</div>
       ${
@@ -1150,6 +1192,21 @@ function renderHud(): void {
   wireDepotEvents();
   wireTrainModalEvents();
   wireEntityModalEvents();
+  wireFinanceModalEvents();
+
+  document.getElementById('btn-finance')?.addEventListener('click', () => {
+    if (financeModalOpen) {
+      financeModalOpen = false;
+      renderHud();
+    } else {
+      toolMode = 'inspect';
+      railMenuOpen = false;
+      townMenuOpen = false;
+      clearPendingAll();
+      financeModalOpen = true;
+      renderHud();
+    }
+  });
 
   document.getElementById('btn-speed')?.addEventListener('click', () => {
     speedIndex = (speedIndex + 1) % SPEEDS.length;
@@ -1325,7 +1382,7 @@ new TouchController(
           terrainGrid,
           pendingRailPlan,
           railStartTile,
-          cash >= pendingRailPlan.totalCost
+          finance.canAfford(pendingRailPlan.totalCost)
         );
       }
       renderHud();
@@ -1391,6 +1448,7 @@ new TouchController(
       selectedStation = null;
       selectedIndustry = null;
       selectedTown = null;
+      financeModalOpen = false;
       lastStationWaiting = -1;
     }
 
@@ -1418,6 +1476,15 @@ function animate(now: number): void {
   const dt = Math.min(0.1, (now - lastTime) / 1000);
   lastTime = now;
 
+  if (revenueToastTimer > 0) {
+    revenueToastTimer -= dt;
+    if (revenueToastTimer <= 0) {
+      revenueToastTimer = 0;
+      revenueToastText = null;
+      document.getElementById('revenue-toast')?.classList.add('hidden');
+    }
+  }
+
   const simDt = dt * SPEEDS[speedIndex];
   if (simDt > 0) {
     monthTimer += simDt;
@@ -1438,7 +1505,8 @@ function animate(now: number): void {
     industrySystem,
     townSystem,
     (revenue) => {
-      cash += revenue;
+      finance.recordDeliveryIncome(revenue);
+      showRevenueToast(revenue);
       renderHud();
     }
   );
