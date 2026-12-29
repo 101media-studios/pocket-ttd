@@ -11,6 +11,7 @@ import { TreeSystem } from '../world/TreeSystem';
 
 export interface IndustryInstance {
   id: number;
+  name: string;
   defId: string;
   tx: number;
   ty: number;
@@ -60,6 +61,11 @@ export class IndustrySystem {
     return Array.from(this.industries.values());
   }
 
+  public setIndustryName(id: number, name: string): void {
+    const ind = this.industries.get(id);
+    if (ind) ind.name = name;
+  }
+
   public canPlaceIndustry(
     def: IndustryDef,
     startX: number,
@@ -78,7 +84,6 @@ export class IndustrySystem {
         if (!terrain.isValidTile(tx, ty)) return false;
         if (this.hasIndustryAt(tx, ty)) return false;
 
-        // Footprint tiles must be flat dry land and free of other buildings
         if (dx >= 0 && dx < def.width && dy >= 0 && dy < def.height) {
           if (isBlockedTile?.(tx, ty)) return false;
           if (terrain.isWaterTile(tx, ty)) return false;
@@ -110,6 +115,7 @@ export class IndustrySystem {
 
     const instance: IndustryInstance = {
       id,
+      name: def.id,
       defId: def.id,
       tx: startX,
       ty: startY,
@@ -151,7 +157,6 @@ export class IndustrySystem {
     const cfg = WORLD_GEN.industries;
 
     let step = 1;
-    // Interleave rounds across industry types so every type gets fair map spots
     for (let round = 0; round < copiesPerType; round++) {
       for (const def of available) {
         for (let attempt = 0; attempt < cfg.maxPlacementAttempts; attempt++) {
