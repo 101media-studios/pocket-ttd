@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import type { TerrainGrid } from '../core/world/TerrainGrid';
-import type { TunnelGrid, TunnelPlan, TunnelSpan } from '../core/world/TunnelGrid';
+import type {
+  TunnelGrid,
+  TunnelMode,
+  TunnelPlan,
+  TunnelSpan
+} from '../core/world/TunnelGrid';
 import type { EdgeDir } from '../core/rail/Pathfinder';
 import { HEIGHT_SCALE } from './TerrainMesh';
 
@@ -22,10 +27,10 @@ export class TunnelMesh {
   private readonly builtGroup = new THREE.Group();
   private readonly ghostGroup = new THREE.Group();
 
-  // Shared portal & short approach track geometries
   private readonly ballastGeo = new THREE.BoxGeometry(0.56, 0.055, 0.18);
   private readonly sleeperGeo = new THREE.BoxGeometry(0.46, 0.028, 0.07);
   private readonly railGeo = new THREE.BoxGeometry(0.045, 0.04, 0.18);
+  private readonly roadStripeGeo = new THREE.BoxGeometry(0.04, 0.012, 0.16);
   private readonly pillarGeo = new THREE.BoxGeometry(0.16, HEIGHT_SCALE * 0.96, 0.18);
   private readonly hoodRoofGeo = new THREE.BoxGeometry(0.76, HEIGHT_SCALE * 0.24, 0.54);
   private readonly hoodSideGeo = new THREE.BoxGeometry(0.14, HEIGHT_SCALE * 0.92, 0.46);
@@ -35,8 +40,9 @@ export class TunnelMesh {
   private readonly boreMaskGeo = new THREE.BoxGeometry(0.44, HEIGHT_SCALE * 0.78, 0.06);
   private readonly ghostMarkerGeo = new THREE.BoxGeometry(0.28, 0.07, 0.28);
 
-  // Materials
   private readonly ballastMat = new THREE.MeshLambertMaterial({ color: 0x6b7280 });
+  private readonly roadMat = new THREE.MeshLambertMaterial({ color: 0x4b5563 });
+  private readonly roadStripeMat = new THREE.MeshBasicMaterial({ color: 0xe5e7eb });
   private readonly sleeperMat = new THREE.MeshLambertMaterial({ color: 0x4a3728 });
   private readonly railMat = new THREE.MeshStandardMaterial({
     color: 0xd1d5db,
@@ -137,42 +143,58 @@ export class TunnelMesh {
     const endOuter: EdgeDir = span.axis === 'x' ? 'E' : 'S';
 
     this.builtGroup.add(
-      this.createPortalAssembly(span.startX, span.startY, span.elevation, startOuter),
-      this.createPortalAssembly(span.endX, span.endY, span.elevation, endOuter)
+      this.createPortalAssembly(
+        span.startX,
+        span.startY,
+        span.elevation,
+        startOuter,
+        span.mode
+      ),
+      this.createPortalAssembly(
+        span.endX,
+        span.endY,
+        span.elevation,
+        endOuter,
+        span.mode
+      )
     );
   }
 
-  /**
-   * Local portal coordinates: +Z faces outside the mountain (toward `outerEdge`),
-   * -Z faces into the hillside bore. The portal mouth sits near the outer edge
-   * (z = +0.36) so the rising hillside slope never pokes through the opening.
-   */
   private createPortalAssembly(
     tx: number,
     ty: number,
     elevation: number,
-    outerEdge: EdgeDir
+    outerEdge: EdgeDir,
+    mode: TunnelMode
   ): THREE.Group {
     const root = new THREE.Group();
     root.position.set(tx + 0.5, elevation * HEIGHT_SCALE, ty + 0.5);
     root.rotation.y = outerEdgeToYaw(outerEdge);
 
-    // Short flat apron track from outer tile edge (+0.52) into the portal mouth (+0.34)
-    const ballast = new THREE.Mesh(this.ballastGeo, this.ballastMat);
-    ballast.position.set(0, 0.028, 0.43);
-    root.add(ballast);
+    if (mode === 'road') {
+      const apron = new THREE.Mesh(this.ballastGeo, this.roadMat);
+      apron.position.set(0, 0.028, 0.43);
+      root.add(apron);
 
-    const sleeper = new THREE.Mesh(this.sleeperGeo, this.sleeperMat);
-    sleeper.position.set(0, 0.055, 0.45);
-    root.add(sleeper);
+      const stripe = new THREE.Mesh(this.roadStripeGeo, this.roadStripeMat);
+      stripe.position.set(0, 0.058, 0.44);
+      root.add(stripe);
+    } else {
+      const ballast = new THREE.Mesh(this.ballastGeo, this.ballastMat);
+      ballast.position.set(0, 0.028, 0.43);
+      root.add(ballast);
 
-    for (const rx of [-0.14, 0.14]) {
-      const rail = new THREE.Mesh(this.railGeo, this.railMat);
-      rail.position.set(rx, 0.072, 0.43);
-      root.add(rail);
+      const sleeper = new THREE.Mesh(this.sleeperGeo, this.sleeperMat);
+      sleeper.position.set(0, 0.055, 0.45);
+      root.add(sleeper);
+
+      for (const rx of [-0.14, 0.14]) {
+        const rail = new THREE.Mesh(this.railGeo, this.railMat);
+        rail.position.set(rx, 0.072, 0.43);
+        root.add(rail);
+      }
     }
 
-    // Front masonry piers, wing cheeks & embedded hillside barrel walls
     for (const side of [-1, 1]) {
       const pillar = new THREE.Mesh(this.pillarGeo, this.stoneMat);
       pillar.position.set(side * 0.3, HEIGHT_SCALE * 0.48, 0.34);
@@ -188,7 +210,6 @@ export class TunnelMesh {
       root.add(wing);
     }
 
-    // Stone roof hood embedded back into the slope + front coping & keystone
     const hoodRoof = new THREE.Mesh(this.hoodRoofGeo, this.stoneMat);
     hoodRoof.position.set(0, HEIGHT_SCALE * 0.92, 0.16);
     root.add(hoodRoof);
@@ -201,7 +222,6 @@ export class TunnelMesh {
     keystone.position.set(0, HEIGHT_SCALE * 0.92, 0.35);
     root.add(keystone);
 
-    // Pitch-black tunnel mouth positioned in front of the rising green slope
     const boreMask = new THREE.Mesh(this.boreMaskGeo, this.darkBoreMat);
     boreMask.position.set(0, HEIGHT_SCALE * 0.44, 0.37);
     root.add(boreMask);
