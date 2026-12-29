@@ -80,6 +80,10 @@ export const fi: TranslationDict = {
     monthlyOutput: '{n} / kk',
     powerSinkHint: 'Kuluttaa toimitettua hiiltä alueen sähköistykseen.'
   },
+  stations: {
+    waiting: 'Odottava rahti',
+    noWaiting: 'Ei odottavaa rahtia vielä. Rahtia saapuu kuukausittain läheisistä kaupungeista ja tehtaista.'
+  },
   towns: {
     park: 'Kaupunginpuisto',
     cinema: 'Elokuvateatteri',
