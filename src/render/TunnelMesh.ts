@@ -23,15 +23,16 @@ export class TunnelMesh {
   private readonly ghostGroup = new THREE.Group();
 
   // Shared portal & short approach track geometries
-  private readonly ballastGeo = new THREE.BoxGeometry(0.56, 0.04, 0.62);
-  private readonly sleeperGeo = new THREE.BoxGeometry(0.46, 0.03, 0.08);
-  private readonly railGeo = new THREE.BoxGeometry(0.045, 0.045, 0.62);
-  private readonly pillarGeo = new THREE.BoxGeometry(0.16, HEIGHT_SCALE * 0.96, 0.24);
-  private readonly lintelGeo = new THREE.BoxGeometry(0.76, HEIGHT_SCALE * 0.26, 0.26);
-  private readonly copingGeo = new THREE.BoxGeometry(0.82, 0.05, 0.3);
-  private readonly keystoneGeo = new THREE.BoxGeometry(0.13, HEIGHT_SCALE * 0.32, 0.3);
-  private readonly wingWallGeo = new THREE.BoxGeometry(0.1, HEIGHT_SCALE * 0.58, 0.34);
-  private readonly boreMaskGeo = new THREE.BoxGeometry(0.44, HEIGHT_SCALE * 0.82, 0.22);
+  private readonly ballastGeo = new THREE.BoxGeometry(0.56, 0.055, 0.18);
+  private readonly sleeperGeo = new THREE.BoxGeometry(0.46, 0.028, 0.07);
+  private readonly railGeo = new THREE.BoxGeometry(0.045, 0.04, 0.18);
+  private readonly pillarGeo = new THREE.BoxGeometry(0.16, HEIGHT_SCALE * 0.96, 0.18);
+  private readonly hoodRoofGeo = new THREE.BoxGeometry(0.76, HEIGHT_SCALE * 0.24, 0.54);
+  private readonly hoodSideGeo = new THREE.BoxGeometry(0.14, HEIGHT_SCALE * 0.92, 0.46);
+  private readonly copingGeo = new THREE.BoxGeometry(0.82, 0.05, 0.22);
+  private readonly keystoneGeo = new THREE.BoxGeometry(0.13, HEIGHT_SCALE * 0.3, 0.22);
+  private readonly wingWallGeo = new THREE.BoxGeometry(0.1, HEIGHT_SCALE * 0.48, 0.16);
+  private readonly boreMaskGeo = new THREE.BoxGeometry(0.44, HEIGHT_SCALE * 0.78, 0.06);
   private readonly ghostMarkerGeo = new THREE.BoxGeometry(0.28, 0.07, 0.28);
 
   // Materials
@@ -113,7 +114,6 @@ export class TunnelMesh {
 
     this.ghostGroup.add(startGhost, endGhost);
 
-    // Dotted surface markers above the underground bore path so alignment is clear
     const steps =
       plan.axis === 'x' ? plan.endX - plan.startX : plan.endY - plan.startY;
     for (let s = 1; s < steps; s++) {
@@ -144,7 +144,8 @@ export class TunnelMesh {
 
   /**
    * Local portal coordinates: +Z faces outside the mountain (toward `outerEdge`),
-   * -Z faces into the hillside bore.
+   * -Z faces into the hillside bore. The portal mouth sits near the outer edge
+   * (z = +0.36) so the rising hillside slope never pokes through the opening.
    */
   private createPortalAssembly(
     tx: number,
@@ -156,51 +157,53 @@ export class TunnelMesh {
     root.position.set(tx + 0.5, elevation * HEIGHT_SCALE, ty + 0.5);
     root.rotation.y = outerEdgeToYaw(outerEdge);
 
-    // Ballast & rails from outer tile border (+0.5) into the dark tunnel mouth (-0.12)
+    // Short flat apron track from outer tile edge (+0.52) into the portal mouth (+0.34)
     const ballast = new THREE.Mesh(this.ballastGeo, this.ballastMat);
-    ballast.position.set(0, 0.02, 0.2);
+    ballast.position.set(0, 0.028, 0.43);
     root.add(ballast);
 
-    for (const sz of [0.42, 0.26, 0.1, -0.04]) {
-      const sleeper = new THREE.Mesh(this.sleeperGeo, this.sleeperMat);
-      sleeper.position.set(0, 0.042, sz);
-      root.add(sleeper);
-    }
+    const sleeper = new THREE.Mesh(this.sleeperGeo, this.sleeperMat);
+    sleeper.position.set(0, 0.055, 0.45);
+    root.add(sleeper);
 
     for (const rx of [-0.14, 0.14]) {
       const rail = new THREE.Mesh(this.railGeo, this.railMat);
-      rail.position.set(rx, 0.065, 0.2);
+      rail.position.set(rx, 0.072, 0.43);
       root.add(rail);
     }
 
-    // Left & right masonry piers embedded into the 1-level slope
+    // Front masonry piers, wing cheeks & embedded hillside barrel walls
     for (const side of [-1, 1]) {
       const pillar = new THREE.Mesh(this.pillarGeo, this.stoneMat);
-      pillar.position.set(side * 0.3, HEIGHT_SCALE * 0.48, -0.02);
+      pillar.position.set(side * 0.3, HEIGHT_SCALE * 0.48, 0.34);
       root.add(pillar);
 
+      const hoodSide = new THREE.Mesh(this.hoodSideGeo, this.stoneMat);
+      hoodSide.position.set(side * 0.31, HEIGHT_SCALE * 0.46, 0.08);
+      root.add(hoodSide);
+
       const wing = new THREE.Mesh(this.wingWallGeo, this.stoneMat);
-      wing.position.set(side * 0.36, HEIGHT_SCALE * 0.29, 0.22);
-      wing.rotation.y = side * -0.16;
+      wing.position.set(side * 0.36, HEIGHT_SCALE * 0.24, 0.44);
+      wing.rotation.y = side * -0.18;
       root.add(wing);
     }
 
-    // Top stone arch lintel, coping ledge & raised keystone
-    const lintel = new THREE.Mesh(this.lintelGeo, this.stoneMat);
-    lintel.position.set(0, HEIGHT_SCALE * 0.92, -0.01);
-    root.add(lintel);
+    // Stone roof hood embedded back into the slope + front coping & keystone
+    const hoodRoof = new THREE.Mesh(this.hoodRoofGeo, this.stoneMat);
+    hoodRoof.position.set(0, HEIGHT_SCALE * 0.92, 0.16);
+    root.add(hoodRoof);
 
     const coping = new THREE.Mesh(this.copingGeo, this.stoneTrimMat);
-    coping.position.set(0, HEIGHT_SCALE * 1.07, 0.0);
+    coping.position.set(0, HEIGHT_SCALE * 1.06, 0.34);
     root.add(coping);
 
     const keystone = new THREE.Mesh(this.keystoneGeo, this.stoneTrimMat);
-    keystone.position.set(0, HEIGHT_SCALE * 0.93, 0.01);
+    keystone.position.set(0, HEIGHT_SCALE * 0.92, 0.35);
     root.add(keystone);
 
-    // Pitch-black tunnel bore shadow right behind the masonry opening
+    // Pitch-black tunnel mouth positioned in front of the rising green slope
     const boreMask = new THREE.Mesh(this.boreMaskGeo, this.darkBoreMat);
-    boreMask.position.set(0, HEIGHT_SCALE * 0.41, -0.04);
+    boreMask.position.set(0, HEIGHT_SCALE * 0.44, 0.37);
     root.add(boreMask);
 
     return root;
@@ -210,14 +213,14 @@ export class TunnelMesh {
     const g = new THREE.Group();
     for (const side of [-1, 1]) {
       const pillar = new THREE.Mesh(this.pillarGeo, mat);
-      pillar.position.set(side * 0.3, HEIGHT_SCALE * 0.48, 0);
+      pillar.position.set(side * 0.3, HEIGHT_SCALE * 0.48, 0.34);
       g.add(pillar);
     }
-    const lintel = new THREE.Mesh(this.lintelGeo, mat);
-    lintel.position.set(0, HEIGHT_SCALE * 0.92, 0);
+    const hoodRoof = new THREE.Mesh(this.hoodRoofGeo, mat);
+    hoodRoof.position.set(0, HEIGHT_SCALE * 0.92, 0.16);
     const ballast = new THREE.Mesh(this.ballastGeo, mat);
-    ballast.position.set(0, 0.03, 0.2);
-    g.add(lintel, ballast);
+    ballast.position.set(0, 0.03, 0.43);
+    g.add(hoodRoof, ballast);
     return g;
   }
 }
