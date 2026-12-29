@@ -22,6 +22,7 @@ export const fi: TranslationDict = {
     blockedSlope: 'Liian jyrkkä rinne',
     blockedWater: 'Vettä ei voi ylittää tästä',
     blockedBridge: 'Silta tiellä',
+    blockedTunnel: 'Tunneli alapuolella',
     blockedFlat: 'Vaatii tasaisen vapaan maan',
     blockedOutsideTown: 'Rakennettava kaupungin lähelle',
     blockedTownLimit: 'Kaupungin enimmäismäärä täynnä',
@@ -37,11 +38,22 @@ export const fi: TranslationDict = {
     town: 'Palvelut',
     station: 'Asema',
     depot: 'Varikko',
+    tunnel: 'Tunneli',
     demolish: 'Pura',
     terraform: 'Maansiirto',
     signal: 'Opastin',
     finance: 'Talous',
     track: 'Rata'
+  },
+  tunnels: {
+    needSlope: 'Napauta suoraa rinneruutua kaivaaksesi tunnelin',
+    noExit: 'Vuoren vastakkaisella puolella ei ole sopivaa rinnettä',
+    tooLong: 'Tunneli on liian pitkä',
+    blockedPortal: 'Tunnelin suuaukko on varattu',
+    conflict: 'Leikkaa toisen tunnelin',
+    trainInside: 'Tunnelissa on juna',
+    demolishTunnel: 'Pura tunneli ({len} ruutua)',
+    inspectInfo: 'Rautatietunneli · {len} ruutua · Korkeus {h}'
   },
   signals: {
     modeTwoWay: '2-suunt.',
