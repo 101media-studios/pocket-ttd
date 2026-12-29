@@ -2,13 +2,12 @@ import { BridgeGrid } from '../world/BridgeGrid';
 import { TerrainGrid } from '../world/TerrainGrid';
 import { TreeSystem } from '../world/TreeSystem';
 import { RailGrid, TRACK_X, TRACK_Y } from './RailGrid';
+import { ECONOMY } from '../../data/economy';
 
 export type BuildingAxis = 'x' | 'y';
 
 export const MIN_STATION_LENGTH = 1;
 export const MAX_STATION_LENGTH = 6;
-export const STATION_TILE_COST = 150;
-export const DEPOT_BUILD_COST = 350;
 
 export interface Station {
   id: number;
@@ -200,7 +199,7 @@ export class StationGrid {
       platforms: finalPlatforms,
       elevation: baseElev,
       newTileCount,
-      totalCost: newTileCount * STATION_TILE_COST
+      totalCost: newTileCount * ECONOMY.rail.stationTile    
     };
   }
 
