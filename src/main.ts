@@ -18,6 +18,7 @@ import {
   StationGrid,
   type BuildingAxis,
   type Depot,
+  type DepotDir,
   type StationPlan
 } from './core/rail/StationGrid';
 import { TrainSystem } from './core/vehicles/TrainSystem';
@@ -42,6 +43,8 @@ type ToolMode = 'inspect' | 'rail' | 'station' | 'depot' | 'demolish' | 'raise' 
 
 const MAP_SIZES = [64, 128, 256, 512] as const;
 const SPEEDS = [0, 1, 2, 4] as const;
+const DEPOT_DIRS: readonly DepotDir[] = ['N', 'E', 'S', 'W'];
+
 let mapSizeIndex = 1; // Default 128x128
 let speedIndex = 1; // Default 1x
 
@@ -81,6 +84,8 @@ const isoCamera = new IsoCamera(currentSize, currentSize, window.innerWidth / wi
 
 let toolMode: ToolMode = 'inspect';
 let buildAxis: BuildingAxis = 'x';
+let depotDirIndex = 1; // Default East
+let railMenuOpen = false;
 let stationLength = 3;
 let selectedTile: { tx: number; ty: number } | null = null;
 let selectedDepot: Depot | null = null;
@@ -148,7 +153,7 @@ function previewBuilding(tx: number, ty: number): void {
       terrainGrid,
       tx,
       ty,
-      buildAxis,
+      DEPOT_DIRS[depotDirIndex],
       pendingDepotValid && cash >= ECONOMY.rail.depot
     );
   }
@@ -168,7 +173,7 @@ function commitBuilding(): void {
     stationGrid.placeDepot(
       pendingBuildTile.tx,
       pendingBuildTile.ty,
-      buildAxis,
+      DEPOT_DIRS[depotDirIndex],
       terrainGrid,
       railGrid,
       treeSystem
@@ -305,6 +310,9 @@ function rebuildMap(newSeed: number): void {
 
 function setTool(next: ToolMode): void {
   toolMode = toolMode === next ? 'inspect' : next;
+  if (toolMode !== 'rail' && toolMode !== 'station' && toolMode !== 'depot') {
+    railMenuOpen = false;
+  }
   clearPendingAll();
   renderHud();
 }
@@ -313,8 +321,7 @@ function renderHud(): void {
   const locale = getLocale();
   const gridActive = terrainMesh.isGridVisible();
   const speed = SPEEDS[speedIndex];
-  const speedLabel =
-    speed === 0 ? `⏸ ${t('hud.pause')}` : `${speed}x`;
+  const speedLabel = speed === 0 ? `⏸ ${t('hud.pause')}` : `${speed}x`;
 
   let badgeText = '';
   let badgeClass = 'tile-badge hidden';
@@ -351,7 +358,7 @@ function renderHud(): void {
     } else {
       canConfirm = true;
       badgeClass = 'tile-badge cost';
-      badgeText = `🏭 ${t('tools.depot')} (${buildAxis.toUpperCase()}) · ${formatCurrency(ECONOMY.rail.depot)}`;
+      badgeText = `🏭 ${t('tools.depot')} (${DEPOT_DIRS[depotDirIndex]}) · ${formatCurrency(ECONOMY.rail.depot)}`;
     }
   } else if (toolMode === 'demolish' && pendingDemolish) {
     showConfirmBar = true;
@@ -380,7 +387,9 @@ function renderHud(): void {
             ? 'hud.blockedSlope'
             : pendingRailPlan.reason === 'bridge'
               ? 'hud.blockedBridge'
-              : 'hud.blockedWater';
+              : pendingRailPlan.reason === 'building'
+                ? 'hud.blockedBuilding'
+                : 'hud.blockedWater';
         badgeText = t(reasonKey);
       } else if (cash < pendingRailPlan.totalCost) {
         badgeClass = 'tile-badge error';
@@ -421,6 +430,7 @@ function renderHud(): void {
 
   const showAxisBtn = toolMode === 'station' || toolMode === 'depot';
   const showLenBtn = toolMode === 'station';
+  const axisLabel = toolMode === 'depot' ? DEPOT_DIRS[depotDirIndex] : buildAxis.toUpperCase();
   const trainCost = getConsistCost('steam_1930', 'timber_1930', 2);
 
   uiRoot.innerHTML = `
@@ -443,7 +453,7 @@ function renderHud(): void {
             </div>`
           : showConfirmBar || showAxisBtn
             ? `<div class="hud-row">
-                ${showAxisBtn ? `<button id="btn-axis" class="hud-btn">⇄ ${buildAxis.toUpperCase()}</button>` : ''}
+                ${showAxisBtn ? `<button id="btn-axis" class="hud-btn">⇄ ${axisLabel}</button>` : ''}
                 ${showLenBtn ? `<button id="btn-len" class="hud-btn">📏 ${stationLength}</button>` : ''}
                 ${
                   showConfirmBar
@@ -454,10 +464,17 @@ function renderHud(): void {
               </div>`
             : ''
       }
+      ${
+        railMenuOpen
+          ? `<div class="hud-row">
+              <button id="btn-rail" class="hud-btn ${toolMode === 'rail' ? 'active' : ''}">🛤 ${t('tools.track')}</button>
+              <button id="btn-station" class="hud-btn ${toolMode === 'station' ? 'active' : ''}">🏛 ${t('tools.station')}</button>
+              <button id="btn-depot" class="hud-btn ${toolMode === 'depot' ? 'active' : ''}">🏭 ${t('tools.depot')}</button>
+            </div>`
+          : ''
+      }
       <div class="toolbar-scroll">
-        <button id="btn-rail" class="hud-btn ${toolMode === 'rail' ? 'active' : ''}">🛤 ${t('tools.rail')}</button>
-        <button id="btn-station" class="hud-btn ${toolMode === 'station' ? 'active' : ''}">🏛 ${t('tools.station')}</button>
-        <button id="btn-depot" class="hud-btn ${toolMode === 'depot' ? 'active' : ''}">🏭 ${t('tools.depot')}</button>
+        <button id="btn-rail-menu" class="hud-btn ${railMenuOpen ? 'active' : ''}">🛤 ${t('tools.rail')}</button>
         <button id="btn-demolish" class="hud-btn ${toolMode === 'demolish' ? 'active' : ''}">💣</button>
         <button id="btn-raise" class="hud-btn ${toolMode === 'raise' ? 'active' : ''}">▲</button>
         <button id="btn-lower" class="hud-btn ${toolMode === 'lower' ? 'active' : ''}">▼</button>
@@ -478,6 +495,15 @@ function renderHud(): void {
     setLocale(getLocale() === 'en' ? 'fi' : 'en');
   });
 
+  document.getElementById('btn-rail-menu')?.addEventListener('click', () => {
+    railMenuOpen = !railMenuOpen;
+    if (!railMenuOpen && (toolMode === 'rail' || toolMode === 'station' || toolMode === 'depot')) {
+      toolMode = 'inspect';
+      clearPendingAll();
+    }
+    renderHud();
+  });
+
   document.getElementById('btn-rail')?.addEventListener('click', () => setTool('rail'));
   document.getElementById('btn-station')?.addEventListener('click', () => setTool('station'));
   document.getElementById('btn-depot')?.addEventListener('click', () => setTool('depot'));
@@ -490,7 +516,11 @@ function renderHud(): void {
   });
 
   document.getElementById('btn-axis')?.addEventListener('click', () => {
-    buildAxis = buildAxis === 'x' ? 'y' : 'x';
+    if (toolMode === 'depot') {
+      depotDirIndex = (depotDirIndex + 1) % DEPOT_DIRS.length;
+    } else {
+      buildAxis = buildAxis === 'x' ? 'y' : 'x';
+    }
     if (pendingBuildTile) {
       previewBuilding(pendingBuildTile.tx, pendingBuildTile.ty);
     }
@@ -583,7 +613,8 @@ new TouchController(
           terrainGrid,
           railGrid,
           bridgeGrid,
-          treeSystem
+          treeSystem,
+          stationGrid
         );
         railMesh.setGhostPlan(
           terrainGrid,
