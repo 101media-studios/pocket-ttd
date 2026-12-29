@@ -49,7 +49,7 @@ export const fi: TranslationDict = {
     spruce: 'Kuusi',
     pine: 'Mänty',
     birch: 'Koivu'
-  }
+  },
   vehicles: {
     steam1930: '1930 Höyryveturi',
     timberWagon: 'Puutavaravaunu'
