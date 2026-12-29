@@ -26,6 +26,7 @@ export const fi: TranslationDict = {
     nothingToDemolish: 'Ei purettavaa',
     protectedStructure: 'Teollisuutta ei voi purkaa',
     tileInfo: 'Ruutu ({x}, {y}) · Korkeus {h}'
+    buyTrain: 'Osta höyryjuna',
   },
   tools: {
     inspect: 'Tutki',
@@ -46,5 +47,9 @@ export const fi: TranslationDict = {
     spruce: 'Kuusi',
     pine: 'Mänty',
     birch: 'Koivu'
+  }
+  vehicles: {
+    steam1930: '1930 Höyryveturi',
+    timberWagon: 'Puutavaravaunu'
   }
 };
