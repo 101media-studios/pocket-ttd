@@ -1,5 +1,5 @@
 import { BridgeGrid, type BridgeSpan } from '../world/BridgeGrid';
-import { TerrainGrid } from '../world/TerrainGrid';
+import { TerrainGrid, WATER_LEVEL } from '../world/TerrainGrid';
 import { TreeSystem } from '../world/TreeSystem';
 import {
   RailGrid,
@@ -14,7 +14,7 @@ import {
 
 export const TRACK_TILE_COST = 60;
 export const WOOD_BRIDGE_TILE_COST = 180;
-const MAX_BRIDGE_LENGTH = 16;
+const MAX_BRIDGE_LENGTH = 18;
 
 type EdgeDir = 'N' | 'E' | 'S' | 'W';
 
@@ -102,6 +102,10 @@ function isSteepTile(grid: TerrainGrid, tx: number, ty: number): boolean {
   return Math.max(nw, ne, se, sw) - Math.min(nw, ne, se, sw) >= 2;
 }
 
+function isShoreOrWater(grid: TerrainGrid, tx: number, ty: number): boolean {
+  return grid.getTileMinHeight(tx, ty) <= WATER_LEVEL;
+}
+
 export function planRailRoute(
   startX: number,
   startY: number,
@@ -159,6 +163,41 @@ export function planRailRoute(
     });
   }
 
+  // Pre-detect bridge spans, expanding over coastal slopes so bridges land flush on dry ground
+  const bridgeRanges: Array<{ start: number; end: number; bit: TrackBit }> = [];
+  let idx = 0;
+  while (idx < items.length) {
+    if (!items[idx].isWater) {
+      idx++;
+      continue;
+    }
+    const bit = items[idx].bit;
+    let start = idx;
+    while (idx < items.length && items[idx].isWater && items[idx].bit === bit) {
+      idx++;
+    }
+    let end = idx - 1;
+
+    // Expand bridge onto adjacent coastal slope tiles (minH <= WATER_LEVEL)
+    while (
+      start > 0 &&
+      items[start - 1].bit === bit &&
+      isShoreOrWater(terrain, items[start - 1].tx, items[start - 1].ty)
+    ) {
+      start--;
+    }
+    while (
+      end < items.length - 1 &&
+      items[end + 1].bit === bit &&
+      isShoreOrWater(terrain, items[end + 1].tx, items[end + 1].ty)
+    ) {
+      end++;
+    }
+
+    bridgeRanges.push({ start, end, bit });
+    idx = Math.max(idx, end + 1);
+  }
+
   const tracks: PlannedTrackTile[] = [];
   const bridges: Array<Omit<BridgeSpan, 'id'>> = [];
   let trackCost = 0;
@@ -167,39 +206,34 @@ export function planRailRoute(
   let valid = true;
   let reason: RailPlan['reason'];
 
+  const rangeByStart = new Map(bridgeRanges.map((r) => [r.start, r]));
+
   let i = 0;
   while (i < items.length) {
-    const item = items[i];
-
-    // Check for bridgeable straight water span
-    if (item.isWater) {
-      const spanStartIdx = i;
-      while (i < items.length && items[i].isWater && items[i].bit === item.bit) {
-        i++;
-      }
-      const spanEndIdx = i - 1;
-      const spanLen = spanEndIdx - spanStartIdx + 1;
-      const isStraight = item.bit === TRACK_X || item.bit === TRACK_Y;
-
+    const range = rangeByStart.get(i);
+    if (range) {
+      const spanLen = range.end - range.start + 1;
+      const isStraight = range.bit === TRACK_X || range.bit === TRACK_Y;
       const hasValidAnchors =
         isStraight &&
         spanLen <= MAX_BRIDGE_LENGTH &&
-        spanStartIdx > 0 &&
-        spanEndIdx < items.length - 1;
+        range.start > 0 &&
+        range.end < items.length - 1;
 
       if (!hasValidAnchors) {
         valid = false;
         reason = 'water';
+        i = range.end + 1;
         continue;
       }
 
-      const beforeTile = items[spanStartIdx - 1];
-      const afterTile = items[spanEndIdx + 1];
+      const beforeTile = items[range.start - 1];
+      const afterTile = items[range.end + 1];
       const elevBefore = terrain.getTileMinHeight(beforeTile.tx, beforeTile.ty);
       const elevAfter = terrain.getTileMinHeight(afterTile.tx, afterTile.ty);
 
       let bridgeBlocked = false;
-      for (let k = spanStartIdx; k <= spanEndIdx; k++) {
+      for (let k = range.start; k <= range.end; k++) {
         if (bridgeGrid.hasBridgeAt(items[k].tx, items[k].ty)) {
           bridgeBlocked = true;
           break;
@@ -209,23 +243,26 @@ export function planRailRoute(
       if (bridgeBlocked) {
         valid = false;
         reason = 'bridge';
+        i = range.end + 1;
         continue;
       }
 
       bridges.push({
         mode: 'rail',
-        axis: item.bit === TRACK_X ? 'x' : 'y',
+        axis: range.bit === TRACK_X ? 'x' : 'y',
         era: 'wood',
-        startX: items[spanStartIdx].tx,
-        startY: items[spanStartIdx].ty,
-        endX: items[spanEndIdx].tx,
-        endY: items[spanEndIdx].ty,
+        startX: items[range.start].tx,
+        startY: items[range.start].ty,
+        endX: items[range.end].tx,
+        endY: items[range.end].ty,
         elevation: Math.max(2, Math.min(elevBefore, elevAfter))
       });
       bridgeCost += spanLen * WOOD_BRIDGE_TILE_COST;
+      i = range.end + 1;
       continue;
     }
 
+    const item = items[i];
     if (isSteepTile(terrain, item.tx, item.ty)) {
       valid = false;
       reason = 'slope';
