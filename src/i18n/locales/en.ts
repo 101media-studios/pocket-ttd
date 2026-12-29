@@ -24,6 +24,7 @@ export const en = {
     nothingToDemolish: 'Nothing to demolish',
     protectedStructure: 'Cannot demolish industry',
     tileInfo: 'Tile ({x}, {y}) · Elev {h}'
+    buyTrain: 'Buy Steam Train',
   },
   tools: {
     inspect: 'Inspect',
@@ -44,6 +45,10 @@ export const en = {
     spruce: 'Spruce',
     pine: 'Pine',
     birch: 'Birch'
+  }
+  vehicles: {
+    steam1930: '1930 Steam Locomotive',
+    timberWagon: 'Timber Wagon'
   }
 } as const;
 
