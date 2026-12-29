@@ -1,4 +1,6 @@
+import { ECONOMY } from '../../data/economy';
 import { BridgeGrid } from '../world/BridgeGrid';
+import { TerrainGrid } from '../world/TerrainGrid';
 import {
   RailGrid,
   TRACK_NE,
@@ -49,6 +51,27 @@ export function stepTile(tx: number, ty: number, exitEdge: EdgeDir): [number, nu
     case 'W':
       return [tx - 1, ty];
   }
+}
+
+export function sampleTrackElev(
+  terrain: TerrainGrid,
+  bridgeGrid: BridgeGrid,
+  tx: number,
+  ty: number,
+  u: number,
+  v: number
+): number {
+  const bridge = bridgeGrid.getSpanAt(tx, ty);
+  if (bridge) {
+    return bridge.elevation + 0.12;
+  }
+  if (!terrain.isValidTile(tx, ty)) return 0;
+  const cu = Math.max(0, Math.min(1, u));
+  const cv = Math.max(0, Math.min(1, v));
+  const { nw, ne, se, sw } = terrain.getTileCorners(tx, ty);
+  const top = nw * (1 - cu) + ne * cu;
+  const bottom = sw * (1 - cu) + se * cu;
+  return top * (1 - cv) + bottom * cv;
 }
 
 function edgeToCode(dir: EdgeDir): number {
@@ -139,10 +162,44 @@ function popLowestCost(queue: SearchNode[]): SearchNode | undefined {
   return best;
 }
 
+function computeTileTraverseCost(
+  tx: number,
+  ty: number,
+  enterEdge: EdgeDir,
+  exitEdge: EdgeDir,
+  terrain: TerrainGrid,
+  bridgeGrid: BridgeGrid,
+  stationGrid: StationGrid,
+  targetStationId: number | null
+): number {
+  const isStraight = oppositeEdge(enterEdge) === exitEdge;
+  let stepCost = isStraight ? 1.0 : 1.2;
+
+  const [u0, v0] = edgeToOffset(enterEdge);
+  const [u1, v1] = edgeToOffset(exitEdge);
+  const elevDelta =
+    sampleTrackElev(terrain, bridgeGrid, tx, ty, u1, v1) -
+    sampleTrackElev(terrain, bridgeGrid, tx, ty, u0, v0);
+
+  if (elevDelta > 0.1) {
+    stepCost += elevDelta * ECONOMY.trainOperation.pathfinderUphillPenalty;
+  } else if (elevDelta < -0.1) {
+    stepCost = Math.max(0.65, stepCost - 0.12);
+  }
+
+  const st = stationGrid.getStationAt(tx, ty);
+  if (st && st.id !== targetStationId) {
+    stepCost += 0.8;
+  }
+
+  return stepCost;
+}
+
 function findCostToGoal(
   startTx: number,
   startTy: number,
   startEnter: EdgeDir,
+  terrain: TerrainGrid,
   railGrid: RailGrid,
   bridgeGrid: BridgeGrid,
   stationGrid: StationGrid,
@@ -186,13 +243,16 @@ function findCostToGoal(
     );
 
     for (const exit of exits) {
-      const isStraight = oppositeEdge(cur.enterEdge) === exit;
-      let stepCost = isStraight ? 1.0 : 1.2;
-
-      const st = stationGrid.getStationAt(cur.tx, cur.ty);
-      if (st && st.id !== targetStationId) {
-        stepCost += 0.8;
-      }
+      const stepCost = computeTileTraverseCost(
+        cur.tx,
+        cur.ty,
+        cur.enterEdge,
+        exit,
+        terrain,
+        bridgeGrid,
+        stationGrid,
+        targetStationId
+      );
 
       const [nx, ny] = stepTile(cur.tx, cur.ty, exit);
       if (!railGrid.isValid(nx, ny)) continue;
@@ -218,6 +278,7 @@ export function chooseExitToStation(
   enterEdge: EdgeDir,
   exits: readonly EdgeDir[],
   targetStationId: number,
+  terrain: TerrainGrid,
   railGrid: RailGrid,
   bridgeGrid: BridgeGrid,
   stationGrid: StationGrid
@@ -235,19 +296,29 @@ export function chooseExitToStation(
   for (const exit of exits) {
     const [nx, ny] = stepTile(tx, ty, exit);
     const nEnter = oppositeEdge(exit);
-    const turnCost = exit === straightExit ? 1.0 : 1.2;
+    const localCost = computeTileTraverseCost(
+      tx,
+      ty,
+      enterEdge,
+      exit,
+      terrain,
+      bridgeGrid,
+      stationGrid,
+      targetStationId
+    );
     const remCost = findCostToGoal(
       nx,
       ny,
       nEnter,
+      terrain,
       railGrid,
       bridgeGrid,
       stationGrid,
       (gx, gy) => stationGrid.getStationAt(gx, gy)?.id === targetStationId,
       targetStationId
     );
-    if (remCost !== null && turnCost + remCost < bestScore) {
-      bestScore = turnCost + remCost;
+    if (remCost !== null && localCost + remCost < bestScore) {
+      bestScore = localCost + remCost;
       bestExit = exit;
     }
   }
@@ -262,6 +333,7 @@ export function chooseExitToDepot(
   enterEdge: EdgeDir,
   exits: readonly EdgeDir[],
   targetDepotId: number,
+  terrain: TerrainGrid,
   railGrid: RailGrid,
   bridgeGrid: BridgeGrid,
   stationGrid: StationGrid
@@ -275,11 +347,21 @@ export function chooseExitToDepot(
   for (const exit of exits) {
     const [nx, ny] = stepTile(tx, ty, exit);
     const nEnter = oppositeEdge(exit);
-    const turnCost = exit === straightExit ? 1.0 : 1.2;
+    const localCost = computeTileTraverseCost(
+      tx,
+      ty,
+      enterEdge,
+      exit,
+      terrain,
+      bridgeGrid,
+      stationGrid,
+      null
+    );
     const remCost = findCostToGoal(
       nx,
       ny,
       nEnter,
+      terrain,
       railGrid,
       bridgeGrid,
       stationGrid,
@@ -289,8 +371,8 @@ export function chooseExitToDepot(
       },
       null
     );
-    if (remCost !== null && turnCost + remCost < bestScore) {
-      bestScore = turnCost + remCost;
+    if (remCost !== null && localCost + remCost < bestScore) {
+      bestScore = localCost + remCost;
       bestExit = exit;
     }
   }
@@ -304,6 +386,7 @@ export function canReachStation(
   fromTy: number,
   exitEdge: EdgeDir,
   targetStationId: number,
+  terrain: TerrainGrid,
   railGrid: RailGrid,
   bridgeGrid: BridgeGrid,
   stationGrid: StationGrid
@@ -314,6 +397,7 @@ export function canReachStation(
     nx,
     ny,
     nEnter,
+    terrain,
     railGrid,
     bridgeGrid,
     stationGrid,
@@ -330,6 +414,7 @@ export function findNearestReachableDepot(
   revTx: number,
   revTy: number,
   revExit: EdgeDir,
+  terrain: TerrainGrid,
   railGrid: RailGrid,
   bridgeGrid: BridgeGrid,
   stationGrid: StationGrid
@@ -355,6 +440,7 @@ export function findNearestReachableDepot(
       fnx,
       fny,
       fEnter,
+      terrain,
       railGrid,
       bridgeGrid,
       stationGrid,
@@ -371,6 +457,7 @@ export function findNearestReachableDepot(
       rnx,
       rny,
       rEnter,
+      terrain,
       railGrid,
       bridgeGrid,
       stationGrid,
