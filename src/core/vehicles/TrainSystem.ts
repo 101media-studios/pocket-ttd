@@ -33,6 +33,7 @@ import { SIGNAL_STOP_PROGRESS, type SignalGrid } from '../rail/SignalGrid';
 import { StationGrid, type Depot } from '../rail/StationGrid';
 import { BridgeGrid } from '../world/BridgeGrid';
 import { TerrainGrid } from '../world/TerrainGrid';
+import type { TunnelGrid } from '../world/TunnelGrid';
 import { nextOrderAction, type OrderAction, type TrainOrder } from './Orders';
 
 export type { EdgeDir };
@@ -56,6 +57,7 @@ interface TrailSample {
   enterEdge: EdgeDir;
   exitEdge: EdgeDir;
   progress: number;
+  tunnelId: number | null;
 }
 
 export interface TrainWagon {
@@ -81,6 +83,8 @@ export interface Train {
   returnToDepot: boolean;
   targetDepotId: number | null;
   enteringDepotId: number | null;
+  /** Non-null while the locomotive is traversing a tunnel portal or underground bore */
+  activeTunnelId: number | null;
   tx: number;
   ty: number;
   enterEdge: EdgeDir;
@@ -88,27 +92,16 @@ export interface Train {
   progress: number;
   speed: number;
   maxSpeed: number;
-  /** Total mass in metric tons (loco + empty wagons + loaded cargo) */
   totalWeightTons: number;
-  /** True when the locomotive lacks power to climb the current uphill slope */
   stalledOnHill: boolean;
-  /** True when held in front of a red or opposing one-way signal */
   waitingAtSignal: boolean;
-  /** Seconds spent waiting at the current red signal */
   signalWaitElapsed: number;
-  /** True after a collision while wreckage is burning on the track */
   crashed: boolean;
-  /** Remaining seconds before wreckage is removed from the line */
   crashTimer: number;
-  /** -1 downhill, 0 flat, 1 uphill */
   currentSlope: TrainSlope;
-  /** Live multiplier over base annual running cost */
   runningCostMultiplier: number;
-  /** Instantaneous equivalent annual running cost at current effort */
   liveAnnualRunningCost: number;
-  /** Accumulated fractional running cost during the current month */
   accruedRunningCost: number;
-  /** Per-train financial history */
   incomeThisYear: number;
   incomeLastYear: number;
   runningCostThisYear: number;
@@ -142,6 +135,20 @@ function getDwellSeconds(action: OrderAction): number {
   }
 }
 
+function resolveActiveTunnelElev(
+  tx: number,
+  ty: number,
+  activeTunnelId: number | null,
+  tunnelGrid?: TunnelGrid
+): number | null {
+  if (activeTunnelId !== null && tunnelGrid) {
+    const span = tunnelGrid.getTunnelById(activeTunnelId);
+    if (span) return span.elevation;
+  }
+  const portal = tunnelGrid?.getPortalAt(tx, ty);
+  return portal ? portal.tunnel.elevation : null;
+}
+
 function evaluatePoseOnTile(
   tx: number,
   ty: number,
@@ -149,7 +156,8 @@ function evaluatePoseOnTile(
   exitEdge: EdgeDir,
   t: number,
   terrain: TerrainGrid,
-  bridgeGrid: BridgeGrid
+  bridgeGrid: BridgeGrid,
+  tunnelElevOverride?: number | null
 ): CarPose {
   const [u0, v0] = edgeToOffset(enterEdge);
   const [u1, v1] = edgeToOffset(exitEdge);
@@ -157,7 +165,15 @@ function evaluatePoseOnTile(
   if (oppositeEdge(enterEdge) === exitEdge) {
     const u = u0 + (u1 - u0) * t;
     const v = v0 + (v1 - v0) * t;
-    const elev = sampleTrackElev(terrain, bridgeGrid, tx, ty, u, v);
+    const elev = sampleTrackElev(
+      terrain,
+      bridgeGrid,
+      tx,
+      ty,
+      u,
+      v,
+      tunnelElevOverride
+    );
     const yaw = Math.atan2(u1 - u0, v1 - v0);
     return { x: tx + u, elev, z: ty + v, yaw };
   }
@@ -167,7 +183,15 @@ function evaluatePoseOnTile(
   const v = inv * inv * v0 + 2 * inv * t * 0.5 + t * t * v1;
   const du = 2 * inv * (0.5 - u0) + 2 * t * (u1 - 0.5);
   const dv = 2 * inv * (0.5 - v0) + 2 * t * (v1 - 0.5);
-  const elev = sampleTrackElev(terrain, bridgeGrid, tx, ty, u, v);
+  const elev = sampleTrackElev(
+    terrain,
+    bridgeGrid,
+    tx,
+    ty,
+    u,
+    v,
+    tunnelElevOverride
+  );
   const yaw = Math.atan2(du, dv);
   return { x: tx + u, elev, z: ty + v, yaw };
 }
@@ -225,16 +249,26 @@ function computeConsistMaxSpeed(locoId: string, wagons: readonly TrainWagon[]): 
 function detectEffectiveGrade(
   train: Train,
   terrain: TerrainGrid,
-  bridgeGrid: BridgeGrid
+  bridgeGrid: BridgeGrid,
+  tunnelGrid?: TunnelGrid
 ): number {
-  const [u0, v0] = edgeToOffset(train.enterEdge);
-  const [u1, v1] = edgeToOffset(train.exitEdge);
-  const locoGrade =
-    sampleTrackElev(terrain, bridgeGrid, train.tx, train.ty, u1, v1) -
-    sampleTrackElev(terrain, bridgeGrid, train.tx, train.ty, u0, v0);
+  const tunnelElev = resolveActiveTunnelElev(
+    train.tx,
+    train.ty,
+    train.activeTunnelId,
+    tunnelGrid
+  );
 
-  if (Math.abs(locoGrade) > 0.1) {
-    return Math.max(-1, Math.min(1, locoGrade));
+  if (tunnelElev === null) {
+    const [u0, v0] = edgeToOffset(train.enterEdge);
+    const [u1, v1] = edgeToOffset(train.exitEdge);
+    const locoGrade =
+      sampleTrackElev(terrain, bridgeGrid, train.tx, train.ty, u1, v1) -
+      sampleTrackElev(terrain, bridgeGrid, train.tx, train.ty, u0, v0);
+
+    if (Math.abs(locoGrade) > 0.1) {
+      return Math.max(-1, Math.min(1, locoGrade));
+    }
   }
 
   if (train.cars.length > 1) {
@@ -263,12 +297,26 @@ function isSignalBlockingAhead(
 
 function resolveCarBlockAndSide(
   car: CarPose,
-  signalGrid: SignalGrid
-): { tx: number; ty: number; blockId: number; signalSide: 'A' | 'B' | null } {
+  signalGrid: SignalGrid,
+  tunnelGrid?: TunnelGrid
+): {
+  tx: number;
+  ty: number;
+  blockId: number;
+  signalSide: 'A' | 'B' | null;
+  tunnelId: number | null;
+} {
   const tx = Math.floor(car.x);
   const ty = Math.floor(car.z);
   if (!signalGrid.isValid(tx, ty)) {
-    return { tx, ty, blockId: 0, signalSide: null };
+    return { tx, ty, blockId: 0, signalSide: null, tunnelId: null };
+  }
+
+  const tun = tunnelGrid?.getTunnelAtElevation(tx, ty, car.elev);
+  if (tun) {
+    const startOuter: EdgeDir = tun.axis === 'x' ? 'W' : 'N';
+    const blockId = signalGrid.getBlockAtTileEdge(tun.startX, tun.startY, startOuter);
+    return { tx, ty, blockId, signalSide: null, tunnelId: tun.id };
   }
 
   const sig = signalGrid.getSignalAt(tx, ty);
@@ -280,31 +328,39 @@ function resolveCarBlockAndSide(
     const dA = (u - ax) * (u - ax) + (v - az) * (v - az);
     const dB = (u - bx) * (u - bx) + (v - bz) * (v - bz);
     return dA <= dB
-      ? { tx, ty, blockId: sig.blockA, signalSide: 'A' }
-      : { tx, ty, blockId: sig.blockB, signalSide: 'B' };
+      ? { tx, ty, blockId: sig.blockA, signalSide: 'A', tunnelId: null }
+      : { tx, ty, blockId: sig.blockB, signalSide: 'B', tunnelId: null };
   }
 
   for (let i = 0; i < ALL_EDGES.length; i++) {
     const blockId = signalGrid.getBlockAtTileEdge(tx, ty, ALL_EDGES[i]);
     if (blockId > 0) {
-      return { tx, ty, blockId, signalSide: null };
+      return { tx, ty, blockId, signalSide: null, tunnelId: null };
     }
   }
 
-  return { tx, ty, blockId: 0, signalSide: null };
+  return { tx, ty, blockId: 0, signalSide: null, tunnelId: null };
 }
 
 function areCarsOnCollidingTrack(
   carA: CarPose,
   carB: CarPose,
   railGrid: RailGrid,
-  signalGrid: SignalGrid
+  signalGrid: SignalGrid,
+  tunnelGrid?: TunnelGrid
 ): boolean {
-  const infoA = resolveCarBlockAndSide(carA, signalGrid);
-  const infoB = resolveCarBlockAndSide(carB, signalGrid);
+  const infoA = resolveCarBlockAndSide(carA, signalGrid, tunnelGrid);
+  const infoB = resolveCarBlockAndSide(carB, signalGrid, tunnelGrid);
+
+  // Underground cars only collide with cars inside the exact same tunnel
+  if (infoA.tunnelId !== infoB.tunnelId) {
+    return false;
+  }
+  if (infoA.tunnelId !== null) {
+    return true;
+  }
 
   if (infoA.tx === infoB.tx && infoA.ty === infoB.ty) {
-    // Two trains stopped on opposite sides of the same signal post do not collide across it
     if (
       infoA.signalSide !== null &&
       infoB.signalSide !== null &&
@@ -313,7 +369,6 @@ function areCarsOnCollidingTrack(
       return false;
     }
 
-    // Two disjoint non-crossing diagonal corner curves on the same tile do not touch
     const mask = railGrid.getBits(infoA.tx, infoA.ty);
     const uA = carA.x - infoA.tx;
     const vA = carA.z - infoA.ty;
@@ -353,6 +408,28 @@ export class TrainSystem {
     return this.trains.filter((tr) => !tr.inDepot && !tr.crashed && tr.homeDepotId === depotId);
   }
 
+  /**
+   * Returns true if any active train (locomotive or trailing wagon) is currently
+   * on either portal or inside the underground bore of `tunnelId`.
+   */
+  public isTunnelOccupied(tunnelId: number, tunnelGrid: TunnelGrid): boolean {
+    const span = tunnelGrid.getTunnelById(tunnelId);
+    if (!span) return false;
+
+    for (const tr of this.trains) {
+      if (tr.inDepot) continue;
+      if (tr.activeTunnelId === tunnelId) return true;
+      for (const car of tr.cars) {
+        const tx = Math.floor(car.x);
+        const ty = Math.floor(car.z);
+        if (tunnelGrid.getTunnelAtElevation(tx, ty, car.elev)?.id === tunnelId) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   public consumeMonthlyRunningCosts(): number {
     let total = 0;
     for (const tr of this.trains) {
@@ -375,13 +452,19 @@ export class TrainSystem {
     }
   }
 
-  public findTrainNearWorldPoint(wx: number, wz: number, maxDist = 0.75): Train | null {
+  public findTrainNearWorldPoint(
+    wx: number,
+    wz: number,
+    maxDist = 0.75,
+    tunnelGrid?: TunnelGrid
+  ): Train | null {
     let best: Train | null = null;
     let bestD2 = maxDist * maxDist;
 
     for (const tr of this.trains) {
       if (tr.inDepot) continue;
       for (const car of tr.cars) {
+        if (tunnelGrid?.isPoseUnderground(car.x, car.z, car.elev)) continue;
         const dx = car.x - wx;
         const dz = car.z - wz;
         const d2 = dx * dx + dz * dz;
@@ -415,6 +498,7 @@ export class TrainSystem {
       returnToDepot: false,
       targetDepotId: null,
       enteringDepotId: null,
+      activeTunnelId: null,
       tx: depot.tx,
       ty: depot.ty,
       enterEdge,
@@ -584,7 +668,8 @@ export class TrainSystem {
   public reverseTrainManual(
     trainId: number,
     terrain: TerrainGrid,
-    bridgeGrid: BridgeGrid
+    bridgeGrid: BridgeGrid,
+    tunnelGrid?: TunnelGrid
   ): boolean {
     const train = this.getTrainById(trainId);
     if (!train || train.inDepot || train.crashed) return false;
@@ -595,7 +680,7 @@ export class TrainSystem {
     train.loadingElapsed = 0;
     train.reverseAfterLoad = false;
     train.speed = Math.min(train.speed, 0.45);
-    this.reverseTrainInPlace(train, terrain, bridgeGrid);
+    this.reverseTrainInPlace(train, terrain, bridgeGrid, tunnelGrid);
     return true;
   }
 
@@ -605,7 +690,8 @@ export class TrainSystem {
     railGrid: RailGrid,
     bridgeGrid: BridgeGrid,
     stationGrid: StationGrid,
-    signalGrid?: SignalGrid
+    signalGrid?: SignalGrid,
+    tunnelGrid?: TunnelGrid
   ): 'sent' | 'cancelled' | 'unreachable' | 'in_depot' {
     const train = this.getTrainById(trainId);
     if (!train || train.inDepot || train.crashed) return 'in_depot';
@@ -622,19 +708,53 @@ export class TrainSystem {
     const revTy = tail ? tail.ty : train.ty;
     const revExit = tail ? tail.enterEdge : train.enterEdge;
 
+    let fwdTx = train.tx;
+    let fwdTy = train.ty;
+    let fwdExit = train.exitEdge;
+
+    if (train.activeTunnelId !== null && tunnelGrid) {
+      const span = tunnelGrid.getTunnelById(train.activeTunnelId);
+      if (span) {
+        if (train.exitEdge === 'E' || train.exitEdge === 'S') {
+          fwdTx = span.endX;
+          fwdTy = span.endY;
+        } else {
+          fwdTx = span.startX;
+          fwdTy = span.startY;
+        }
+      }
+    }
+
+    let rSearchTx = revTx;
+    let rSearchTy = revTy;
+    const rSearchExit = revExit;
+    if (tail && tail.tunnelId !== null && tunnelGrid) {
+      const span = tunnelGrid.getTunnelById(tail.tunnelId);
+      if (span) {
+        if (rSearchExit === 'E' || rSearchExit === 'S') {
+          rSearchTx = span.endX;
+          rSearchTy = span.endY;
+        } else {
+          rSearchTx = span.startX;
+          rSearchTy = span.startY;
+        }
+      }
+    }
+
     const found = findNearestReachableDepot(
-      train.tx,
-      train.ty,
-      train.exitEdge,
-      revTx,
-      revTy,
-      revExit,
+      fwdTx,
+      fwdTy,
+      fwdExit,
+      rSearchTx,
+      rSearchTy,
+      rSearchExit,
       terrain,
       railGrid,
       bridgeGrid,
       stationGrid,
       signalGrid,
-      train.id
+      train.id,
+      tunnelGrid
     );
 
     if (!found) return 'unreachable';
@@ -652,7 +772,7 @@ export class TrainSystem {
       train.loadingElapsed = 0;
       train.reverseAfterLoad = false;
       train.speed = Math.min(train.speed, 0.45);
-      this.reverseTrainInPlace(train, terrain, bridgeGrid);
+      this.reverseTrainInPlace(train, terrain, bridgeGrid, tunnelGrid);
     }
 
     return 'sent';
@@ -684,6 +804,7 @@ export class TrainSystem {
     train.enterEdge = enterEdge;
     train.exitEdge = exitEdge;
     train.progress = 0.5;
+    train.activeTunnelId = null;
     train.maxSpeed = computeConsistMaxSpeed(train.locoId, train.wagons);
     train.totalWeightTons = Math.round(
       getConsistMassAndPower(train.locoId, train.wagons).totalWeightTons
@@ -718,7 +839,8 @@ export class TrainSystem {
         ty: depot.ty,
         enterEdge,
         exitEdge,
-        progress: 0.5
+        progress: 0.5,
+        tunnelId: null
       }
     ];
     train.cars = Array.from({ length: 1 + train.wagons.length }, () => ({ ...pose }));
@@ -736,6 +858,7 @@ export class TrainSystem {
     train.returnToDepot = false;
     train.targetDepotId = null;
     train.enteringDepotId = null;
+    train.activeTunnelId = null;
     train.state = 'in_depot';
     train.speed = 0;
     train.stalledOnHill = false;
@@ -765,7 +888,8 @@ export class TrainSystem {
     industrySystem: IndustrySystem,
     townSystem: TownSystem,
     onDeliveryRevenue?: (amount: number, trainId: number) => void,
-    onTrainCrash?: (trainA: Train, trainB: Train, tx: number, ty: number) => void
+    onTrainCrash?: (trainA: Train, trainB: Train, tx: number, ty: number) => void,
+    tunnelGrid?: TunnelGrid
   ): void {
     if (dt <= 0) return;
 
@@ -785,7 +909,8 @@ export class TrainSystem {
         industrySystem,
         townSystem,
         onDeliveryRevenue,
-        onTrainCrash
+        onTrainCrash,
+        tunnelGrid
       );
     }
   }
@@ -809,9 +934,9 @@ export class TrainSystem {
     industrySystem: IndustrySystem,
     townSystem: TownSystem,
     onDeliveryRevenue?: (amount: number, trainId: number) => void,
-    onTrainCrash?: (trainA: Train, trainB: Train, tx: number, ty: number) => void
+    onTrainCrash?: (trainA: Train, trainB: Train, tx: number, ty: number) => void,
+    tunnelGrid?: TunnelGrid
   ): void {
-    // 1. Tick down wreckage timers and remove cleared wrecks from the line
     for (let i = this.trains.length - 1; i >= 0; i--) {
       const tr = this.trains[i];
       if (!tr.crashed) continue;
@@ -821,8 +946,7 @@ export class TrainSystem {
       }
     }
 
-    // 2. Refresh block occupancy (including any remaining burning wrecks)
-    signalGrid.updateOccupancy(this.trains);
+    signalGrid.updateOccupancy(this.trains, tunnelGrid);
 
     const op = ECONOMY.trainOperation;
     const simSecondsPerYear = 12 * ECONOMY.secondsPerMonthAt1x;
@@ -895,7 +1019,8 @@ export class TrainSystem {
                 bridgeGrid,
                 stationGrid,
                 signalGrid,
-                train.id
+                train.id,
+                tunnelGrid
               );
               if (!fwdOk) {
                 const tail = this.getTailSample(train);
@@ -909,7 +1034,8 @@ export class TrainSystem {
                   bridgeGrid,
                   stationGrid,
                   signalGrid,
-                  train.id
+                  train.id,
+                  tunnelGrid
                 );
                 if (revOk) shouldReverse = true;
               }
@@ -917,13 +1043,16 @@ export class TrainSystem {
           }
 
           if (shouldReverse) {
-            this.reverseTrainInPlace(train, terrain, bridgeGrid);
+            this.reverseTrainInPlace(train, terrain, bridgeGrid, tunnelGrid);
           }
         }
         continue;
       }
 
-      if (train.waitingAtSignal) {
+      const isUnderground =
+        train.activeTunnelId !== null && !tunnelGrid?.hasPortalAt(train.tx, train.ty);
+
+      if (!isUnderground && train.waitingAtSignal) {
         const canProceed =
           !signalGrid.hasSignalAt(train.tx, train.ty) ||
           signalGrid.tryPassSignal(
@@ -945,7 +1074,7 @@ export class TrainSystem {
           );
           train.accruedRunningCost +=
             (train.liveAnnualRunningCost / simSecondsPerYear) * dt;
-          this.updateCarPoses(train, terrain, bridgeGrid);
+          this.updateCarPoses(train, terrain, bridgeGrid, tunnelGrid);
           continue;
         }
 
@@ -959,7 +1088,7 @@ export class TrainSystem {
         train.speed = Math.min(0.32, train.maxSpeed);
       }
 
-      const grade = detectEffectiveGrade(train, terrain, bridgeGrid);
+      const grade = detectEffectiveGrade(train, terrain, bridgeGrid, tunnelGrid);
       const slope: TrainSlope = grade > 0.1 ? 1 : grade < -0.1 ? -1 : 0;
       train.currentSlope = slope;
 
@@ -998,6 +1127,7 @@ export class TrainSystem {
       }
 
       if (
+        !isUnderground &&
         train.progress < SIGNAL_STOP_PROGRESS &&
         isSignalBlockingAhead(
           train.tx,
@@ -1013,7 +1143,14 @@ export class TrainSystem {
         targetSpeed = Math.min(targetSpeed, brakeLimit);
       } else {
         const [aheadTx, aheadTy] = stepTile(train.tx, train.ty, train.exitEdge);
-        if (signalGrid.hasSignalAt(aheadTx, aheadTy)) {
+        const aheadwillBeSurface =
+          train.activeTunnelId === null ||
+          Boolean(
+            tunnelGrid?.hasPortalAt(train.tx, train.ty) &&
+              tunnelGrid.getPortalAt(train.tx, train.ty)?.outerEdge === train.exitEdge
+          );
+
+        if (aheadwillBeSurface && signalGrid.hasSignalAt(aheadTx, aheadTy)) {
           const aheadEnter = oppositeEdge(train.exitEdge);
           const aheadExits = getExitsFromEdge(
             aheadTx,
@@ -1021,7 +1158,8 @@ export class TrainSystem {
             aheadEnter,
             railGrid,
             bridgeGrid,
-            stationGrid
+            stationGrid,
+            tunnelGrid
           );
           if (
             aheadExits.length === 1 &&
@@ -1061,6 +1199,7 @@ export class TrainSystem {
       train.totalDist += stepDist;
 
       if (
+        !isUnderground &&
         signalGrid.hasSignalAt(train.tx, train.ty) &&
         prevProgress <= SIGNAL_STOP_PROGRESS &&
         train.progress >= SIGNAL_STOP_PROGRESS
@@ -1080,7 +1219,7 @@ export class TrainSystem {
           train.speed = 0;
           train.waitingAtSignal = true;
           train.signalWaitElapsed = 0;
-          this.updateCarPoses(train, terrain, bridgeGrid);
+          this.updateCarPoses(train, terrain, bridgeGrid, tunnelGrid);
           continue;
         }
         if (train.progress <= SIGNAL_STOP_PROGRESS) {
@@ -1090,7 +1229,7 @@ export class TrainSystem {
         }
       }
 
-      if (train.enteringDepotId !== null && train.progress >= 0.5) {
+      if (!isUnderground && train.enteringDepotId !== null && train.progress >= 0.5) {
         const dep = stationGrid.getDepotById(train.enteringDepotId);
         if (dep) {
           this.recallToDepot(train.id, dep);
@@ -1104,7 +1243,9 @@ export class TrainSystem {
           ? train.orders[train.currentOrderIndex]
           : null;
 
-      const curStation = stationGrid.getStationAt(train.tx, train.ty);
+      const curStation = isUnderground
+        ? undefined
+        : stationGrid.getStationAt(train.tx, train.ty);
       const shouldStopHere =
         !train.returnToDepot &&
         curStation !== undefined &&
@@ -1120,7 +1261,8 @@ export class TrainSystem {
           aheadEnter,
           railGrid,
           bridgeGrid,
-          stationGrid
+          stationGrid,
+          tunnelGrid
         );
         const nextStation =
           aheadExits.length > 0 ? stationGrid.getStationAt(aheadTx, aheadTy) : undefined;
@@ -1168,6 +1310,39 @@ export class TrainSystem {
           const [nextTx, nextTy] = stepTile(train.tx, train.ty, train.exitEdge);
           const nextEnter = oppositeEdge(train.exitEdge);
 
+          // Case A: Locomotive is currently in a tunnel (either entering bore or exiting portal)
+          if (train.activeTunnelId !== null && tunnelGrid) {
+            const activeSpan = tunnelGrid.getTunnelById(train.activeTunnelId);
+            const curPortal = tunnelGrid.getPortalAt(train.tx, train.ty);
+            const leavingTunnel =
+              !activeSpan ||
+              (curPortal?.tunnel.id === train.activeTunnelId &&
+                train.exitEdge === curPortal.outerEdge);
+
+            if (!leavingTunnel) {
+              // Advance straight underground (into interior tile or opposite exit portal)
+              const straightExit = oppositeEdge(nextEnter);
+              train.tx = nextTx;
+              train.ty = nextTy;
+              train.enterEdge = nextEnter;
+              train.exitEdge = straightExit;
+              continue;
+            }
+            // Stepped out of the exit portal onto normal surface track
+            train.activeTunnelId = null;
+          }
+
+          // Case B: Entering a tunnel portal from surface track
+          const enteringPortal = tunnelGrid?.getPortalAt(nextTx, nextTy);
+          if (enteringPortal && nextEnter === enteringPortal.outerEdge) {
+            train.activeTunnelId = enteringPortal.tunnel.id;
+            train.tx = nextTx;
+            train.ty = nextTy;
+            train.enterEdge = nextEnter;
+            train.exitEdge = enteringPortal.innerEdge;
+            continue;
+          }
+
           if (train.returnToDepot && canEnterDepot(nextTx, nextTy, nextEnter, stationGrid)) {
             const dep = stationGrid.getDepotAt(nextTx, nextTy)!;
             if (train.targetDepotId === null || dep.id === train.targetDepotId) {
@@ -1189,13 +1364,14 @@ export class TrainSystem {
             nextEnter,
             railGrid,
             bridgeGrid,
-            stationGrid
+            stationGrid,
+            tunnelGrid
           );
 
           if (exits.length === 0) {
             train.progress = 0.5;
             train.speed = Math.min(train.speed, 0.45);
-            this.reverseTrainInPlace(train, terrain, bridgeGrid);
+            this.reverseTrainInPlace(train, terrain, bridgeGrid, tunnelGrid);
             break;
           }
 
@@ -1212,7 +1388,8 @@ export class TrainSystem {
               bridgeGrid,
               stationGrid,
               signalGrid,
-              train.id
+              train.id,
+              tunnelGrid
             );
           } else if (train.orders.length > 0) {
             const targetStationId = train.orders[train.currentOrderIndex].stationId;
@@ -1227,7 +1404,8 @@ export class TrainSystem {
               bridgeGrid,
               stationGrid,
               signalGrid,
-              train.id
+              train.id,
+              tunnelGrid
             );
           } else {
             chosenExit = chooseFreeRoamExit(
@@ -1239,7 +1417,8 @@ export class TrainSystem {
               bridgeGrid,
               stationGrid,
               signalGrid,
-              train.id
+              train.id,
+              tunnelGrid
             );
           }
 
@@ -1287,18 +1466,18 @@ export class TrainSystem {
       }
 
       if (!train.inDepot) {
-        this.updateCarPoses(train, terrain, bridgeGrid);
+        this.updateCarPoses(train, terrain, bridgeGrid, tunnelGrid);
       }
     }
 
-    // 3. Detect collisions between trains sharing an unprotected signal block
-    this.detectAndTriggerCollisions(railGrid, signalGrid, onTrainCrash);
+    this.detectAndTriggerCollisions(railGrid, signalGrid, onTrainCrash, tunnelGrid);
   }
 
   private detectAndTriggerCollisions(
     railGrid: RailGrid,
     signalGrid: SignalGrid,
-    onTrainCrash?: (trainA: Train, trainB: Train, tx: number, ty: number) => void
+    onTrainCrash?: (trainA: Train, trainB: Train, tx: number, ty: number) => void,
+    tunnelGrid?: TunnelGrid
   ): void {
     const count = this.trains.length;
     if (count < 2) return;
@@ -1326,7 +1505,9 @@ export class TrainSystem {
             const dz = carA.z - carB.z;
             if (dx * dx + dz * dz >= CRASH_RADIUS_SQ) continue;
             if (Math.abs(carA.elev - carB.elev) > 0.65) continue;
-            if (!areCarsOnCollidingTrack(carA, carB, railGrid, signalGrid)) continue;
+            if (!areCarsOnCollidingTrack(carA, carB, railGrid, signalGrid, tunnelGrid)) {
+              continue;
+            }
 
             hitCarA = carA;
             hitCarB = carB;
@@ -1399,7 +1580,8 @@ export class TrainSystem {
   private reverseTrainInPlace(
     train: Train,
     terrain: TerrainGrid,
-    bridgeGrid: BridgeGrid
+    bridgeGrid: BridgeGrid,
+    tunnelGrid?: TunnelGrid
   ): void {
     if (train.cars.length > 1 && train.trail.length > 0) {
       const tailSample = this.getTailSample(train) ?? train.trail[0];
@@ -1409,6 +1591,10 @@ export class TrainSystem {
       train.enterEdge = tailSample.exitEdge;
       train.exitEdge = tailSample.enterEdge;
       train.progress = Math.max(0.08, Math.min(0.92, 1 - tailSample.progress));
+      train.activeTunnelId =
+        tailSample.tunnelId ??
+        tunnelGrid?.getPortalAt(train.tx, train.ty)?.tunnel.id ??
+        null;
 
       const reversedCars = [...train.cars]
         .reverse()
@@ -1418,17 +1604,21 @@ export class TrainSystem {
       const newTrail: TrailSample[] = [];
       for (let i = reversedCars.length - 1; i >= 0; i--) {
         const c = reversedCars[i];
+        const carTx = Math.floor(c.x);
+        const carTy = Math.floor(c.z);
+        const carTun = tunnelGrid?.getTunnelAtElevation(carTx, carTy, c.elev);
         newTrail.push({
           dist: baseDist - i * CAR_SPACING,
           x: c.x,
           elev: c.elev,
           z: c.z,
           yaw: c.yaw,
-          tx: train.tx,
-          ty: train.ty,
+          tx: i === 0 ? train.tx : carTx,
+          ty: i === 0 ? train.ty : carTy,
           enterEdge: train.enterEdge,
           exitEdge: train.exitEdge,
-          progress: train.progress
+          progress: train.progress,
+          tunnelId: carTun ? carTun.id : null
         });
       }
       train.trail = newTrail;
@@ -1441,6 +1631,12 @@ export class TrainSystem {
     train.exitEdge = oldEnter;
     train.progress = 1 - train.progress;
 
+    const tunnelElev = resolveActiveTunnelElev(
+      train.tx,
+      train.ty,
+      train.activeTunnelId,
+      tunnelGrid
+    );
     const pose = evaluatePoseOnTile(
       train.tx,
       train.ty,
@@ -1448,7 +1644,8 @@ export class TrainSystem {
       train.exitEdge,
       train.progress,
       terrain,
-      bridgeGrid
+      bridgeGrid,
+      tunnelElev
     );
     train.trail = [
       {
@@ -1458,7 +1655,8 @@ export class TrainSystem {
         ty: train.ty,
         enterEdge: train.enterEdge,
         exitEdge: train.exitEdge,
-        progress: train.progress
+        progress: train.progress,
+        tunnelId: train.activeTunnelId
       }
     ];
     train.cars = [pose];
@@ -1467,8 +1665,15 @@ export class TrainSystem {
   private updateCarPoses(
     train: Train,
     terrain: TerrainGrid,
-    bridgeGrid: BridgeGrid
+    bridgeGrid: BridgeGrid,
+    tunnelGrid?: TunnelGrid
   ): void {
+    const tunnelElev = resolveActiveTunnelElev(
+      train.tx,
+      train.ty,
+      train.activeTunnelId,
+      tunnelGrid
+    );
     const headPose = evaluatePoseOnTile(
       train.tx,
       train.ty,
@@ -1476,7 +1681,8 @@ export class TrainSystem {
       train.exitEdge,
       train.progress,
       terrain,
-      bridgeGrid
+      bridgeGrid,
+      tunnelElev
     );
 
     const sample: TrailSample = {
@@ -1486,7 +1692,8 @@ export class TrainSystem {
       ty: train.ty,
       enterEdge: train.enterEdge,
       exitEdge: train.exitEdge,
-      progress: train.progress
+      progress: train.progress,
+      tunnelId: train.activeTunnelId
     };
 
     const lastSample = train.trail[train.trail.length - 1];
