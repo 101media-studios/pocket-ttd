@@ -611,13 +611,13 @@ function previewCorner(cx: number, cy: number): void {
   const delta: 1 | -1 = toolMode === 'raise' ? 1 : -1;
   const plan = terrainGrid.planTerraformCorner(cx, cy, delta);
 
-  const plannedCorners = new Map<number, number>();
+  const changedCorners = new Set<number>();
   const cornerStride = terrainGrid.width + 1;
   for (const ch of plan.changes) {
-    plannedCorners.set(ch.cy * cornerStride + ch.cx, ch.newHeight);
+    changedCorners.add(ch.cy * cornerStride + ch.cx);
   }
-  const getPlannedCorner = (x: number, y: number, fallback: number): number =>
-    plannedCorners.get(y * cornerStride + x) ?? fallback;
+  const getPlannedCorner = (x: number, y: number, currentH: number): number =>
+    changedCorners.has(y * cornerStride + x) ? currentH + delta : currentH;
 
   let blockReason: 'track' | 'building' | 'tunnel' | null = null;
   let treeCost = 0;
