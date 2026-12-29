@@ -1,5 +1,6 @@
 import { getTreeSpeciesByCode, TREE_SPECIES } from '../../data/trees';
 import { TerrainGrid } from './TerrainGrid';
+import { ECONOMY } from '../../data/economy';
 
 function hashTile(x: number, y: number, seed: number): number {
   let n = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 1442695041);
@@ -55,7 +56,7 @@ export class TreeSystem {
     if (!this.hasTrees(tx, ty)) return 0;
     const idx = this.getIndex(tx, ty);
     const species = getTreeSpeciesByCode(this.treeType[idx]);
-    return (species?.clearCost ?? 20) * this.treeCount[idx];
+    return (species?.clearCost ?? ECONOMY.terrain.clearTree) * this.treeCount[idx];
   }
 
   public clearTile(tx: number, ty: number): number {
