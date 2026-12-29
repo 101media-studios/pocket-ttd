@@ -1,0 +1,281 @@
+import { BridgeGrid, type BridgeSpan } from '../world/BridgeGrid';
+import { TerrainGrid } from '../world/TerrainGrid';
+import { TreeSystem } from '../world/TreeSystem';
+import {
+  RailGrid,
+  TRACK_NE,
+  TRACK_NW,
+  TRACK_SE,
+  TRACK_SW,
+  TRACK_X,
+  TRACK_Y,
+  type TrackBit
+} from './RailGrid';
+
+export const TRACK_TILE_COST = 60;
+export const WOOD_BRIDGE_TILE_COST = 180;
+const MAX_BRIDGE_LENGTH = 16;
+
+type EdgeDir = 'N' | 'E' | 'S' | 'W';
+
+export interface PlannedTrackTile {
+  tx: number;
+  ty: number;
+  bit: TrackBit;
+  alreadyBuilt: boolean;
+}
+
+export interface RailPlan {
+  valid: boolean;
+  reason?: 'water' | 'slope' | 'bridge';
+  tracks: PlannedTrackTile[];
+  bridges: Array<Omit<BridgeSpan, 'id'>>;
+  trackCost: number;
+  bridgeCost: number;
+  treeCost: number;
+  totalCost: number;
+}
+
+function pairToTrackBit(a: EdgeDir, b: EdgeDir): TrackBit {
+  const pair = [a, b].sort().join('');
+  switch (pair) {
+    case 'EW':
+      return TRACK_X;
+    case 'NS':
+      return TRACK_Y;
+    case 'NW':
+      return TRACK_NW;
+    case 'EN':
+      return TRACK_NE;
+    case 'ES':
+      return TRACK_SE;
+    case 'SW':
+      return TRACK_SW;
+    default:
+      return TRACK_X;
+  }
+}
+
+function stepDir(fromX: number, fromY: number, toX: number, toY: number): EdgeDir {
+  if (toX > fromX) return 'E';
+  if (toX < fromX) return 'W';
+  if (toY > fromY) return 'S';
+  return 'N';
+}
+
+function oppositeDir(dir: EdgeDir): EdgeDir {
+  switch (dir) {
+    case 'N':
+      return 'S';
+    case 'S':
+      return 'N';
+    case 'E':
+      return 'W';
+    case 'W':
+      return 'E';
+  }
+}
+
+function buildOrthogonalPath(
+  sx: number,
+  sy: number,
+  ex: number,
+  ey: number
+): Array<{ tx: number; ty: number }> {
+  const path: Array<{ tx: number; ty: number }> = [{ tx: sx, ty: sy }];
+  let cx = sx;
+  let cy = sy;
+
+  while (cx !== ex) {
+    cx += cx < ex ? 1 : -1;
+    path.push({ tx: cx, ty: cy });
+  }
+  while (cy !== ey) {
+    cy += cy < ey ? 1 : -1;
+    path.push({ tx: cx, ty: cy });
+  }
+  return path;
+}
+
+function isSteepTile(grid: TerrainGrid, tx: number, ty: number): boolean {
+  const { nw, ne, se, sw } = grid.getTileCorners(tx, ty);
+  return Math.max(nw, ne, se, sw) - Math.min(nw, ne, se, sw) >= 2;
+}
+
+export function planRailRoute(
+  startX: number,
+  startY: number,
+  endX: number,
+  endY: number,
+  terrain: TerrainGrid,
+  railGrid: RailGrid,
+  bridgeGrid: BridgeGrid,
+  trees: TreeSystem
+): RailPlan {
+  const empty: RailPlan = {
+    valid: false,
+    tracks: [],
+    bridges: [],
+    trackCost: 0,
+    bridgeCost: 0,
+    treeCost: 0,
+    totalCost: 0
+  };
+
+  if (!terrain.isValidTile(startX, startY) || !terrain.isValidTile(endX, endY)) {
+    return empty;
+  }
+
+  const rawPath = buildOrthogonalPath(startX, startY, endX, endY);
+  const items: Array<{ tx: number; ty: number; bit: TrackBit; isWater: boolean }> = [];
+
+  for (let i = 0; i < rawPath.length; i++) {
+    const cur = rawPath[i];
+    let bit: TrackBit = TRACK_X;
+
+    if (rawPath.length === 1) {
+      bit = TRACK_X;
+    } else if (i === 0) {
+      const next = rawPath[1];
+      const outDir = stepDir(cur.tx, cur.ty, next.tx, next.ty);
+      bit = outDir === 'E' || outDir === 'W' ? TRACK_X : TRACK_Y;
+    } else if (i === rawPath.length - 1) {
+      const prev = rawPath[i - 1];
+      const inDir = oppositeDir(stepDir(prev.tx, prev.ty, cur.tx, cur.ty));
+      bit = inDir === 'E' || inDir === 'W' ? TRACK_X : TRACK_Y;
+    } else {
+      const prev = rawPath[i - 1];
+      const next = rawPath[i + 1];
+      const inDir = oppositeDir(stepDir(prev.tx, prev.ty, cur.tx, cur.ty));
+      const outDir = stepDir(cur.tx, cur.ty, next.tx, next.ty);
+      bit = pairToTrackBit(inDir, outDir);
+    }
+
+    items.push({
+      tx: cur.tx,
+      ty: cur.ty,
+      bit,
+      isWater: terrain.isWaterTile(cur.tx, cur.ty)
+    });
+  }
+
+  const tracks: PlannedTrackTile[] = [];
+  const bridges: Array<Omit<BridgeSpan, 'id'>> = [];
+  let trackCost = 0;
+  let bridgeCost = 0;
+  let treeCost = 0;
+  let valid = true;
+  let reason: RailPlan['reason'];
+
+  let i = 0;
+  while (i < items.length) {
+    const item = items[i];
+
+    // Check for bridgeable straight water span
+    if (item.isWater) {
+      const spanStartIdx = i;
+      while (i < items.length && items[i].isWater && items[i].bit === item.bit) {
+        i++;
+      }
+      const spanEndIdx = i - 1;
+      const spanLen = spanEndIdx - spanStartIdx + 1;
+      const isStraight = item.bit === TRACK_X || item.bit === TRACK_Y;
+
+      const hasValidAnchors =
+        isStraight &&
+        spanLen <= MAX_BRIDGE_LENGTH &&
+        spanStartIdx > 0 &&
+        spanEndIdx < items.length - 1;
+
+      if (!hasValidAnchors) {
+        valid = false;
+        reason = 'water';
+        continue;
+      }
+
+      const beforeTile = items[spanStartIdx - 1];
+      const afterTile = items[spanEndIdx + 1];
+      const elevBefore = terrain.getTileMinHeight(beforeTile.tx, beforeTile.ty);
+      const elevAfter = terrain.getTileMinHeight(afterTile.tx, afterTile.ty);
+
+      let bridgeBlocked = false;
+      for (let k = spanStartIdx; k <= spanEndIdx; k++) {
+        if (bridgeGrid.hasBridgeAt(items[k].tx, items[k].ty)) {
+          bridgeBlocked = true;
+          break;
+        }
+      }
+
+      if (bridgeBlocked) {
+        valid = false;
+        reason = 'bridge';
+        continue;
+      }
+
+      bridges.push({
+        mode: 'rail',
+        axis: item.bit === TRACK_X ? 'x' : 'y',
+        era: 'wood',
+        startX: items[spanStartIdx].tx,
+        startY: items[spanStartIdx].ty,
+        endX: items[spanEndIdx].tx,
+        endY: items[spanEndIdx].ty,
+        elevation: Math.max(2, Math.min(elevBefore, elevAfter))
+      });
+      bridgeCost += spanLen * WOOD_BRIDGE_TILE_COST;
+      continue;
+    }
+
+    if (isSteepTile(terrain, item.tx, item.ty)) {
+      valid = false;
+      reason = 'slope';
+    } else if (bridgeGrid.hasBridgeAt(item.tx, item.ty)) {
+      valid = false;
+      reason = 'bridge';
+    }
+
+    const alreadyBuilt = railGrid.hasTrack(item.tx, item.ty, item.bit);
+    tracks.push({
+      tx: item.tx,
+      ty: item.ty,
+      bit: item.bit,
+      alreadyBuilt
+    });
+
+    if (!alreadyBuilt) {
+      trackCost += TRACK_TILE_COST;
+      treeCost += trees.getClearCost(item.tx, item.ty);
+    }
+    i++;
+  }
+
+  return {
+    valid,
+    reason,
+    tracks,
+    bridges,
+    trackCost,
+    bridgeCost,
+    treeCost,
+    totalCost: trackCost + bridgeCost + treeCost
+  };
+}
+
+export function applyRailPlan(
+  plan: RailPlan,
+  railGrid: RailGrid,
+  bridgeGrid: BridgeGrid,
+  trees: TreeSystem
+): void {
+  if (!plan.valid) return;
+
+  for (const t of plan.tracks) {
+    if (!t.alreadyBuilt) {
+      trees.clearTile(t.tx, t.ty);
+      railGrid.addTrack(t.tx, t.ty, t.bit);
+    }
+  }
+  for (const b of plan.bridges) {
+    bridgeGrid.addSpan(b);
+  }
+}
