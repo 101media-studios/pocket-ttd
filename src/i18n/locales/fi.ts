@@ -25,8 +25,9 @@ export const fi: TranslationDict = {
     blockedFlat: 'Vaatii tasaisen vapaan maan',
     nothingToDemolish: 'Ei purettavaa',
     protectedStructure: 'Teollisuutta ei voi purkaa',
-    tileInfo: 'Ruutu ({x}, {y}) · Korkeus {h}'
+    tileInfo: 'Ruutu ({x}, {y}) · Korkeus {h}',
     buyTrain: 'Osta höyryjuna',
+    fi.ts: blockedBuilding: 'Rakennus tiellä',
   },
   tools: {
     inspect: 'Tutki',
@@ -36,7 +37,8 @@ export const fi: TranslationDict = {
     demolish: 'Pura',
     terraform: 'Maansiirto',
     signal: 'Opastin',
-    finance: 'Talous'
+    finance: 'Talous',
+    fi.ts: track: 'Rata',
   },
   terrain: {
     water: 'Vesi',
