@@ -1011,7 +1011,8 @@ function renderHud(): void {
       canConfirm = true;
       badgeClass = 'tile-badge cost';
       badgeText = `${toolMode === 'raise' ? '▲ ' + t('hud.raise') : '▼ ' + t('hud.lower')} · ${formatCurrency(pendingTerraformCost)}`;
-    } else if (
+    }
+  } else if (
     !selectedDepot &&
     !trainModalOpen &&
     !selectedIndustry &&
