@@ -1,10 +1,19 @@
+import { ECONOMY } from '../../data/economy';
 import { BridgeGrid } from '../world/BridgeGrid';
 import { TerrainGrid } from '../world/TerrainGrid';
 import { TreeSystem } from '../world/TreeSystem';
-import { RailGrid, TRACK_X, TRACK_Y } from './RailGrid';
-import { ECONOMY } from '../../data/economy';
+import {
+  RailGrid,
+  TRACK_NE,
+  TRACK_NW,
+  TRACK_SE,
+  TRACK_SW,
+  TRACK_X,
+  TRACK_Y
+} from './RailGrid';
 
 export type BuildingAxis = 'x' | 'y';
+export type DepotDir = 'N' | 'E' | 'S' | 'W';
 
 export const MIN_STATION_LENGTH = 1;
 export const MAX_STATION_LENGTH = 6;
@@ -35,10 +44,23 @@ export interface StationPlan {
 
 export interface Depot {
   id: number;
-  axis: BuildingAxis;
+  dir: DepotDir;
   tx: number;
   ty: number;
   elevation: number;
+}
+
+export function getDepotFrontTile(tx: number, ty: number, dir: DepotDir): [number, number] {
+  switch (dir) {
+    case 'N':
+      return [tx, ty - 1];
+    case 'S':
+      return [tx, ty + 1];
+    case 'E':
+      return [tx + 1, ty];
+    case 'W':
+      return [tx - 1, ty];
+  }
 }
 
 export class StationGrid {
@@ -166,21 +188,43 @@ export class StationGrid {
         const tx = finalStartX + dx;
         const ty = finalStartY + dy;
 
-        if (!terrain.isValidTile(tx, ty)) return { ...invalid, startX: finalStartX, startY: finalStartY, length: finalLength, platforms: finalPlatforms };
-        if (terrain.isWaterTile(tx, ty)) return { ...invalid, startX: finalStartX, startY: finalStartY, length: finalLength, platforms: finalPlatforms };
-        if (terrain.getSlopeMask(tx, ty) !== 0) return { ...invalid, startX: finalStartX, startY: finalStartY, length: finalLength, platforms: finalPlatforms };
-        if (terrain.getTileMinHeight(tx, ty) !== baseElev) return { ...invalid, startX: finalStartX, startY: finalStartY, length: finalLength, platforms: finalPlatforms };
-        if (bridgeGrid.hasBridgeAt(tx, ty)) return { ...invalid, startX: finalStartX, startY: finalStartY, length: finalLength, platforms: finalPlatforms };
+        if (
+          !terrain.isValidTile(tx, ty) ||
+          terrain.isWaterTile(tx, ty) ||
+          terrain.getSlopeMask(tx, ty) !== 0 ||
+          terrain.getTileMinHeight(tx, ty) !== baseElev ||
+          bridgeGrid.hasBridgeAt(tx, ty)
+        ) {
+          return {
+            ...invalid,
+            startX: finalStartX,
+            startY: finalStartY,
+            length: finalLength,
+            platforms: finalPlatforms
+          };
+        }
 
         const existingStation = this.getStationAt(tx, ty);
         if (existingStation) {
           if (mergeTarget && existingStation.id === mergeTarget.id) {
-            continue; // Already part of the station we are expanding
+            continue;
           }
-          return { ...invalid, startX: finalStartX, startY: finalStartY, length: finalLength, platforms: finalPlatforms };
+          return {
+            ...invalid,
+            startX: finalStartX,
+            startY: finalStartY,
+            length: finalLength,
+            platforms: finalPlatforms
+          };
         }
         if (this.getDepotAt(tx, ty)) {
-          return { ...invalid, startX: finalStartX, startY: finalStartY, length: finalLength, platforms: finalPlatforms };
+          return {
+            ...invalid,
+            startX: finalStartX,
+            startY: finalStartY,
+            length: finalLength,
+            platforms: finalPlatforms
+          };
         }
 
         newTileCount++;
@@ -199,7 +243,7 @@ export class StationGrid {
       platforms: finalPlatforms,
       elevation: baseElev,
       newTileCount,
-      totalCost: newTileCount * ECONOMY.rail.stationTile    
+      totalCost: newTileCount * ECONOMY.rail.stationTile
     };
   }
 
@@ -283,10 +327,13 @@ export class StationGrid {
     return true;
   }
 
+  /**
+   * Places a depot facing `dir` and auto-connects its door to any existing track in front of it.
+   */
   public placeDepot(
     tx: number,
     ty: number,
-    axis: BuildingAxis,
+    dir: DepotDir,
     terrain: TerrainGrid,
     railGrid: RailGrid,
     trees: TreeSystem
@@ -295,7 +342,7 @@ export class StationGrid {
     const elevation = terrain.getTileMinHeight(tx, ty);
     const depot: Depot = {
       id,
-      axis,
+      dir,
       tx,
       ty,
       elevation
@@ -303,7 +350,47 @@ export class StationGrid {
     this.depots.set(id, depot);
     this.tileToDepot[ty * this.width + tx] = id;
     trees.clearTile(tx, ty);
-    railGrid.addTrack(tx, ty, axis === 'x' ? TRACK_X : TRACK_Y);
+    railGrid.addTrack(tx, ty, dir === 'E' || dir === 'W' ? TRACK_X : TRACK_Y);
+
+    // Auto-connect to existing track on the tile directly in front of the depot door
+    const [fx, fy] = getDepotFrontTile(tx, ty, dir);
+    if (railGrid.isValid(fx, fy) && railGrid.hasTrack(fx, fy)) {
+      const mask = railGrid.getBits(fx, fy);
+      if (dir === 'N') {
+        // Entering front tile from its South edge
+        if (mask & TRACK_X) {
+          railGrid.addTrack(fx, fy, TRACK_SE);
+          railGrid.addTrack(fx, fy, TRACK_SW);
+        } else if (!(mask & TRACK_Y)) {
+          railGrid.addTrack(fx, fy, TRACK_Y);
+        }
+      } else if (dir === 'S') {
+        // Entering front tile from its North edge
+        if (mask & TRACK_X) {
+          railGrid.addTrack(fx, fy, TRACK_NE);
+          railGrid.addTrack(fx, fy, TRACK_NW);
+        } else if (!(mask & TRACK_Y)) {
+          railGrid.addTrack(fx, fy, TRACK_Y);
+        }
+      } else if (dir === 'E') {
+        // Entering front tile from its West edge
+        if (mask & TRACK_Y) {
+          railGrid.addTrack(fx, fy, TRACK_NW);
+          railGrid.addTrack(fx, fy, TRACK_SW);
+        } else if (!(mask & TRACK_X)) {
+          railGrid.addTrack(fx, fy, TRACK_X);
+        }
+      } else if (dir === 'W') {
+        // Entering front tile from its East edge
+        if (mask & TRACK_Y) {
+          railGrid.addTrack(fx, fy, TRACK_NE);
+          railGrid.addTrack(fx, fy, TRACK_SE);
+        } else if (!(mask & TRACK_X)) {
+          railGrid.addTrack(fx, fy, TRACK_X);
+        }
+      }
+    }
+
     return depot;
   }
 
@@ -311,7 +398,10 @@ export class StationGrid {
     const depot = this.depots.get(id);
     if (!depot) return false;
     this.depots.delete(id);
-    if (this.isValid(depot.tx, depot.ty) && this.tileToDepot[depot.ty * this.width + depot.tx] === id) {
+    if (
+      this.isValid(depot.tx, depot.ty) &&
+      this.tileToDepot[depot.ty * this.width + depot.tx] === id
+    ) {
       this.tileToDepot[depot.ty * this.width + depot.tx] = 0;
     }
     return true;
