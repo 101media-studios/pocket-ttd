@@ -11,9 +11,30 @@ export interface CargoEconomySpec {
   decayPerDay: number;
 }
 
+export interface IndustryEconomySpec {
+  fundCost: number;
+  /** Produced units per month for primary industries */
+  baseMonthlyOutput: number;
+  /** Output units generated per 1 unit of input cargo for processing industries */
+  inputMultiplier: number;
+}
+
+export interface TownStructureEconomySpec {
+  cost: number;
+  upkeepPerYear: number;
+  passengerMultiplier: number;
+  mailMultiplier: number;
+  monthlyGrowthBonus: number;
+}
+
 export const ECONOMY = {
   startingCash: 18400,
+  maxLoan: 30000,
+  loanStep: 2000,
+  loanInterestRateAnnual: 0.06,
   sellRefundRatio: 0.75,
+  /** Real-time seconds per in-game month at 1x speed */
+  secondsPerMonthAt1x: 15,
 
   rail: {
     trackTile: 60,
@@ -35,7 +56,9 @@ export const ECONOMY = {
     railTile: 25,
     bridgeTile: 40,
     station: 120,
-    depot: 90
+    depot: 90,
+    townHouse: 220,
+    playerTownStructure: 140
   },
 
   /** All vehicle purchase & annual maintenance costs keyed by VehicleDef.id */
@@ -59,15 +82,54 @@ export const ECONOMY = {
     goods: { baseRate: 18, graceDays: 10, decayPerDay: 0.014 }
   } satisfies Record<CargoId, CargoEconomySpec>,
 
-  /** Ready for Phase 5+: player-built town entertainment/civic structures & industry funding */
+  /** Modular industry production & funding balance keyed by IndustryDef.id */
+  industries: {
+    forest: { fundCost: 9000, baseMonthlyOutput: 36, inputMultiplier: 0 },
+    sawmill: { fundCost: 11000, baseMonthlyOutput: 0, inputMultiplier: 0.85 },
+    coal_mine: { fundCost: 10500, baseMonthlyOutput: 40, inputMultiplier: 0 },
+    power_plant: { fundCost: 12500, baseMonthlyOutput: 0, inputMultiplier: 0 }
+  } satisfies Record<string, IndustryEconomySpec>,
+
+  /** Town passenger/mail generation & growth balance */
+  towns: {
+    passengersPerPopMonthly: 0.14,
+    mailPerPopMonthly: 0.06,
+    baseMonthlyPopGrowth: 4,
+    maxTownRadius: 7
+  },
+
+  /** Player-built town civic & entertainment buildings keyed by PlayerTownStructureDef.id */
   townStructures: {
-    park: { cost: 600, upkeepPerYear: 40, passengerBoost: 1.1 },
-    cinema: { cost: 1400, upkeepPerYear: 110, passengerBoost: 1.25 },
-    hotel: { cost: 2400, upkeepPerYear: 190, passengerBoost: 1.4 }
-  }
+    park: {
+      cost: 600,
+      upkeepPerYear: 40,
+      passengerMultiplier: 1.12,
+      mailMultiplier: 1.05,
+      monthlyGrowthBonus: 2
+    },
+    cinema: {
+      cost: 1400,
+      upkeepPerYear: 110,
+      passengerMultiplier: 1.28,
+      mailMultiplier: 1.1,
+      monthlyGrowthBonus: 4
+    },
+    hotel: {
+      cost: 2400,
+      upkeepPerYear: 190,
+      passengerMultiplier: 1.45,
+      mailMultiplier: 1.2,
+      monthlyGrowthBonus: 7
+    }
+  } satisfies Record<string, TownStructureEconomySpec>
 } as const;
 
 const VEHICLE_PRICES = ECONOMY.vehicles as Record<string, VehiclePriceSpec | undefined>;
+const INDUSTRY_ECON = ECONOMY.industries as Record<string, IndustryEconomySpec | undefined>;
+const TOWN_STRUCT_ECON = ECONOMY.townStructures as Record<
+  string,
+  TownStructureEconomySpec | undefined
+>;
 
 export function getVehicleCost(vehicleId: string): number {
   return VEHICLE_PRICES[vehicleId]?.cost ?? 0;
@@ -75,6 +137,32 @@ export function getVehicleCost(vehicleId: string): number {
 
 export function getVehicleRunningCost(vehicleId: string): number {
   return VEHICLE_PRICES[vehicleId]?.runningCostPerYear ?? 0;
+}
+
+export function getCargoEconomy(cargoId: CargoId): CargoEconomySpec {
+  return ECONOMY.cargos[cargoId];
+}
+
+export function getIndustryEconomy(industryId: string): IndustryEconomySpec {
+  return (
+    INDUSTRY_ECON[industryId] ?? {
+      fundCost: 10000,
+      baseMonthlyOutput: 24,
+      inputMultiplier: 0
+    }
+  );
+}
+
+export function getTownStructureEconomy(structureId: string): TownStructureEconomySpec {
+  return (
+    TOWN_STRUCT_ECON[structureId] ?? {
+      cost: 1000,
+      upkeepPerYear: 60,
+      passengerMultiplier: 1.1,
+      mailMultiplier: 1.05,
+      monthlyGrowthBonus: 2
+    }
+  );
 }
 
 export function getSellRefund(purchaseCost: number): number {
