@@ -20,6 +20,7 @@ export const en = {
     blockedSlope: 'Slope too steep',
     blockedWater: 'Cannot cross water here',
     blockedBridge: 'Blocked by bridge',
+    blockedTunnel: 'Tunnel underneath',
     blockedFlat: 'Requires flat empty land',
     blockedOutsideTown: 'Must build near a town',
     blockedTownLimit: 'Max built in this town',
@@ -35,11 +36,22 @@ export const en = {
     town: 'Civic',
     station: 'Station',
     depot: 'Depot',
+    tunnel: 'Tunnel',
     demolish: 'Demolish',
     terraform: 'Terraform',
     signal: 'Signal',
     finance: 'Finance',
     track: 'Track'
+  },
+  tunnels: {
+    needSlope: 'Tap a straight hillside slope to bore a tunnel',
+    noExit: 'No matching opposite slope on the other side of the hill',
+    tooLong: 'Tunnel is too long',
+    blockedPortal: 'Tunnel entrance or exit is blocked',
+    conflict: 'Intersects another tunnel',
+    trainInside: 'Train inside tunnel',
+    demolishTunnel: 'Demolish Tunnel ({len} tiles)',
+    inspectInfo: 'Rail Tunnel · {len} tiles · Elev {h}'
   },
   signals: {
     modeTwoWay: '2-Way',
