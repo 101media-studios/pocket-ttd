@@ -104,6 +104,11 @@ export class StationGrid {
     return this.depots.get(id);
   }
 
+  public setStationName(id: number, name: string): void {
+    const station = this.stations.get(id);
+    if (station) station.name = name;
+  }
+
   public hasStructureAt(tx: number, ty: number): boolean {
     return this.getStationAt(tx, ty) !== undefined || this.getDepotAt(tx, ty) !== undefined;
   }
@@ -347,9 +352,6 @@ export class StationGrid {
     return true;
   }
 
-  /**
-   * Places a depot facing `dir` and auto-connects its door to any existing track in front of it.
-   */
   public placeDepot(
     tx: number,
     ty: number,
@@ -372,7 +374,6 @@ export class StationGrid {
     trees.clearTile(tx, ty);
     railGrid.addTrack(tx, ty, dir === 'E' || dir === 'W' ? TRACK_X : TRACK_Y);
 
-    // Auto-connect to existing track on the tile directly in front of the depot door
     const [fx, fy] = getDepotFrontTile(tx, ty, dir);
     if (railGrid.isValid(fx, fy) && railGrid.hasTrack(fx, fy)) {
       const mask = railGrid.getBits(fx, fy);
