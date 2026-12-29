@@ -5,6 +5,7 @@ import {
   getIndustryDef,
   type IndustryDef
 } from '../../data/industries';
+import { getMapScaleBalance, WORLD_GEN } from '../../data/worldGen';
 import { TerrainGrid } from '../world/TerrainGrid';
 import { TreeSystem } from '../world/TreeSystem';
 
@@ -76,10 +77,10 @@ export class IndustrySystem {
         const ty = startY + dy;
         if (!terrain.isValidTile(tx, ty)) return false;
         if (this.hasIndustryAt(tx, ty)) return false;
-        if (isBlockedTile?.(tx, ty)) return false;
 
-        // Footprint tiles themselves must be flat dry land at identical elevation
+        // Footprint tiles must be flat dry land and free of other buildings
         if (dx >= 0 && dx < def.width && dy >= 0 && dy < def.height) {
+          if (isBlockedTile?.(tx, ty)) return false;
           if (terrain.isWaterTile(tx, ty)) return false;
           if (terrain.getSlopeMask(tx, ty) !== 0) return false;
           if (terrain.getTileMinHeight(tx, ty) !== baseElev) return false;
@@ -145,31 +146,35 @@ export class IndustrySystem {
     const available = getAvailableIndustries(year);
     if (available.length === 0) return;
 
-    const scaleFactor = Math.max(1, Math.round((this.width * this.height) / (96 * 96)));
-    const copiesPerType = Math.min(4, Math.max(1, scaleFactor));
+    const scale = getMapScaleBalance(this.width);
+    const copiesPerType = scale.industriesPerType;
+    const cfg = WORLD_GEN.industries;
 
     let step = 1;
-    for (const def of available) {
-      let placed = 0;
-      for (let attempt = 0; attempt < 260 && placed < copiesPerType; attempt++) {
-        const tx = 4 + Math.floor(hashRand(seed, step++) * (this.width - def.width - 8));
-        const ty = 4 + Math.floor(hashRand(seed, step++) * (this.height - def.height - 8));
+    // Interleave rounds across industry types so every type gets fair map spots
+    for (let round = 0; round < copiesPerType; round++) {
+      for (const def of available) {
+        for (let attempt = 0; attempt < cfg.maxPlacementAttempts; attempt++) {
+          const spanX = Math.max(1, this.width - def.width - cfg.borderMargin * 2);
+          const spanY = Math.max(1, this.height - def.height - cfg.borderMargin * 2);
+          const tx = cfg.borderMargin + Math.floor(hashRand(seed, step++) * spanX);
+          const ty = cfg.borderMargin + Math.floor(hashRand(seed, step++) * spanY);
 
-        if (!this.canPlaceIndustry(def, tx, ty, terrain, isBlockedTile)) continue;
+          if (!this.canPlaceIndustry(def, tx, ty, terrain, isBlockedTile)) continue;
 
-        // Keep industries reasonably spaced apart
-        let tooClose = false;
-        for (const other of this.industries.values()) {
-          const dist = Math.abs(other.tx - tx) + Math.abs(other.ty - ty);
-          if (dist < 14) {
-            tooClose = true;
-            break;
+          let tooClose = false;
+          for (const other of this.industries.values()) {
+            const dist = Math.abs(other.tx - tx) + Math.abs(other.ty - ty);
+            if (dist < cfg.minSpacing) {
+              tooClose = true;
+              break;
+            }
           }
-        }
-        if (tooClose) continue;
+          if (tooClose) continue;
 
-        this.placeIndustry(def, tx, ty, terrain, trees);
-        placed++;
+          this.placeIndustry(def, tx, ty, terrain, trees);
+          break;
+        }
       }
     }
   }
