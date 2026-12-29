@@ -23,6 +23,8 @@ export const fi: TranslationDict = {
     blockedWater: 'Vettä ei voi ylittää tästä',
     blockedBridge: 'Silta tiellä',
     blockedFlat: 'Vaatii tasaisen vapaan maan',
+    blockedOutsideTown: 'Rakennettava kaupungin lähelle',
+    blockedTownLimit: 'Kaupungin enimmäismäärä täynnä',
     nothingToDemolish: 'Ei purettavaa',
     protectedStructure: 'Teollisuutta ei voi purkaa',
     tileInfo: 'Ruutu ({x}, {y}) · Korkeus {h}',
@@ -31,6 +33,7 @@ export const fi: TranslationDict = {
   tools: {
     inspect: 'Tutki',
     rail: 'Kisko',
+    town: 'Palvelut',
     station: 'Asema',
     depot: 'Varikko',
     demolish: 'Pura',
@@ -65,6 +68,27 @@ export const fi: TranslationDict = {
     mailVan: 'Postivaunu',
     goodsBoxcar: 'Umpitavaravaunu',
     loggingTruck1935: '1935 Tukki-auto'
+  },
+  industries: {
+    forest: 'Talousmetsä',
+    sawmill: 'Saha',
+    coalMine: 'Hiilikaivos',
+    powerPlant: 'Voimalaitos',
+    accepts: 'Vastaanottaa',
+    production: 'Tuotanto & varasto',
+    none: 'Ei mitään',
+    monthlyOutput: '{n} / kk',
+    powerSinkHint: 'Kuluttaa toimitettua hiiltä alueen sähköistykseen.'
+  },
+  towns: {
+    park: 'Kaupunginpuisto',
+    cinema: 'Elokuvateatteri',
+    hotel: 'Hotelli',
+    pop: '{n} as.',
+    mo: 'kk',
+    builtServices: 'Rakennetut palvelut & viihde',
+    buildNewService: 'Rakenna viihde- tai palvelurakennus',
+    noStructuresYet: 'Ei vielä omia rakennuksia. Lisää alta kasvattaaksesi matkustajia ja kaupunkia.'
   },
   depot: {
     title: 'Veturivarikko',
