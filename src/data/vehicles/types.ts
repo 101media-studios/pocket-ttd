@@ -31,18 +31,13 @@ export interface VehicleDef {
   nameKey: VehicleNameKey;
   introYear: number;
   retireYear: number;
-  cost: number;
-  runningCostPerYear: number;
   weightTons: number;
   /** Tiles per second at 1x simulation speed */
   maxSpeed: number;
-  /** Only for engines */
   traction?: TractionType;
   powerHp?: number;
-  /** Only for cargo-carrying wagons or road trucks/buses */
   cargoType?: CargoId;
   capacity?: number;
-  /** Procedural 3D mesh template + accent color */
   visualKind: VehicleVisualKind;
   accentColor: number;
 }
