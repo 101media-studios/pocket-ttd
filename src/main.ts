@@ -78,6 +78,7 @@ import { TouchController } from './ui/TouchController';
 import {
   formatTrainLiveStatus,
   formatTrainLiveUpkeep,
+  isTrainDeadlocked,
   renderTrainSheetHtml
 } from './ui/TrainModal';
 
@@ -308,9 +309,11 @@ let selectedIndustry: IndustryInstance | null = null;
 let selectedStation: Station | null = null;
 let selectedTown: Town | null = null;
 
-// Delivery revenue toast state
+// Toast banners state
 let revenueToastText: string | null = null;
 let revenueToastTimer = 0;
+let crashToastText: string | null = null;
+let crashToastTimer = 0;
 
 // Live UI tracking
 let lastStationWaiting = -1;
@@ -319,6 +322,7 @@ let lastObservedInDepot = false;
 let lastObservedCargoTotal = -1;
 let lastObservedStalled = false;
 let lastObservedWaitingSignal = false;
+let lastObservedDeadlock = false;
 let lastObservedCrashed = false;
 let lastObservedTrainCount = 0;
 
@@ -424,6 +428,11 @@ function openTrainModal(trainId?: number): void {
 function showRevenueToast(amount: number): void {
   revenueToastText = `💰 ${t('finance.deliveredToast', { amount: formatCurrency(amount) })}`;
   revenueToastTimer = 2.6;
+}
+
+function showCrashToast(nameA: string, nameB: string): void {
+  crashToastText = `💥 ${t('orders.crashToast', { a: nameA, b: nameB })}`;
+  crashToastTimer = 4.8;
 }
 
 function previewBuilding(tx: number, ty: number): void {
@@ -704,6 +713,8 @@ function rebuildMap(newSeed: number): void {
   finance.reset(currentYear);
   revenueToastText = null;
   revenueToastTimer = 0;
+  crashToastText = null;
+  crashToastTimer = 0;
 
   scene.remove(terrainMesh.group, treeMesh.group);
   terrainMesh.dispose();
@@ -1055,6 +1066,13 @@ function renderHud(): void {
   const allTrains = trainSystem.getAllTrains();
   lastObservedTrainCount = allTrains.length;
 
+  if (selectedTrainId !== null && !trainSystem.getTrainById(selectedTrainId)) {
+    selectedTrainId = allTrains[0]?.id ?? null;
+    if (selectedTrainId === null) {
+      orderPickMode = false;
+    }
+  }
+
   let badgeText = '';
   let badgeClass = 'tile-badge hidden';
   let showConfirmBar = false;
@@ -1338,6 +1356,9 @@ function renderHud(): void {
       <button id="btn-lang" class="hud-btn">${locale.toUpperCase()}</button>
     </div>
 
+    <div id="crash-toast" class="crash-toast ${crashToastText ? '' : 'hidden'}">
+      ${crashToastText ?? ''}
+    </div>
     <div id="revenue-toast" class="revenue-toast ${revenueToastText ? '' : 'hidden'}">
       ${revenueToastText ?? ''}
     </div>
@@ -1738,6 +1759,15 @@ function animate(now: number): void {
     }
   }
 
+  if (crashToastTimer > 0) {
+    crashToastTimer -= dt;
+    if (crashToastTimer <= 0) {
+      crashToastTimer = 0;
+      crashToastText = null;
+      document.getElementById('crash-toast')?.classList.add('hidden');
+    }
+  }
+
   const simDt = dt * SPEEDS[speedIndex];
   if (simDt > 0) {
     monthTimer += simDt;
@@ -1764,7 +1794,8 @@ function animate(now: number): void {
       showRevenueToast(revenue);
       renderHud();
     },
-    () => {
+    (trA, trB) => {
+      showCrashToast(trA.name, trB.name);
       crashOccurredThisFrame = true;
     }
   );
@@ -1814,12 +1845,14 @@ function animate(now: number): void {
     const tr = trainSystem.getTrainById(selectedTrainId);
     if (tr) {
       const cargoTotal = tr.wagons.reduce((sum, w) => sum + w.cargoAmount, 0);
+      const deadlocked = isTrainDeadlocked(tr);
       if (
         tr.currentOrderIndex !== lastObservedOrderIdx ||
         tr.inDepot !== lastObservedInDepot ||
         cargoTotal !== lastObservedCargoTotal ||
         tr.stalledOnHill !== lastObservedStalled ||
         tr.waitingAtSignal !== lastObservedWaitingSignal ||
+        deadlocked !== lastObservedDeadlock ||
         tr.crashed !== lastObservedCrashed
       ) {
         lastObservedOrderIdx = tr.currentOrderIndex;
@@ -1827,6 +1860,7 @@ function animate(now: number): void {
         lastObservedCargoTotal = cargoTotal;
         lastObservedStalled = tr.stalledOnHill;
         lastObservedWaitingSignal = tr.waitingAtSignal;
+        lastObservedDeadlock = deadlocked;
         lastObservedCrashed = tr.crashed;
         renderHud();
       } else {
