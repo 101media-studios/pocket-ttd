@@ -1,6 +1,7 @@
 import { ECONOMY } from '../../data/economy';
 import { BridgeGrid } from '../world/BridgeGrid';
 import { TerrainGrid } from '../world/TerrainGrid';
+import type { TunnelGrid } from '../world/TunnelGrid';
 import {
   RailGrid,
   TRACK_NE,
@@ -60,8 +61,12 @@ export function sampleTrackElev(
   tx: number,
   ty: number,
   u: number,
-  v: number
+  v: number,
+  tunnelElevOverride?: number | null
 ): number {
+  if (tunnelElevOverride !== undefined && tunnelElevOverride !== null) {
+    return tunnelElevOverride;
+  }
   const bridge = bridgeGrid.getSpanAt(tx, ty);
   if (bridge) {
     return bridge.elevation + 0.12;
@@ -104,10 +109,18 @@ export function getExitsFromEdge(
   enterEdge: EdgeDir,
   railGrid: RailGrid,
   bridgeGrid: BridgeGrid,
-  stationGrid?: StationGrid
+  stationGrid?: StationGrid,
+  tunnelGrid?: TunnelGrid
 ): EdgeDir[] {
   if (!railGrid.isValid(tx, ty)) return [];
   if (stationGrid?.getDepotAt(tx, ty)) return [];
+
+  const portal = tunnelGrid?.getPortalAt(tx, ty);
+  if (portal) {
+    if (enterEdge === portal.outerEdge) return [portal.innerEdge];
+    if (enterEdge === portal.innerEdge) return [portal.outerEdge];
+    return [];
+  }
 
   const exits: EdgeDir[] = [];
   const bridge = bridgeGrid.getSpanAt(tx, ty);
@@ -216,7 +229,8 @@ function findCostToGoal(
   isGoal: (tx: number, ty: number, enterEdge: EdgeDir) => boolean,
   targetStationId: number | null,
   signalGrid?: SignalGrid,
-  ignoreTrainId?: number
+  ignoreTrainId?: number,
+  tunnelGrid?: TunnelGrid
 ): number | null {
   if (!railGrid.isValid(startTx, startTy)) return null;
   if (isGoal(startTx, startTy, startEnter)) return 0;
@@ -245,13 +259,33 @@ function findCostToGoal(
       return cur.cost;
     }
 
+    // Tunnel portal entered from outside jumps cleanly through the underground bore
+    const portal = tunnelGrid?.getPortalAt(cur.tx, cur.ty);
+    if (portal && tunnelGrid && cur.enterEdge === portal.outerEdge) {
+      const opp = tunnelGrid.getOppositePortal(portal.tunnel, cur.tx, cur.ty);
+      const [nx, ny] = stepTile(opp.tx, opp.ty, opp.outerEdge);
+      if (railGrid.isValid(nx, ny)) {
+        const nEnter = oppositeEdge(opp.outerEdge);
+        const spanCost = tunnelGrid.getSpanLength(portal.tunnel) * 1.0;
+        const nextCost = cur.cost + spanCost;
+        const nKey = ((ny * width + nx) << 2) | edgeToCode(nEnter);
+        const prevBest = bestCost.get(nKey);
+        if (prevBest === undefined || nextCost < prevBest) {
+          bestCost.set(nKey, nextCost);
+          queue.push({ tx: nx, ty: ny, enterEdge: nEnter, cost: nextCost });
+        }
+      }
+      continue;
+    }
+
     const exits = getExitsFromEdge(
       cur.tx,
       cur.ty,
       cur.enterEdge,
       railGrid,
       bridgeGrid,
-      stationGrid
+      stationGrid,
+      tunnelGrid
     );
 
     for (const exit of exits) {
@@ -301,7 +335,8 @@ export function chooseExitToStation(
   bridgeGrid: BridgeGrid,
   stationGrid: StationGrid,
   signalGrid?: SignalGrid,
-  ignoreTrainId?: number
+  ignoreTrainId?: number,
+  tunnelGrid?: TunnelGrid
 ): EdgeDir {
   if (exits.length <= 1) return exits[0];
 
@@ -341,7 +376,8 @@ export function chooseExitToStation(
       (gx, gy) => stationGrid.getStationAt(gx, gy)?.id === targetStationId,
       targetStationId,
       signalGrid,
-      ignoreTrainId
+      ignoreTrainId,
+      tunnelGrid
     );
     if (remCost !== null && localCost + remCost < bestScore) {
       bestScore = localCost + remCost;
@@ -359,7 +395,8 @@ export function chooseExitToStation(
     bridgeGrid,
     stationGrid,
     signalGrid,
-    ignoreTrainId
+    ignoreTrainId,
+    tunnelGrid
   );
 }
 
@@ -374,7 +411,8 @@ export function chooseExitToDepot(
   bridgeGrid: BridgeGrid,
   stationGrid: StationGrid,
   signalGrid?: SignalGrid,
-  ignoreTrainId?: number
+  ignoreTrainId?: number,
+  tunnelGrid?: TunnelGrid
 ): EdgeDir {
   if (exits.length <= 1) return exits[0];
 
@@ -412,7 +450,8 @@ export function chooseExitToDepot(
       },
       null,
       signalGrid,
-      ignoreTrainId
+      ignoreTrainId,
+      tunnelGrid
     );
     if (remCost !== null && localCost + remCost < bestScore) {
       bestScore = localCost + remCost;
@@ -430,14 +469,11 @@ export function chooseExitToDepot(
     bridgeGrid,
     stationGrid,
     signalGrid,
-    ignoreTrainId
+    ignoreTrainId,
+    tunnelGrid
   );
 }
 
-/**
- * Smart switch choice for orderless free-roaming trains: avoids wrong-way 1-way
- * signals and prefers branches whose block ahead is currently clear.
- */
 export function chooseFreeRoamExit(
   tx: number,
   ty: number,
@@ -447,7 +483,8 @@ export function chooseFreeRoamExit(
   bridgeGrid: BridgeGrid,
   stationGrid: StationGrid,
   signalGrid?: SignalGrid,
-  ignoreTrainId?: number
+  ignoreTrainId?: number,
+  tunnelGrid?: TunnelGrid
 ): EdgeDir {
   if (exits.length <= 1) return exits[0];
   const straightExit = oppositeEdge(enterEdge);
@@ -465,7 +502,15 @@ export function chooseFreeRoamExit(
     let penalty = exit === straightExit ? 0 : 0.25;
     const [nx, ny] = stepTile(tx, ty, exit);
     const nEnter = oppositeEdge(exit);
-    const nExits = getExitsFromEdge(nx, ny, nEnter, railGrid, bridgeGrid, stationGrid);
+    const nExits = getExitsFromEdge(
+      nx,
+      ny,
+      nEnter,
+      railGrid,
+      bridgeGrid,
+      stationGrid,
+      tunnelGrid
+    );
 
     if (nExits.length > 0) {
       const allowedNext = nExits.filter((ne) =>
@@ -507,7 +552,8 @@ export function canReachStation(
   bridgeGrid: BridgeGrid,
   stationGrid: StationGrid,
   signalGrid?: SignalGrid,
-  ignoreTrainId?: number
+  ignoreTrainId?: number,
+  tunnelGrid?: TunnelGrid
 ): boolean {
   const [nx, ny] = stepTile(fromTx, fromTy, exitEdge);
   const nEnter = oppositeEdge(exitEdge);
@@ -522,7 +568,8 @@ export function canReachStation(
     (gx, gy) => stationGrid.getStationAt(gx, gy)?.id === targetStationId,
     targetStationId,
     signalGrid,
-    ignoreTrainId
+    ignoreTrainId,
+    tunnelGrid
   );
   return cost !== null;
 }
@@ -539,7 +586,8 @@ export function findNearestReachableDepot(
   bridgeGrid: BridgeGrid,
   stationGrid: StationGrid,
   signalGrid?: SignalGrid,
-  ignoreTrainId?: number
+  ignoreTrainId?: number,
+  tunnelGrid?: TunnelGrid
 ): { depotId: number; reverseImmediately: boolean } | null {
   const depots = stationGrid.getAllDepots();
   if (depots.length === 0) return null;
@@ -569,7 +617,8 @@ export function findNearestReachableDepot(
       isThisDepot,
       null,
       signalGrid,
-      ignoreTrainId
+      ignoreTrainId,
+      tunnelGrid
     );
     if (fwdCost !== null && fwdCost < bestCost) {
       bestCost = fwdCost;
@@ -588,7 +637,8 @@ export function findNearestReachableDepot(
       isThisDepot,
       null,
       signalGrid,
-      ignoreTrainId
+      ignoreTrainId,
+      tunnelGrid
     );
     if (revCost !== null && revCost + 0.5 < bestCost) {
       bestCost = revCost + 0.5;
