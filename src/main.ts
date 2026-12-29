@@ -14,9 +14,12 @@ import {
   getVehicleCost,
   getVehicleRunningCost
 } from './data/economy';
+import { getIndustryDef } from './data/industries';
 import { getAvailableTownStructures, getPlayerTownStructureDef } from './data/towns';
 import { getVehicleDef } from './data/vehicles';
 import { IndustrySystem, type IndustryInstance } from './core/economy/IndustrySystem';
+import { formatIndustryName, formatStationName } from './core/economy/NamingSystem';
+import { StationCargoSystem } from './core/economy/StationCargoSystem';
 import {
   TownSystem,
   type Town,
@@ -31,6 +34,7 @@ import {
   type BuildingAxis,
   type Depot,
   type DepotDir,
+  type Station,
   type StationPlan
 } from './core/rail/StationGrid';
 import { TrainSystem } from './core/vehicles/TrainSystem';
@@ -52,7 +56,11 @@ import { TownMesh } from './render/TownMesh';
 import { TrainMesh } from './render/TrainMesh';
 import { TreeMesh } from './render/TreeMesh';
 import { renderDepotSheetHtml, type DepotCatalogTab } from './ui/DepotModal';
-import { renderIndustrySheetHtml, renderTownSheetHtml } from './ui/EntityInfoModal';
+import {
+  renderIndustrySheetHtml,
+  renderStationSheetHtml,
+  renderTownSheetHtml
+} from './ui/EntityInfoModal';
 import { TouchController } from './ui/TouchController';
 import { formatTrainLiveStatus, renderTrainSheetHtml } from './ui/TrainModal';
 
@@ -103,6 +111,7 @@ let bridgeGrid = new BridgeGrid(currentSize, currentSize);
 let stationGrid = new StationGrid(currentSize, currentSize);
 let townSystem = new TownSystem(currentSize, currentSize);
 let industrySystem = new IndustrySystem(currentSize, currentSize);
+const stationCargo = new StationCargoSystem();
 const trainSystem = new TrainSystem();
 
 function isExternalBuildingAt(tx: number, ty: number): boolean {
@@ -119,6 +128,44 @@ function isBlockedForWorldGrowth(tx: number, ty: number): boolean {
   );
 }
 
+function getCurrentDay(): number {
+  const dayInMonth = Math.min(
+    29,
+    Math.floor((monthTimer / ECONOMY.secondsPerMonthAt1x) * 30)
+  );
+  return currentYear * 360 + currentMonth * 30 + dayInMonth;
+}
+
+function refreshNamesAndCatchments(): void {
+  const locale = getLocale();
+  const industries = industrySystem.getAllIndustries();
+
+  for (const ind of industries) {
+    const def = getIndustryDef(ind.defId);
+    if (!def) continue;
+    industrySystem.setIndustryName(
+      ind.id,
+      formatIndustryName(ind.tx, ind.ty, ind.width, ind.height, def, townSystem, locale)
+    );
+  }
+
+  const usedStationNames = new Set<string>();
+  for (const st of stationGrid.getAllStations()) {
+    const name = formatStationName(
+      st,
+      townSystem,
+      industries,
+      getIndustryDef,
+      usedStationNames,
+      locale
+    );
+    usedStationNames.add(name);
+    stationGrid.setStationName(st.id, name);
+  }
+
+  stationCargo.refreshCatchments(stationGrid, industrySystem, townSystem);
+}
+
 townSystem.populateInitialTowns(terrainGrid, treeSystem, mapSeed, currentYear);
 industrySystem.populateInitialIndustries(
   terrainGrid,
@@ -127,6 +174,7 @@ industrySystem.populateInitialIndustries(
   currentYear,
   (tx, ty) => townSystem.hasTownBuildingAt(tx, ty)
 );
+refreshNamesAndCatchments();
 
 let terrainMesh = new TerrainMesh(terrainGrid);
 let treeMesh = new TreeMesh(terrainGrid, treeSystem);
@@ -172,7 +220,14 @@ let orderPickMode = false;
 let trainNotice: string | null = null;
 
 let selectedIndustry: IndustryInstance | null = null;
+let selectedStation: Station | null = null;
 let selectedTown: Town | null = null;
+
+// Live UI tracking
+let lastStationWaiting = -1;
+let lastObservedOrderIdx = -1;
+let lastObservedInDepot = false;
+let lastObservedCargoTotal = -1;
 
 // Pending ghost plans
 let pendingCorner: { cx: number; cy: number } | null = null;
@@ -211,7 +266,9 @@ function clearPendingAll(): void {
   selectedDepot = null;
   selectedDepotTrainId = null;
   selectedIndustry = null;
+  selectedStation = null;
   selectedTown = null;
+  lastStationWaiting = -1;
 
   trainModalOpen = false;
   orderPickMode = false;
@@ -223,7 +280,9 @@ function openTrainModal(trainId?: number): void {
   selectedDepot = null;
   selectedDepotTrainId = null;
   selectedIndustry = null;
+  selectedStation = null;
   selectedTown = null;
+  lastStationWaiting = -1;
   trainModalOpen = true;
   orderPickMode = false;
   trainNotice = null;
@@ -294,6 +353,7 @@ function commitBuilding(): void {
     if (cash < pendingStationPlan.totalCost) return;
     cash -= pendingStationPlan.totalCost;
     stationGrid.applyStationPlan(pendingStationPlan, railGrid, treeSystem);
+    refreshNamesAndCatchments();
     railMesh.rebuild(terrainGrid, railGrid, bridgeGrid);
     stationMesh.rebuild(stationGrid);
     stationMesh.clearGhost();
@@ -409,6 +469,12 @@ function commitDemolish(): void {
 
   if (removedStationId !== null) {
     trainSystem.onStationRemoved(removedStationId);
+    stationCargo.removeStation(removedStationId);
+    if (selectedStation?.id === removedStationId) {
+      selectedStation = null;
+      lastStationWaiting = -1;
+    }
+    refreshNamesAndCatchments();
   }
   if (removedTownBuilding) {
     townMesh.rebuild(townSystem);
@@ -430,7 +496,6 @@ function advanceOneMonth(): void {
     currentYear++;
   }
 
-  // Monthly maintenance deduction (1/12th of annual upkeep)
   let annualUpkeep = townSystem.getTotalAnnualStructureUpkeep();
   for (const tr of trainSystem.getAllTrains()) {
     if (!tr.inDepot) {
@@ -457,6 +522,8 @@ function advanceOneMonth(): void {
     townMesh.rebuild(townSystem);
     treeMesh.rebuild(terrainGrid, treeSystem);
   }
+
+  stationCargo.tickMonthly(stationGrid, industrySystem, townSystem);
 
   if (treeSystem.tickMonthlyGrowth(terrainGrid, tickSeed)) {
     treeMesh.rebuild(terrainGrid, treeSystem);
@@ -486,6 +553,7 @@ function rebuildMap(newSeed: number): void {
   stationGrid = new StationGrid(currentSize, currentSize);
   townSystem = new TownSystem(currentSize, currentSize);
   industrySystem = new IndustrySystem(currentSize, currentSize);
+  stationCargo.clear();
 
   townSystem.populateInitialTowns(terrainGrid, treeSystem, mapSeed, currentYear);
   industrySystem.populateInitialIndustries(
@@ -495,6 +563,7 @@ function rebuildMap(newSeed: number): void {
     currentYear,
     (tx, ty) => townSystem.hasTownBuildingAt(tx, ty)
   );
+  refreshNamesAndCatchments();
 
   trainSystem.clear();
   trainMesh.clear();
@@ -743,7 +812,9 @@ function wireTrainModalEvents(): void {
 function wireEntityModalEvents(): void {
   document.getElementById('btn-close-entity')?.addEventListener('click', () => {
     selectedIndustry = null;
+    selectedStation = null;
     selectedTown = null;
+    lastStationWaiting = -1;
     renderHud();
   });
 
@@ -882,6 +953,7 @@ function renderHud(): void {
     !selectedDepot &&
     !trainModalOpen &&
     !selectedIndustry &&
+    !selectedStation &&
     !selectedTown &&
     selectedTile &&
     terrainGrid.isValidTile(selectedTile.tx, selectedTile.ty)
@@ -934,14 +1006,16 @@ function renderHud(): void {
   const entitySheetHtml =
     toolMode === 'inspect' && selectedIndustry
       ? renderIndustrySheetHtml(selectedIndustry)
-      : toolMode === 'inspect' && selectedTown
-        ? renderTownSheetHtml(
-            selectedTown,
-            townSystem.getStructuresForTown(selectedTown.id),
-            currentYear,
-            null
-          )
-        : '';
+      : toolMode === 'inspect' && selectedStation
+        ? renderStationSheetHtml(selectedStation, stationCargo.getPool(selectedStation.id))
+        : toolMode === 'inspect' && selectedTown
+          ? renderTownSheetHtml(
+              selectedTown,
+              townSystem.getStructuresForTown(selectedTown.id),
+              currentYear,
+              null
+            )
+          : '';
 
   const townStructures = getAvailableTownStructures(currentYear);
 
@@ -1224,6 +1298,7 @@ new TouchController(
 
     selectedTile = { tx, ty };
     const tappedDepot = stationGrid.getDepotAt(tx, ty) ?? null;
+    const tappedStation = stationGrid.getStationAt(tx, ty) ?? null;
     const tappedIndustry = industrySystem.getIndustryAt(tx, ty) ?? null;
     const tappedHouse = townSystem.getHouseAt(tx, ty);
     const tappedStruct = townSystem.getPlayerStructureAt(tx, ty);
@@ -1238,6 +1313,10 @@ new TouchController(
       clearPendingAll();
       selectedDepot = tappedDepot;
       depotTab = 'engines';
+    } else if (tappedStation) {
+      clearPendingAll();
+      selectedStation = tappedStation;
+      lastStationWaiting = -1;
     } else if (tappedIndustry) {
       clearPendingAll();
       selectedIndustry = tappedIndustry;
@@ -1246,8 +1325,10 @@ new TouchController(
       selectedTown = tappedTown;
     } else {
       selectedDepot = null;
+      selectedStation = null;
       selectedIndustry = null;
       selectedTown = null;
+      lastStationWaiting = -1;
     }
 
     terrainMesh.highlightTile(tx, ty);
@@ -1255,7 +1336,10 @@ new TouchController(
   }
 );
 
-onLocaleChange(renderHud);
+onLocaleChange(() => {
+  refreshNamesAndCatchments();
+  renderHud();
+});
 renderHud();
 
 window.addEventListener('resize', () => {
@@ -1265,8 +1349,6 @@ window.addEventListener('resize', () => {
 
 let lastTime = performance.now();
 let uiStatusTimer = 0;
-let lastObservedOrderIdx = -1;
-let lastObservedInDepot = false;
 
 function animate(now: number): void {
   requestAnimationFrame(animate);
@@ -1282,15 +1364,47 @@ function animate(now: number): void {
     }
   }
 
-  trainSystem.tick(simDt, terrainGrid, railGrid, bridgeGrid, stationGrid);
+  trainSystem.tick(
+    simDt,
+    terrainGrid,
+    railGrid,
+    bridgeGrid,
+    stationGrid,
+    getCurrentDay(),
+    stationCargo,
+    industrySystem,
+    townSystem,
+    (revenue) => {
+      cash += revenue;
+      renderHud();
+    }
+  );
   trainMesh.sync(trainSystem.getAllTrains(), simDt);
+
+  if (selectedStation && toolMode === 'inspect') {
+    const pool = stationCargo.getPool(selectedStation.id);
+    const waitingTotal = Object.values(pool.waiting).reduce(
+      (sum, v) => sum + (v ?? 0),
+      0
+    );
+    if (waitingTotal !== lastStationWaiting) {
+      lastStationWaiting = waitingTotal;
+      renderHud();
+    }
+  }
 
   if (trainModalOpen && selectedTrainId !== null) {
     const tr = trainSystem.getTrainById(selectedTrainId);
     if (tr) {
-      if (tr.currentOrderIndex !== lastObservedOrderIdx || tr.inDepot !== lastObservedInDepot) {
+      const cargoTotal = tr.wagons.reduce((sum, w) => sum + w.cargoAmount, 0);
+      if (
+        tr.currentOrderIndex !== lastObservedOrderIdx ||
+        tr.inDepot !== lastObservedInDepot ||
+        cargoTotal !== lastObservedCargoTotal
+      ) {
         lastObservedOrderIdx = tr.currentOrderIndex;
         lastObservedInDepot = tr.inDepot;
+        lastObservedCargoTotal = cargoTotal;
         renderHud();
       } else {
         uiStatusTimer += dt;
