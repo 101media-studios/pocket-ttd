@@ -1,7 +1,12 @@
 import { CARGOS } from '../data/cargos';
-import { getAvailableCatalog, getSellRefund, getVehicleDef } from '../data/vehicles';
-import { MAX_WAGONS_PER_TRAIN, type Train } from '../core/vehicles/TrainSystem';
+import {
+  getAvailableCatalog,
+  getSellRefund,
+  getVehicleCost,
+  getVehicleDef
+} from '../data/vehicles';
 import type { Depot } from '../core/rail/StationGrid';
+import { MAX_WAGONS_PER_TRAIN, type Train } from '../core/vehicles/TrainSystem';
 import { formatCurrency, t } from '../i18n';
 
 export type DepotCatalogTab = 'engines' | 'wagons';
@@ -40,10 +45,9 @@ export function renderDepotSheetHtml(state: DepotViewState): string {
               })
               .join('');
 
-            let refund = locoDef ? getSellRefund(locoDef.cost) : 0;
+            let refund = getSellRefund(getVehicleCost(tr.locoId));
             for (const w of tr.wagons) {
-              const wd = getVehicleDef(w.defId);
-              if (wd) refund += getSellRefund(wd.cost);
+              refund += getSellRefund(getVehicleCost(w.defId));
             }
 
             return `
@@ -58,6 +62,7 @@ export function renderDepotSheetHtml(state: DepotViewState): string {
                 </div>
                 <div class="depot-train-actions">
                   <button class="hud-btn build" data-launch-train="${tr.id}">▶ ${t('depot.launch')}</button>
+                  <button class="hud-btn" data-open-orders="${tr.id}">📋 ${t('depot.editOrders')} (${tr.orders.length})</button>
                   <button class="hud-btn cancel" data-sell-train="${tr.id}">💰 +${formatCurrency(refund)}</button>
                 </div>
               </div>
@@ -76,7 +81,10 @@ export function renderDepotSheetHtml(state: DepotViewState): string {
             return `
               <div class="depot-active-row">
                 <span>🚂 ${tr.name} · ${locoName} (${tr.wagons.length})</span>
-                <button class="hud-btn" data-recall-train="${tr.id}">🏠 ${t('depot.recall')}</button>
+                <div class="order-actions">
+                  <button class="hud-btn order-mini-btn" data-open-orders="${tr.id}">📋 ${t('depot.editOrders')}</button>
+                  <button class="hud-btn order-mini-btn" data-recall-train="${tr.id}">🏠 ${t('depot.recall')}</button>
+                </div>
               </div>
             `;
           })
@@ -86,7 +94,8 @@ export function renderDepotSheetHtml(state: DepotViewState): string {
     state.tab === 'engines'
       ? engines
           .map((eng) => {
-            const canAfford = state.cash >= eng.cost;
+            const cost = getVehicleCost(eng.id);
+            const canAfford = state.cash >= cost;
             const kmh = Math.round(eng.maxSpeed * 28);
             return `
               <div class="catalog-row">
@@ -95,7 +104,7 @@ export function renderDepotSheetHtml(state: DepotViewState): string {
                   <span>${eng.powerHp ?? 0} hp · ${kmh} km/h</span>
                 </div>
                 <button class="hud-btn build" data-buy-engine="${eng.id}" ${canAfford ? '' : 'disabled'}>
-                  ${formatCurrency(eng.cost)}
+                  ${formatCurrency(cost)}
                 </button>
               </div>
             `;
@@ -103,11 +112,12 @@ export function renderDepotSheetHtml(state: DepotViewState): string {
           .join('')
       : wagons
           .map((wag) => {
+            const cost = getVehicleCost(wag.id);
             const cargo = wag.cargoType ? CARGOS[wag.cargoType] : null;
             const canAttach =
               selectedTrain !== null &&
               selectedTrain.wagons.length < MAX_WAGONS_PER_TRAIN &&
-              state.cash >= wag.cost;
+              state.cash >= cost;
             const cargoText = cargo
               ? `${cargo.icon} ${wag.capacity ?? 0} ${t(cargo.nameKey)}`
               : '';
@@ -118,7 +128,7 @@ export function renderDepotSheetHtml(state: DepotViewState): string {
                   <span>${cargoText}</span>
                 </div>
                 <button class="hud-btn build" data-buy-wagon="${wag.id}" ${canAttach ? '' : 'disabled'}>
-                  + ${formatCurrency(wag.cost)}
+                  + ${formatCurrency(cost)}
                 </button>
               </div>
             `;
