@@ -4,6 +4,10 @@ import {
   type TransportCategory
 } from '../core/economy/FinanceSystem';
 import type { StationGrid } from '../core/rail/StationGrid';
+import {
+  getRoadVehicleSpec,
+  type RoadVehicle
+} from '../core/vehicles/RoadVehicleSystem';
 import type { Train } from '../core/vehicles/TrainSystem';
 import { formatCurrency, t } from '../i18n';
 import { formatTrainLiveStatus, isTrainDeadlocked } from './TrainModal';
@@ -11,6 +15,7 @@ import { formatTrainLiveStatus, isTrainDeadlocked } from './TrainModal';
 export interface FleetModalState {
   activeTab: TransportCategory;
   trains: readonly Train[];
+  roadVehicles: readonly RoadVehicle[];
   stationGrid: StationGrid;
 }
 
@@ -21,15 +26,29 @@ function formatSignedMoney(value: number): string {
   return abs;
 }
 
+export function formatRoadVehicleLiveStatus(v: RoadVehicle): string {
+  if (v.crashed) {
+    return `💥 ${t('fleet.roadCrashed', { seconds: Math.max(1, Math.ceil(v.crashTimer)) })}`;
+  }
+  if (v.inDepot) {
+    return `🏠 ${t('fleet.roadInDepot', { id: v.homeDepotId })}`;
+  }
+  if (v.waitingAtCrossing) {
+    return `🚨 ${t('fleet.roadWaitingCrossing')}`;
+  }
+  return `▶ ${t('fleet.roadDriving', { speed: Math.round(v.speed * 32) })}`;
+}
+
 function getTabMeta(
   cat: TransportCategory,
-  trainCount: number
+  trainCount: number,
+  roadCount: number
 ): { icon: string; label: string; count: number } {
   switch (cat) {
     case 'rail':
       return { icon: '🚂', label: t('fleet.tabRail'), count: trainCount };
     case 'road':
-      return { icon: '🚚', label: t('fleet.tabRoad'), count: 0 };
+      return { icon: '🚚', label: t('fleet.tabRoad'), count: roadCount };
     case 'ship':
       return { icon: '🚢', label: t('fleet.tabShip'), count: 0 };
     case 'air':
@@ -39,7 +58,7 @@ function getTabMeta(
 
 export function renderFleetSheetHtml(state: FleetModalState): string {
   const tabsHtml = TRANSPORT_CATEGORIES.map((cat) => {
-    const meta = getTabMeta(cat, state.trains.length);
+    const meta = getTabMeta(cat, state.trains.length, state.roadVehicles.length);
     const active = cat === state.activeTab ? 'active' : '';
     return `<button class="hud-btn fleet-tab-btn ${active}" data-fleet-tab="${cat}">${meta.icon} ${meta.label} (${meta.count})</button>`;
   }).join('');
@@ -93,6 +112,28 @@ export function renderFleetSheetHtml(state: FleetModalState): string {
                 <span>${t('orders.lastYear')}: ${formatSignedMoney(profitLastYear)}</span>
               </div>
             </button>
+          `;
+        })
+        .join('');
+    }
+  } else if (state.activeTab === 'road') {
+    if (state.roadVehicles.length === 0) {
+      listHtml = `<div class="depot-empty">${t('fleet.noRoadVehicles')}</div>`;
+    } else {
+      listHtml = state.roadVehicles
+        .map((v) => {
+          const spec = getRoadVehicleSpec(v.specId);
+          const name = spec ? t(spec.nameKey) : v.specId;
+          const icon = v.crashed ? '💥' : v.kind === 'bus' ? '🚌' : '🚚';
+          return `
+            <div class="fleet-card ${v.crashed ? 'stalled' : ''}">
+              <div class="fleet-card-top">
+                <strong>${icon} ${v.name} · ${name}</strong>
+              </div>
+              <div class="fleet-card-status" data-fleet-road-status="${v.id}">
+                ${formatRoadVehicleLiveStatus(v)}
+              </div>
+            </div>
           `;
         })
         .join('');
