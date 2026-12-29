@@ -24,7 +24,6 @@ export const en = {
     nothingToDemolish: 'Nothing to demolish',
     protectedStructure: 'Cannot demolish industry',
     tileInfo: 'Tile ({x}, {y}) · Elev {h}',
-    buyTrain: 'Buy Steam Train',
     blockedBuilding: 'Blocked by building'
   },
   tools: {
@@ -48,9 +47,34 @@ export const en = {
     pine: 'Pine',
     birch: 'Birch'
   },
+  cargos: {
+    timber: 'Timber',
+    coal: 'Coal',
+    passengers: 'Passengers',
+    mail: 'Mail',
+    goods: 'Goods'
+  },
   vehicles: {
-    steam1930: '1930 Steam Locomotive',
-    timberWagon: 'Timber Wagon'
+    steamPioneer: 'K3 Pioneer Steam',
+    steamHeavy: 'Hr1 Heavy Steam',
+    timberWagon: 'Timber Flatcar',
+    coalWagon: 'Coal Hopper',
+    passengerCoach: 'Wooden Coach',
+    mailVan: 'Mail Van',
+    goodsBoxcar: 'Goods Boxcar',
+    loggingTruck1935: '1935 Logging Truck'
+  },
+  depot: {
+    title: 'Train Depot',
+    empty: 'No trains inside depot. Buy a locomotive below to assemble a consist.',
+    noWagonsYet: 'Tap Wagons below to attach cars (tap wagon icon to sell)',
+    tapToRemoveWagon: 'Tap to detach & sell wagon',
+    launch: 'Launch',
+    recall: 'Recall',
+    onLine: 'Active trains from this depot',
+    enginesTab: 'Locomotives',
+    wagonsTab: 'Wagons',
+    buyEngineFirst: 'Buy or recall a locomotive first to attach wagons.'
   }
 } as const;
 
