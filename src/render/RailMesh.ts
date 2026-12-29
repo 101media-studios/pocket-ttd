@@ -55,6 +55,11 @@ function getBitEndpoints(bit: TrackBit): [[number, number], [number, number]] {
         [0.5, 1],
         [0, 0.5]
       ];
+      default:
+      return [
+        [0, 0.5],
+        [1, 0.5]
+      ];
   }
 }
 
