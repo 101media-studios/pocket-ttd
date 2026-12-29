@@ -135,4 +135,19 @@ export const fi: TranslationDict = {
     skipOrder: 'Ohita',
     noDepotFound: 'Tällä radalla ei ole saavutettavaa varikkoa'
   }
+  naming: {
+    fallbackTown: 'Laakso',
+    compassCentral: 'Keskusta',
+    compassNorth: 'Pohjoinen',
+    compassEast: 'Itä',
+    compassSouth: 'Etelä',
+    compassWest: 'Länsi',
+    industryPattern: '{town} {industry}',
+    stationIndustryPattern: '{town} {industry} asema',
+    stationCompassPattern: '{town} {compass} asema',
+    shortForest: 'Metsä',
+    shortSawmill: 'Saha',
+    shortCoalMine: 'Kaivos',
+    shortPowerPlant: 'Voimala'
+  }
 };
