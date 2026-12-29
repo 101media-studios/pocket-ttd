@@ -76,7 +76,59 @@ function oppositeDir(dir: EdgeDir): EdgeDir {
   }
 }
 
-function buildOrthogonalPath(
+function getConnectedEdges(
+  tx: number,
+  ty: number,
+  railGrid: RailGrid,
+  bridgeGrid: BridgeGrid
+): EdgeDir[] {
+  const edges = new Set<EdgeDir>();
+  const mask = railGrid.getBits(tx, ty);
+
+  if (mask & TRACK_X) {
+    edges.add('E');
+    edges.add('W');
+  }
+  if (mask & TRACK_Y) {
+    edges.add('N');
+    edges.add('S');
+  }
+  if (mask & TRACK_NW) {
+    edges.add('N');
+    edges.add('W');
+  }
+  if (mask & TRACK_NE) {
+    edges.add('N');
+    edges.add('E');
+  }
+  if (mask & TRACK_SE) {
+    edges.add('S');
+    edges.add('E');
+  }
+  if (mask & TRACK_SW) {
+    edges.add('S');
+    edges.add('W');
+  }
+
+  // Also detect adjacent bridge ends connecting into this tile
+  if (bridgeGrid.getSpanAt(tx - 1, ty)?.axis === 'x') edges.add('W');
+  if (bridgeGrid.getSpanAt(tx + 1, ty)?.axis === 'x') edges.add('E');
+  if (bridgeGrid.getSpanAt(tx, ty - 1)?.axis === 'y') edges.add('N');
+  if (bridgeGrid.getSpanAt(tx, ty + 1)?.axis === 'y') edges.add('S');
+
+  return Array.from(edges);
+}
+
+function pickConnectionEdge(existingEdges: EdgeDir[], travelDir: EdgeDir): EdgeDir {
+  const straight = oppositeDir(travelDir);
+  if (existingEdges.includes(straight)) {
+    return straight;
+  }
+  const turn = existingEdges.find((e) => e !== travelDir);
+  return turn ?? straight;
+}
+
+function buildDiagonalPath(
   sx: number,
   sy: number,
   ex: number,
@@ -86,14 +138,29 @@ function buildOrthogonalPath(
   let cx = sx;
   let cy = sy;
 
-  while (cx !== ex) {
-    cx += cx < ex ? 1 : -1;
+  const dx = Math.abs(ex - sx);
+  const dy = Math.abs(ey - sy);
+  const stepX = sx < ex ? 1 : -1;
+  const stepY = sy < ey ? 1 : -1;
+
+  // Alternate X and Y steps for true 45-degree TTD diagonal tracks
+  let remX = dx;
+  let remY = dy;
+  let err = dx - dy;
+
+  while (remX > 0 || remY > 0) {
+    if (remX > 0 && (remY === 0 || err >= 0)) {
+      cx += stepX;
+      remX--;
+      err -= dy;
+    } else {
+      cy += stepY;
+      remY--;
+      err += dx;
+    }
     path.push({ tx: cx, ty: cy });
   }
-  while (cy !== ey) {
-    cy += cy < ey ? 1 : -1;
-    path.push({ tx: cx, ty: cy });
-  }
+
   return path;
 }
 
@@ -130,7 +197,7 @@ export function planRailRoute(
     return empty;
   }
 
-  const rawPath = buildOrthogonalPath(startX, startY, endX, endY);
+  const rawPath = buildDiagonalPath(startX, startY, endX, endY);
   const items: Array<{ tx: number; ty: number; bit: TrackBit; isWater: boolean }> = [];
 
   for (let i = 0; i < rawPath.length; i++) {
@@ -142,11 +209,15 @@ export function planRailRoute(
     } else if (i === 0) {
       const next = rawPath[1];
       const outDir = stepDir(cur.tx, cur.ty, next.tx, next.ty);
-      bit = outDir === 'E' || outDir === 'W' ? TRACK_X : TRACK_Y;
+      const existing = getConnectedEdges(cur.tx, cur.ty, railGrid, bridgeGrid);
+      const inDir = pickConnectionEdge(existing, outDir);
+      bit = pairToTrackBit(inDir, outDir);
     } else if (i === rawPath.length - 1) {
       const prev = rawPath[i - 1];
       const inDir = oppositeDir(stepDir(prev.tx, prev.ty, cur.tx, cur.ty));
-      bit = inDir === 'E' || inDir === 'W' ? TRACK_X : TRACK_Y;
+      const existing = getConnectedEdges(cur.tx, cur.ty, railGrid, bridgeGrid);
+      const outDir = pickConnectionEdge(existing, inDir);
+      bit = pairToTrackBit(inDir, outDir);
     } else {
       const prev = rawPath[i - 1];
       const next = rawPath[i + 1];
@@ -178,7 +249,6 @@ export function planRailRoute(
     }
     let end = idx - 1;
 
-    // Expand bridge onto adjacent coastal slope tiles (minH <= WATER_LEVEL)
     while (
       start > 0 &&
       items[start - 1].bit === bit &&
