@@ -177,8 +177,8 @@ function evaluatePoseOnTile(
   const v = inv * inv * v0 + 2 * inv * t * 0.5 + t * t * v1;
   const du = 2 * inv * (0.5 - u0) + 2 * t * (u1 - 0.5);
   const dv = 2 * inv * (0.5 - v0) + 2 * t * (v1 - 0.5);
-  const exitEdge: EdgeDir = depot.dir;
-  const enterEdge: EdgeDir = oppositeEdge(depot.dir);
+  const elev = sampleElev(terrain, bridgeGrid, tx, ty, u, v);
+  const yaw = Math.atan2(du, dv);
   return { x: tx + u, elev, z: ty + v, yaw };
 }
 
@@ -201,8 +201,8 @@ export class TrainSystem {
     const loco = LOCOMOTIVES[locoId];
     if (!loco) return null;
 
-    const enterEdge: EdgeDir = depot.axis === 'x' ? 'W' : 'N';
-    const exitEdge: EdgeDir = depot.axis === 'x' ? 'E' : 'S';
+    const exitEdge: EdgeDir = depot.dir;
+    const enterEdge: EdgeDir = oppositeEdge(depot.dir);
     const pose = evaluatePoseOnTile(
       depot.tx,
       depot.ty,
