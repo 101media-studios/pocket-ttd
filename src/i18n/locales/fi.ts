@@ -13,6 +13,7 @@ export const fi: TranslationDict = {
     grid: 'Ruudukko',
     newMap: 'Uusi kartta',
     build: 'Rakenna',
+    demolish: 'Pura',
     cancel: 'Peruuta',
     raise: 'Nosta',
     lower: 'Laske',
@@ -21,11 +22,14 @@ export const fi: TranslationDict = {
     blockedSlope: 'Liian jyrkkä rinne',
     blockedWater: 'Vettä ei voi ylittää tästä',
     blockedBridge: 'Silta tiellä',
+    nothingToDemolish: 'Ei purettavaa',
+    protectedStructure: 'Teollisuutta ei voi purkaa',
     tileInfo: 'Ruutu ({x}, {y}) · Korkeus {h}'
   },
   tools: {
     inspect: 'Tutki',
     rail: 'Kisko',
+    demolish: 'Pura',
     terraform: 'Maansiirto',
     signal: 'Opastin',
     station: 'Asema',
