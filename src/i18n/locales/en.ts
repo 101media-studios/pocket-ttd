@@ -11,6 +11,7 @@ export const en = {
     grid: 'Grid',
     newMap: 'New Map',
     build: 'Build',
+    demolish: 'Demolish',
     cancel: 'Cancel',
     raise: 'Raise',
     lower: 'Lower',
@@ -19,11 +20,14 @@ export const en = {
     blockedSlope: 'Slope too steep',
     blockedWater: 'Cannot cross water here',
     blockedBridge: 'Blocked by bridge',
+    nothingToDemolish: 'Nothing to demolish',
+    protectedStructure: 'Cannot demolish industry',
     tileInfo: 'Tile ({x}, {y}) · Elev {h}'
   },
   tools: {
     inspect: 'Inspect',
     rail: 'Rail',
+    demolish: 'Demolish',
     terraform: 'Terraform',
     signal: 'Signal',
     station: 'Station',
