@@ -8,12 +8,7 @@ import {
   setLocale,
   t
 } from './i18n';
-import {
-  ECONOMY,
-  getSellRefund,
-  getVehicleCost,
-  getVehicleRunningCost
-} from './data/economy';
+import { ECONOMY, getSellRefund, getVehicleCost } from './data/economy';
 import { getIndustryDef, type IndustryDef } from './data/industries';
 import { getAvailableTownStructures, getPlayerTownStructureDef } from './data/towns';
 import { getVehicleDef } from './data/vehicles';
@@ -69,7 +64,11 @@ import {
 } from './ui/EntityInfoModal';
 import { renderFinanceSheetHtml } from './ui/FinanceModal';
 import { TouchController } from './ui/TouchController';
-import { formatTrainLiveStatus, renderTrainSheetHtml } from './ui/TrainModal';
+import {
+  formatTrainLiveStatus,
+  formatTrainLiveUpkeep,
+  renderTrainSheetHtml
+} from './ui/TrainModal';
 
 type ToolMode =
   | 'inspect'
@@ -565,16 +564,9 @@ function advanceOneMonth(): void {
     finance.onNewYear(currentYear);
   }
 
-  let annualUpkeep = townSystem.getTotalAnnualStructureUpkeep();
-  for (const tr of trainSystem.getAllTrains()) {
-    if (!tr.inDepot) {
-      annualUpkeep += getVehicleRunningCost(tr.locoId);
-      for (const w of tr.wagons) {
-        annualUpkeep += getVehicleRunningCost(w.defId);
-      }
-    }
-  }
-  finance.recordRunningCosts(Math.round(annualUpkeep / 12));
+  const townMonthlyUpkeep = Math.round(townSystem.getTotalAnnualStructureUpkeep() / 12);
+  const trainMonthlyUpkeep = trainSystem.consumeMonthlyRunningCosts();
+  finance.recordRunningCosts(townMonthlyUpkeep + trainMonthlyUpkeep);
   finance.tickMonthlyInterest();
 
   industrySystem.tickMonthly();
@@ -1544,6 +1536,10 @@ function animate(now: number): void {
           const statusEl = document.getElementById('train-live-status');
           if (statusEl) {
             statusEl.textContent = formatTrainLiveStatus(tr, stationGrid);
+          }
+          const upkeepEl = document.getElementById('train-live-upkeep');
+          if (upkeepEl) {
+            upkeepEl.textContent = formatTrainLiveUpkeep(tr);
           }
         }
       }
