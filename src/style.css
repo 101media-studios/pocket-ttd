@@ -1,5 +1,5 @@
 :root {
-  --glass-bg: rgba(20, 26, 24, 0.8);
+  --glass-bg: rgba(20, 26, 24, 0.82);
   --glass-border: rgba(255, 255, 255, 0.14);
   --text-primary: #f4f7f5;
   --text-muted: #b4c2bc;
@@ -48,7 +48,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .hud-pill {
@@ -75,7 +76,7 @@ body {
   pointer-events: auto;
   min-width: 44px;
   min-height: 44px;
-  padding: 0 12px;
+  padding: 0 11px;
   border-radius: 12px;
   border: 1px solid var(--glass-border);
   background: var(--glass-bg);
@@ -88,6 +89,7 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 4px;
 }
 
 .hud-btn:active {
@@ -97,6 +99,24 @@ body {
 .hud-btn.active {
   border-color: var(--accent-ghost);
   color: var(--accent-ghost);
+}
+
+.hud-btn.build {
+  background: var(--accent-build);
+  border-color: rgba(255, 255, 255, 0.25);
+  color: #ffffff;
+  padding: 0 16px;
+}
+
+.hud-btn.build:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.hud-btn.cancel {
+  background: var(--accent-cancel);
+  border-color: rgba(255, 255, 255, 0.25);
+  color: #ffffff;
 }
 
 .bottom-stack {
@@ -114,6 +134,17 @@ body {
   padding: 6px 12px;
   font-size: 13px;
   color: var(--text-muted);
+}
+
+.tile-badge.cost {
+  border-color: var(--accent-ghost);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.tile-badge.error {
+  border-color: var(--accent-cancel);
+  color: #fca5a5;
 }
 
 .tile-badge.hidden {
