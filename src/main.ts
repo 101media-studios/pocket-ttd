@@ -256,7 +256,7 @@ function refreshSignals(): void {
   signalGrid.pruneInvalidSignals(railGrid, bridgeGrid, stationGrid);
   signalGrid.recomputeBlocks(railGrid, bridgeGrid, stationGrid);
   signalGrid.updateOccupancy(trainSystem.getAllTrains());
-  signalMesh.rebuild(terrainGrid, signalGrid);
+  signalMesh.rebuild(terrainGrid, signalGrid, terrainMesh.terrainSurface);
 }
 
 industryMesh.rebuild(industrySystem);
@@ -465,7 +465,8 @@ function previewBuilding(tx: number, ty: number): void {
     signalMesh.setGhostSignal(
       terrainGrid,
       pendingSignalPlan,
-      pendingSignalPlan.valid && finance.canAfford(pendingSignalPlan.cost)
+      pendingSignalPlan.valid && finance.canAfford(pendingSignalPlan.cost),
+      terrainMesh.terrainSurface
     );
   } else if (toolMode === 'town_build') {
     pendingTownStructPlan = townSystem.planPlayerStructure(
@@ -575,7 +576,7 @@ function commitTerraform(): void {
   terrainMesh.rebuild(terrainGrid);
   treeMesh.rebuild(terrainGrid, treeSystem);
   railMesh.rebuild(terrainGrid, railGrid, bridgeGrid);
-  signalMesh.rebuild(terrainGrid, signalGrid);
+  signalMesh.rebuild(terrainGrid, signalGrid, terrainMesh.terrainSurface);
 
   previewCorner(pendingCorner.cx, pendingCorner.cy);
   renderHud();
@@ -731,7 +732,7 @@ function rebuildMap(newSeed: number): void {
   treeMesh = new TreeMesh(terrainGrid, treeSystem);
   railMesh.rebuild(terrainGrid, railGrid, bridgeGrid);
   stationMesh.rebuild(stationGrid);
-  signalMesh.rebuild(terrainGrid, signalGrid);
+  signalMesh.rebuild(terrainGrid, signalGrid, terrainMesh.terrainSurface);
   industryMesh.rebuild(industrySystem);
   townMesh.rebuild(townSystem);
   scene.add(terrainMesh.group, treeMesh.group);
