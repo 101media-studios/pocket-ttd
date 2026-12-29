@@ -137,7 +137,7 @@ export const fi: TranslationDict = {
     actionUnload: 'Vain purku',
     skipOrder: 'Ohita',
     noDepotFound: 'Tällä radalla ei ole saavutettavaa varikkoa'
-  }
+  },
   naming: {
     fallbackTown: 'Laakso',
     compassCentral: 'Keskusta',
