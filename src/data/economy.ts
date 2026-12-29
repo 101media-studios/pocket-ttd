@@ -41,6 +41,7 @@ export const ECONOMY = {
 
   rail: {
     trackTile: 60,
+    signal: 100,
     bridges: {
       wood: 180,
       steel: 320,
@@ -57,6 +58,7 @@ export const ECONOMY = {
 
   demolish: {
     railTile: 25,
+    signal: 20,
     bridgeTile: 40,
     station: 120,
     depot: 90,
