@@ -66,10 +66,11 @@ export class TerrainMesh {
     const colors = new Float32Array(tileCount * 6 * 3);
 
     const grassLow = new THREE.Color('#6ba347');
-    const grassMid = new THREE.Color('#5c963c');
-    const grassHigh = new THREE.Color('#4f8734');
+    const grassMid = new THREE.Color('#5a923b');
+    const grassHigh = new THREE.Color('#497b32');
     const cliffBrown = new THREE.Color('#7c5a3f');
-    const cliffRock = new THREE.Color('#6b655e');
+    const alpineRock = new THREE.Color('#757068');
+    const snowPeak = new THREE.Color('#d8e2e6');
     const sandBed = new THREE.Color('#b5a278');
     const tmp = new THREE.Color();
 
@@ -98,16 +99,21 @@ export class TerrainMesh {
         const { nw, ne, se, sw } = grid.getTileCorners(tx, ty);
         const minH = Math.min(nw, ne, se, sw);
         const maxH = Math.max(nw, ne, se, sw);
+        const avgH = (nw + ne + se + sw) * 0.25;
         const diff = maxH - minH;
         const checker = (tx + ty) % 2 === 0 ? 0.015 : -0.015;
 
         if (maxH <= WATER_LEVEL) {
           tmp.copy(sandBed);
+        } else if (avgH >= 9.5) {
+          tmp.copy(snowPeak);
+        } else if (avgH >= 7.5) {
+          tmp.copy(alpineRock);
         } else if (diff >= 2) {
-          tmp.copy(maxH >= 7 ? cliffRock : cliffBrown);
+          tmp.copy(maxH >= 6 ? alpineRock : cliffBrown);
         } else if (diff === 1) {
-          tmp.copy(grassMid).lerp(cliffBrown, 0.22);
-        } else if (minH >= 6) {
+          tmp.copy(avgH >= 5 ? grassHigh : grassMid).lerp(cliffBrown, 0.2);
+        } else if (minH >= 5) {
           tmp.copy(grassHigh);
         } else {
           tmp.copy(grassLow);
