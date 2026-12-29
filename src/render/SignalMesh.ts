@@ -9,6 +9,8 @@ import type {
 import type { TerrainGrid } from '../core/world/TerrainGrid';
 
 interface SemaphoreVisual {
+  tx: number;
+  ty: number;
   signalId: number;
   direction: 'ab' | 'ba';
   armPivot: THREE.Group;
@@ -42,12 +44,12 @@ function sampleTileRawElev(
   const cv = Math.max(0, Math.min(1, v));
   const { nw, ne, se, sw } = terrain.getTileCorners(tx, ty);
   const top = nw * (1 - cu) + ne * cu;
-  const bottom = sw * (1 - cu) + se * cv * 0 + se * cu;
-  return top * (1 - cv) + (sw * (1 - cu) + se * cu) * cv;
+  const bottom = sw * (1 - cu) + se * cu;
+  return top * (1 - cv) + bottom * cv;
 }
 
 /**
- * Computes exact position (u, v) and unit forward tangent (fx, fz) at fraction `t` (0..1)
+ * Computes position (u, v) and unit forward tangent (fx, fz) at fraction `t` (0..1)
  * along either a straight track or a concentric R=0.5 circular corner arc.
  */
 function computeTrackPointAndTangent(
@@ -213,11 +215,8 @@ export class SignalMesh {
   public sync(signalGrid: SignalGrid, dt: number): void {
     const step = Math.min(1, dt * 10);
     for (const vis of this.visuals) {
-      const sig = signalGrid.getSignalAt(
-        Math.floor(vis.armPivot.parent?.position.x ?? -1),
-        Math.floor(vis.armPivot.parent?.position.z ?? -1)
-      ) ?? this.findSignalById(signalGrid, vis.signalId);
-      if (!sig) continue;
+      const sig = signalGrid.getSignalAt(vis.tx, vis.ty);
+      if (!sig || sig.id !== vis.signalId) continue;
 
       const isRed = vis.direction === 'ab' ? sig.redAB : sig.redBA;
       const targetAngle = isRed ? 0 : CLEAR_ANGLE_RAD;
@@ -347,13 +346,6 @@ export class SignalMesh {
     return { offset: 0, scale: DEFAULT_HEIGHT_SCALE };
   }
 
-  private findSignalById(signalGrid: SignalGrid, id: number): Signal | undefined {
-    for (const s of signalGrid.getAllSignals()) {
-      if (s.id === id) return s;
-    }
-    return undefined;
-  }
-
   private addBuiltHead(
     terrain: TerrainGrid,
     mapping: HeightMapping,
@@ -425,6 +417,8 @@ export class SignalMesh {
 
     this.builtGroup.add(root);
     this.visuals.push({
+      tx: sig.tx,
+      ty: sig.ty,
       signalId: sig.id,
       direction,
       armPivot,
