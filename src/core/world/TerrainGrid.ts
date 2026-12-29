@@ -1,4 +1,4 @@
-import { ECONOMY } from './data/economy';
+import { ECONOMY } from '../../data/economy';
 export interface TileCorners {
   nw: number;
   ne: number;
