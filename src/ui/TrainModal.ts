@@ -14,6 +14,13 @@ export interface TrainModalState {
   notice: string | null;
 }
 
+function formatSignedMoney(value: number): string {
+  const abs = formatCurrency(Math.abs(value));
+  if (value > 0) return `+${abs}`;
+  if (value < 0) return `-${abs}`;
+  return abs;
+}
+
 function formatSlopeBadge(train: Train): string {
   if (train.currentSlope === 1) return ` · ⛰️ ${t('orders.slopeUphill')}`;
   if (train.currentSlope === -1) return ` · 📉 ${t('orders.slopeDownhill')}`;
@@ -26,6 +33,9 @@ export function formatTrainLiveStatus(train: Train, stationGrid: StationGrid): s
   }
   if (train.stopped) {
     return `⏸ ${t('orders.statusStopped')}`;
+  }
+  if (train.stalledOnHill) {
+    return `⚠️ ${t('orders.statusStalled')}`;
   }
   const kmh = Math.round(train.speed * 28);
   const slopeTag = formatSlopeBadge(train);
@@ -45,8 +55,11 @@ export function formatTrainLiveStatus(train: Train, stationGrid: StationGrid): s
 }
 
 export function formatTrainLiveUpkeep(train: Train): string {
-  if (train.inDepot) return '';
-  return `🔥 ${t('orders.liveUpkeep', {
+  const loco = getVehicleDef(train.locoId);
+  const hp = loco?.powerHp ?? 0;
+  const massText = `⚖️ ${t('orders.massAndPower', { tons: train.totalWeightTons, hp })}`;
+  if (train.inDepot) return massText;
+  return `${massText} · 🔥 ${t('orders.liveUpkeep', {
     cost: formatCurrency(train.liveAnnualRunningCost),
     mult: train.runningCostMultiplier.toFixed(2)
   })}`;
@@ -82,13 +95,10 @@ export function renderTrainSheetHtml(state: TrainModalState): string {
   const locoDef = getVehicleDef(train.locoId);
   const locoName = locoDef ? t(locoDef.nameKey) : train.locoId;
 
-  const fleetPills = state.trains
-    .map((tr) => {
-      const active = tr.id === train.id ? 'active' : '';
-      const icon = tr.inDepot ? '🏠' : tr.stopped ? '⏸' : '🚂';
-      return `<button class="hud-btn fleet-pill ${active}" data-pick-train="${tr.id}">${icon} ${tr.name}</button>`;
-    })
-    .join('');
+  const profitThisYear = train.incomeThisYear - train.runningCostThisYear;
+  const profitLastYear = train.incomeLastYear - train.runningCostLastYear;
+  const clsThis = profitThisYear > 0 ? 'fin-pos' : profitThisYear < 0 ? 'fin-neg' : 'fin-zero';
+  const clsLast = profitLastYear > 0 ? 'fin-pos' : profitLastYear < 0 ? 'fin-neg' : 'fin-zero';
 
   const consistChips = train.wagons
     .map((w) => {
@@ -148,24 +158,42 @@ export function renderTrainSheetHtml(state: TrainModalState): string {
         </div>
       `;
 
-  const liveUpkeep = formatTrainLiveUpkeep(train);
-
   return `
     <div class="depot-sheet">
       <div class="depot-header">
-        <strong>🚂 ${t('orders.windowTitle', { name: train.name })} · ${locoName}</strong>
+        <div class="order-actions">
+          <button id="btn-back-fleet" class="hud-btn order-mini-btn">← ${t('fleet.backToFleet')}</button>
+          <strong>🚂 ${t('orders.windowTitle', { name: train.name })} · ${locoName}</strong>
+        </div>
         <button id="btn-close-train" class="hud-btn">✕</button>
       </div>
 
       <div class="depot-body">
-        ${state.trains.length > 1 ? `<div class="fleet-strip">${fleetPills}</div>` : ''}
-
-        <div id="train-live-status" class="train-status-banner">
+        <div id="train-live-status" class="train-status-banner ${train.stalledOnHill ? 'stalled' : ''}">
           ${formatTrainLiveStatus(train, state.stationGrid)}
         </div>
 
-        ${liveUpkeep ? `<div id="train-live-upkeep" class="depot-hint">${liveUpkeep}</div>` : ''}
+        <div id="train-live-upkeep" class="depot-hint">
+          ${formatTrainLiveUpkeep(train)}
+        </div>
+
+        ${train.stalledOnHill ? `<div class="train-notice">⚠️ ${t('orders.stalledWarning')}</div>` : ''}
         ${state.notice ? `<div class="train-notice">${state.notice}</div>` : ''}
+
+        <div class="train-finance-box">
+          <div class="train-finance-row">
+            <span>${t('orders.thisYear')}</span>
+            <span class="fin-pos">${t('orders.incomeShort')} +${formatCurrency(train.incomeThisYear)}</span>
+            <span class="fin-neg">${t('orders.costShort')} -${formatCurrency(train.runningCostThisYear)}</span>
+            <strong class="${clsThis}">${formatSignedMoney(profitThisYear)}</strong>
+          </div>
+          <div class="train-finance-row">
+            <span>${t('orders.lastYear')}</span>
+            <span class="fin-pos">${t('orders.incomeShort')} +${formatCurrency(train.incomeLastYear)}</span>
+            <span class="fin-neg">${t('orders.costShort')} -${formatCurrency(train.runningCostLastYear)}</span>
+            <strong class="${clsLast}">${formatSignedMoney(profitLastYear)}</strong>
+          </div>
+        </div>
 
         <div class="consist-strip">
           <span class="consist-chip engine">🚂</span>
