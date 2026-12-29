@@ -3,11 +3,7 @@ import { StationGrid } from '../rail/StationGrid';
 import { BridgeGrid } from './BridgeGrid';
 import { TerrainGrid } from './TerrainGrid';
 import { TreeSystem } from './TreeSystem';
-
-export const RAIL_DEMOLISH_COST = 25;
-export const BRIDGE_TILE_DEMOLISH_COST = 40;
-export const STATION_DEMOLISH_COST = 120;
-export const DEPOT_DEMOLISH_COST = 90;
+import { ECONOMY } from '../../data/economy';
 
 export interface DemolishContext {
   terrain: TerrainGrid;
@@ -62,13 +58,13 @@ export function planDemolishTile(tx: number, ty: number, ctx: DemolishContext): 
   const station = ctx.stationGrid.getStationAt(tx, ty);
   if (station) {
     removeStationId = station.id;
-    totalCost += STATION_DEMOLISH_COST;
+    totalCost += ECONOMY.demolish.station;
   }
 
   const depot = ctx.stationGrid.getDepotAt(tx, ty);
   if (depot) {
     removeDepotId = depot.id;
-    totalCost += DEPOT_DEMOLISH_COST;
+    totalCost += ECONOMY.demolish.depot;
   }
 
   const span = ctx.bridgeGrid.getSpanAt(tx, ty);
@@ -78,12 +74,12 @@ export function planDemolishTile(tx: number, ty: number, ctx: DemolishContext): 
       span.axis === 'x'
         ? Math.abs(span.endX - span.startX) + 1
         : Math.abs(span.endY - span.startY) + 1;
-    totalCost += len * BRIDGE_TILE_DEMOLISH_COST;
+    totalCost += len * ECONOMY.demolish.bridgeTile;
   }
 
   if (ctx.railGrid.hasTrack(tx, ty)) {
     removeRail = true;
-    totalCost += RAIL_DEMOLISH_COST;
+    totalCost += ECONOMY.demolish.railTile;
   }
 
   const treeCost = ctx.trees.getClearCost(tx, ty);
