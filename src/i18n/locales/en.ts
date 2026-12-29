@@ -47,7 +47,7 @@ export const en = {
     spruce: 'Spruce',
     pine: 'Pine',
     birch: 'Birch'
-  }
+  },
   vehicles: {
     steam1930: '1930 Steam Locomotive',
     timberWagon: 'Timber Wagon'
