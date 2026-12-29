@@ -26,7 +26,10 @@ export const en = {
     nothingToDemolish: 'Nothing to demolish',
     protectedStructure: 'Cannot demolish industry',
     tileInfo: 'Tile ({x}, {y}) · Elev {h}',
-    blockedBuilding: 'Blocked by building'
+    blockedBuilding: 'Blocked by building',
+    tileInfo: 'Tile ({x}, {y}) · Elev {h}',
+    blockedBuilding: 'Blocked by building',
+    blockedTrack: 'Track or bridge in the way'
   },
   tools: {
     inspect: 'Inspect',
