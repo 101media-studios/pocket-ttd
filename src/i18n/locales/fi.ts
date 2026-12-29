@@ -26,7 +26,6 @@ export const fi: TranslationDict = {
     nothingToDemolish: 'Ei purettavaa',
     protectedStructure: 'Teollisuutta ei voi purkaa',
     tileInfo: 'Ruutu ({x}, {y}) · Korkeus {h}',
-    buyTrain: 'Osta höyryjuna',
     blockedBuilding: 'Rakennus tiellä'
   },
   tools: {
@@ -50,8 +49,33 @@ export const fi: TranslationDict = {
     pine: 'Mänty',
     birch: 'Koivu'
   },
+  cargos: {
+    timber: 'Puutavara',
+    coal: 'Hiili',
+    passengers: 'Matkustajat',
+    mail: 'Posti',
+    goods: 'Tavara'
+  },
   vehicles: {
-    steam1930: '1930 Höyryveturi',
-    timberWagon: 'Puutavaravaunu'
+    steamPioneer: 'K3 Höyryveturi',
+    steamHeavy: 'Hr1 Raskas höyryveturi',
+    timberWagon: 'Puutavaravaunu',
+    coalWagon: 'Hiilivaunu',
+    passengerCoach: 'Matkustajavaunu',
+    mailVan: 'Postivaunu',
+    goodsBoxcar: 'Umpitavaravaunu',
+    loggingTruck1935: '1935 Tukki-auto'
+  },
+  depot: {
+    title: 'Veturivarikko',
+    empty: 'Varikossa ei ole junia. Osta alta veturi ja liitä siihen vaunuja.',
+    noWagonsYet: 'Valitse alta Vaunut liittääksesi vaunuja (napauta vaunua myydäksesi)',
+    tapToRemoveWagon: 'Napauta irrottaaksesi ja myydäksesi vaunun',
+    launch: 'Lähetä',
+    recall: 'Varikolle',
+    onLine: 'Radalla olevat tämän varikon junat',
+    enginesTab: 'Veturit',
+    wagonsTab: 'Vaunut',
+    buyEngineFirst: 'Osta tai kutsu ensin veturi varikolle liittääksesi vaunuja.'
   }
 };
