@@ -611,10 +611,24 @@ function previewCorner(cx: number, cy: number): void {
   const delta: 1 | -1 = toolMode === 'raise' ? 1 : -1;
   const plan = terrainGrid.planTerraformCorner(cx, cy, delta);
 
+  const plannedCorners = new Map<number, number>();
+  const cornerStride = terrainGrid.width + 1;
+  for (const ch of plan.changes) {
+    plannedCorners.set(ch.cy * cornerStride + ch.cx, ch.newHeight);
+  }
+  const getPlannedCorner = (x: number, y: number, fallback: number): number =>
+    plannedCorners.get(y * cornerStride + x) ?? fallback;
+
   let blockReason: 'track' | 'building' | 'tunnel' | null = null;
   let treeCost = 0;
   for (const tile of plan.affectedTiles) {
-    const newMinH = Math.min(tile.nw, tile.ne, tile.se, tile.sw);
+    const cur = terrainGrid.getTileCorners(tile.tx, tile.ty);
+    const nw = getPlannedCorner(tile.tx, tile.ty, cur.nw);
+    const ne = getPlannedCorner(tile.tx + 1, tile.ty, cur.ne);
+    const se = getPlannedCorner(tile.tx + 1, tile.ty + 1, cur.se);
+    const sw = getPlannedCorner(tile.tx, tile.ty + 1, cur.sw);
+    const newMinH = Math.min(nw, ne, se, sw);
+
     if (!tunnelGrid.allowsTileTerraform(tile.tx, tile.ty, newMinH)) {
       blockReason = 'tunnel';
     } else if (
