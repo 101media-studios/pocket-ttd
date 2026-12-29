@@ -95,6 +95,7 @@ export class StationGrid {
     const id = this.tileToDepot[ty * this.width + tx];
     return id > 0 ? this.depots.get(id) : undefined;
   }
+
   public getStationById(id: number): Station | undefined {
     return this.stations.get(id);
   }
@@ -144,7 +145,8 @@ export class StationGrid {
     axis: BuildingAxis,
     length: number,
     terrain: TerrainGrid,
-    bridgeGrid: BridgeGrid
+    bridgeGrid: BridgeGrid,
+    isExternalBuildingAt?: (tx: number, ty: number) => boolean
   ): StationPlan {
     const invalid: StationPlan = {
       valid: false,
@@ -225,6 +227,15 @@ export class StationGrid {
           };
         }
         if (this.getDepotAt(tx, ty)) {
+          return {
+            ...invalid,
+            startX: finalStartX,
+            startY: finalStartY,
+            length: finalLength,
+            platforms: finalPlatforms
+          };
+        }
+        if (isExternalBuildingAt?.(tx, ty)) {
           return {
             ...invalid,
             startX: finalStartX,
@@ -324,13 +335,15 @@ export class StationGrid {
     tx: number,
     ty: number,
     terrain: TerrainGrid,
-    bridgeGrid: BridgeGrid
+    bridgeGrid: BridgeGrid,
+    isExternalBuildingAt?: (tx: number, ty: number) => boolean
   ): boolean {
     if (!terrain.isValidTile(tx, ty)) return false;
     if (terrain.isWaterTile(tx, ty)) return false;
     if (terrain.getSlopeMask(tx, ty) !== 0) return false;
     if (bridgeGrid.hasBridgeAt(tx, ty)) return false;
     if (this.hasStructureAt(tx, ty)) return false;
+    if (isExternalBuildingAt?.(tx, ty)) return false;
     return true;
   }
 
@@ -364,7 +377,6 @@ export class StationGrid {
     if (railGrid.isValid(fx, fy) && railGrid.hasTrack(fx, fy)) {
       const mask = railGrid.getBits(fx, fy);
       if (dir === 'N') {
-        // Entering front tile from its South edge
         if (mask & TRACK_X) {
           railGrid.addTrack(fx, fy, TRACK_SE);
           railGrid.addTrack(fx, fy, TRACK_SW);
@@ -372,7 +384,6 @@ export class StationGrid {
           railGrid.addTrack(fx, fy, TRACK_Y);
         }
       } else if (dir === 'S') {
-        // Entering front tile from its North edge
         if (mask & TRACK_X) {
           railGrid.addTrack(fx, fy, TRACK_NE);
           railGrid.addTrack(fx, fy, TRACK_NW);
@@ -380,7 +391,6 @@ export class StationGrid {
           railGrid.addTrack(fx, fy, TRACK_Y);
         }
       } else if (dir === 'E') {
-        // Entering front tile from its West edge
         if (mask & TRACK_Y) {
           railGrid.addTrack(fx, fy, TRACK_NW);
           railGrid.addTrack(fx, fy, TRACK_SW);
@@ -388,7 +398,6 @@ export class StationGrid {
           railGrid.addTrack(fx, fy, TRACK_X);
         }
       } else if (dir === 'W') {
-        // Entering front tile from its East edge
         if (mask & TRACK_Y) {
           railGrid.addTrack(fx, fy, TRACK_NE);
           railGrid.addTrack(fx, fy, TRACK_SE);
