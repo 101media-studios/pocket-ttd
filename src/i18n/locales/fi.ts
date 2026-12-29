@@ -27,7 +27,7 @@ export const fi: TranslationDict = {
     protectedStructure: 'Teollisuutta ei voi purkaa',
     tileInfo: 'Ruutu ({x}, {y}) · Korkeus {h}',
     buyTrain: 'Osta höyryjuna',
-    fi.ts: blockedBuilding: 'Rakennus tiellä',
+    blockedBuilding: 'Rakennus tiellä'
   },
   tools: {
     inspect: 'Tutki',
@@ -38,7 +38,7 @@ export const fi: TranslationDict = {
     terraform: 'Maansiirto',
     signal: 'Opastin',
     finance: 'Talous',
-    fi.ts: track: 'Rata',
+    track: 'Rata'
   },
   terrain: {
     water: 'Vesi',
