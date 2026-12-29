@@ -1,3 +1,4 @@
+import { ECONOMY } from './data/economy';
 export interface TileCorners {
   nw: number;
   ne: number;
@@ -162,7 +163,7 @@ export class TerrainGrid {
       valid: changes.length > 0,
       changes,
       affectedTiles,
-      earthCost: changes.length * TERRAFORM_CORNER_COST
+      earthCost: changes.length * ECONOMY.terrain.terraformCorner
     };
   }
 
