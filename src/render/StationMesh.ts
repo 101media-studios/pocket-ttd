@@ -1,13 +1,26 @@
 import * as THREE from 'three';
 import {
   StationGrid,
-  type BuildingAxis,
   type Depot,
+  type DepotDir,
   type Station,
   type StationPlan
 } from '../core/rail/StationGrid';
 import { TerrainGrid } from '../core/world/TerrainGrid';
 import { HEIGHT_SCALE } from './TerrainMesh';
+
+function depotDirToYaw(dir: DepotDir): number {
+  switch (dir) {
+    case 'S':
+      return 0;
+    case 'E':
+      return Math.PI * 0.5;
+    case 'N':
+      return Math.PI;
+    case 'W':
+      return -Math.PI * 0.5;
+  }
+}
 
 export class StationMesh {
   public readonly group = new THREE.Group();
@@ -83,23 +96,36 @@ export class StationMesh {
     terrain: TerrainGrid,
     tx: number,
     ty: number,
-    axis: BuildingAxis,
+    dir: DepotDir,
     isOk: boolean
   ): void {
     this.clearGroup(this.ghostGroup);
     if (!terrain.isValidTile(tx, ty)) return;
 
     const elev = terrain.getTileMinHeight(tx, ty) * HEIGHT_SCALE;
-    const mat = new THREE.MeshBasicMaterial({
+    const ghost = new THREE.Group();
+    ghost.position.set(tx + 0.5, elev, ty + 0.5);
+    ghost.rotation.y = depotDirToYaw(dir);
+
+    const bodyMat = new THREE.MeshBasicMaterial({
       color: isOk ? 0x38bdf8 : 0xef4444,
       transparent: true,
       opacity: 0.55
     });
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.52, 0.84), bodyMat);
+    box.position.set(0, 0.26, 0);
+    ghost.add(box);
 
-    const box = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.55, 0.86), mat);
-    box.position.set(tx + 0.5, elev + 0.28, ty + 0.5);
-    if (axis === 'x') box.rotation.y = Math.PI * 0.5;
-    this.ghostGroup.add(box);
+    // Bright directional arrow pointing out of the depot door (+Z in local space)
+    const arrowMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.1, 0.45), arrowMat);
+    shaft.position.set(0, 0.14, 0.62);
+    const head = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.3, 4), arrowMat);
+    head.rotation.x = Math.PI * 0.5;
+    head.position.set(0, 0.14, 0.92);
+    ghost.add(shaft, head);
+
+    this.ghostGroup.add(ghost);
   }
 
   public clearGhost(): void {
@@ -144,7 +170,6 @@ export class StationMesh {
 
     const platLen = station.length - 0.1;
 
-    // Render platforms for each parallel track
     for (let p = 0; p < station.platforms; p++) {
       const trackOffsetX = p - (station.platforms - 1) * 0.5;
 
@@ -154,7 +179,6 @@ export class StationMesh {
       rightPlat.position.set(trackOffsetX + 0.35, 0.08, 0);
       group.add(leftPlat, rightPlat);
 
-      // Waiting canopy on outer/shared side
       if (station.length >= 2) {
         const canopy = new THREE.Mesh(
           new THREE.BoxGeometry(0.22, 0.05, platLen * 0.7),
@@ -165,7 +189,6 @@ export class StationMesh {
       }
     }
 
-    // 1930s red brick station house on the first platform's outer side
     const houseX = -(station.platforms - 1) * 0.5 - 0.35;
     const houseLen = Math.min(1.1, platLen * 0.85);
     const house = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.34, houseLen), this.brickMat);
@@ -187,9 +210,7 @@ export class StationMesh {
     const y = depot.elevation * HEIGHT_SCALE;
 
     group.position.set(depot.tx + 0.5, y, depot.ty + 0.5);
-    if (depot.axis === 'x') {
-      group.rotation.y = Math.PI * 0.5;
-    }
+    group.rotation.y = depotDirToYaw(depot.dir);
 
     const body = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.46, 0.86), this.brickMat);
     body.position.set(0, 0.24, 0);
@@ -199,8 +220,9 @@ export class StationMesh {
     roof.position.set(0, 0.52, 0);
     group.add(roof);
 
-    const door = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.34, 0.9), this.darkDoorMat);
-    door.position.set(0, 0.18, 0);
+    // Single portal door on the front (+Z) side only
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.34, 0.12), this.darkDoorMat);
+    door.position.set(0, 0.18, 0.4);
     group.add(door);
 
     target.add(group);
