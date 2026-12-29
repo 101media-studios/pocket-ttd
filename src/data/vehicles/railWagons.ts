@@ -1,9 +1,5 @@
 import type { VehicleDef } from './types';
 
-/**
- * Add new freight wagons or passenger coaches here.
- * Each wagon defines its own cargoType, capacity, weight, and 3D visualKind.
- */
 export const RAIL_WAGONS: readonly VehicleDef[] = [
   {
     id: 'wagon_timber_1930',
@@ -12,8 +8,6 @@ export const RAIL_WAGONS: readonly VehicleDef[] = [
     nameKey: 'vehicles.timberWagon',
     introYear: 1925,
     retireYear: 2050,
-    cost: 240,
-    runningCostPerYear: 15,
     weightTons: 14,
     maxSpeed: 5.0,
     cargoType: 'timber',
@@ -28,8 +22,6 @@ export const RAIL_WAGONS: readonly VehicleDef[] = [
     nameKey: 'vehicles.coalWagon',
     introYear: 1925,
     retireYear: 2050,
-    cost: 260,
-    runningCostPerYear: 16,
     weightTons: 15,
     maxSpeed: 5.0,
     cargoType: 'coal',
@@ -44,8 +36,6 @@ export const RAIL_WAGONS: readonly VehicleDef[] = [
     nameKey: 'vehicles.passengerCoach',
     introYear: 1925,
     retireYear: 1975,
-    cost: 340,
-    runningCostPerYear: 25,
     weightTons: 22,
     maxSpeed: 6.0,
     cargoType: 'passengers',
@@ -60,8 +50,6 @@ export const RAIL_WAGONS: readonly VehicleDef[] = [
     nameKey: 'vehicles.mailVan',
     introYear: 1925,
     retireYear: 1980,
-    cost: 300,
-    runningCostPerYear: 20,
     weightTons: 18,
     maxSpeed: 6.0,
     cargoType: 'mail',
@@ -76,8 +64,6 @@ export const RAIL_WAGONS: readonly VehicleDef[] = [
     nameKey: 'vehicles.goodsBoxcar',
     introYear: 1925,
     retireYear: 2050,
-    cost: 280,
-    runningCostPerYear: 18,
     weightTons: 16,
     maxSpeed: 5.5,
     cargoType: 'goods',
