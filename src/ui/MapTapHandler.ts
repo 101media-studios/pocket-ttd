@@ -4,6 +4,7 @@ import {
   previewCorner
 } from '../app/BuildController';
 import type { GameSession } from '../app/GameSession';
+import { stepTile } from '../core/rail/Pathfinder';
 import { planRailRoute } from '../core/rail/RailPlanner';
 import { SIGNAL_MODES } from '../core/rail/SignalGrid';
 import { planRoadRoute } from '../core/road/RoadPlanner';
@@ -100,16 +101,37 @@ export function handleMapTap(
 
   if (s.toolMode === 'road') {
     if (!s.terrainGrid.isValidTile(tx, ty)) return;
+
+    // Snap door-to-door taps on road depots / freight bays to the tile right outside the door
+    let roadTx = tx;
+    let roadTy = ty;
+    const tappedRoadDepot = s.roadDepotGrid.getDepotAt(tx, ty);
+    const tappedRoadStop = s.roadStopGrid.getStopAt(tx, ty);
+    if (tappedRoadDepot) {
+      [roadTx, roadTy] = stepTile(
+        tappedRoadDepot.tx,
+        tappedRoadDepot.ty,
+        tappedRoadDepot.dir
+      );
+    } else if (tappedRoadStop && tappedRoadStop.kind === 'freight_bay') {
+      [roadTx, roadTy] = stepTile(
+        tappedRoadStop.tx,
+        tappedRoadStop.ty,
+        tappedRoadStop.dir
+      );
+    }
+    if (!s.terrainGrid.isValidTile(roadTx, roadTy)) return;
+
     if (!s.roadStartTile) {
-      s.roadStartTile = { tx, ty };
+      s.roadStartTile = { tx: roadTx, ty: roadTy };
       s.pendingRoadPlan = null;
       s.roadMesh.setGhostPlan(s.terrainGrid, null, s.roadStartTile, true);
     } else {
       s.pendingRoadPlan = planRoadRoute(
         s.roadStartTile.tx,
         s.roadStartTile.ty,
-        tx,
-        ty,
+        roadTx,
+        roadTy,
         s.terrainGrid,
         s.roadGrid,
         s.railGrid,
@@ -117,7 +139,7 @@ export function handleMapTap(
         s.treeSystem,
         s.stationGrid,
         (sx, sy) => s.signalGrid.hasSignalAt(sx, sy),
-        s.isExternalBuildingAt,
+        s.isBlockingBuildingAt,
         s.tunnelGrid
       );
       s.roadMesh.setGhostPlan(
@@ -148,7 +170,7 @@ export function handleMapTap(
         s.bridgeGrid,
         s.treeSystem,
         s.stationGrid,
-        s.isExternalBuildingAt,
+        s.isBlockingBuildingAt,
         s.tunnelGrid
       );
       s.railMesh.setGhostPlan(
