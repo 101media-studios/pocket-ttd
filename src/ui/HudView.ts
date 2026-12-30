@@ -40,6 +40,7 @@ import { formatCurrency, formatGameDate, getLocale, t } from '../i18n';
 import { renderDepotSheetHtml, type DepotCatalogTab } from './DepotModal';
 import {
   renderIndustrySheetHtml,
+  renderRoadStopSheetHtml,
   renderStationSheetHtml,
   renderTownSheetHtml
 } from './EntityInfoModal';
@@ -114,6 +115,7 @@ export interface HudRenderContext {
   financeModalOpen: boolean;
   selectedIndustry: IndustryInstance | null;
   selectedStation: Station | null;
+  selectedRoadStop: RoadStop | null;
   selectedTown: Town | null;
 
   crashToastText: string | null;
@@ -527,6 +529,7 @@ export function buildHudHtml(c: HudRenderContext): string {
     !c.financeModalOpen &&
     !c.selectedIndustry &&
     !c.selectedStation &&
+    !c.selectedRoadStop &&
     !c.selectedTown &&
     c.selectedTile &&
     c.terrainGrid.isValidTile(c.selectedTile.tx, c.selectedTile.ty)
@@ -696,14 +699,19 @@ export function buildHudHtml(c: HudRenderContext): string {
             c.selectedStation,
             c.stationCargo.getPool(c.selectedStation.id)
           )
-        : c.toolMode === 'inspect' && c.selectedTown
-          ? renderTownSheetHtml(
-              c.selectedTown,
-              c.townSystem.getStructuresForTown(c.selectedTown.id),
-              c.currentYear,
-              null
+        : c.toolMode === 'inspect' && c.selectedRoadStop
+          ? renderRoadStopSheetHtml(
+              c.selectedRoadStop,
+              c.stationCargo.getPool(-c.selectedRoadStop.id)
             )
-          : '';
+          : c.toolMode === 'inspect' && c.selectedTown
+            ? renderTownSheetHtml(
+                c.selectedTown,
+                c.townSystem.getStructuresForTown(c.selectedTown.id),
+                c.currentYear,
+                null
+              )
+            : '';
 
   const townStructures = getAvailableTownStructures(c.currentYear);
 
