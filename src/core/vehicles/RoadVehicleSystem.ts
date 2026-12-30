@@ -135,6 +135,25 @@ const CROSSING_STOP_PROGRESS = 0.86;
 const TRAIN_HIT_RADIUS_SQ = 0.44 * 0.44;
 const STOP_SERVICE_SECONDS = 1.6;
 
+function isTileAdjacentToStation(
+  tx: number,
+  ty: number,
+  stationId: number,
+  terrain: TerrainGrid,
+  stationGrid: StationGrid
+): boolean {
+  return (
+    (terrain.isValidTile(tx - 1, ty) &&
+      stationGrid.getStationAt(tx - 1, ty)?.id === stationId) ||
+    (terrain.isValidTile(tx + 1, ty) &&
+      stationGrid.getStationAt(tx + 1, ty)?.id === stationId) ||
+    (terrain.isValidTile(tx, ty - 1) &&
+      stationGrid.getStationAt(tx, ty - 1)?.id === stationId) ||
+    (terrain.isValidTile(tx, ty + 1) &&
+      stationGrid.getStationAt(tx, ty + 1)?.id === stationId)
+  );
+}
+
 function evaluateRoadPose(
   tx: number,
   ty: number,
@@ -153,7 +172,25 @@ function evaluateRoadPose(
   let fx: number;
   let fz: number;
 
-  if (oppositeEdge(enterEdge) === exitEdge) {
+  if (enterEdge === exitEdge) {
+    // Dead-end turnaround / freight bay pull-in and pull-out
+    const inDx = 0.5 - u0;
+    const inDz = 0.5 - v0;
+    const inLen = Math.hypot(inDx, inDz) || 1;
+    if (t <= 0.5) {
+      const s = t * 2;
+      u = u0 + inDx * s;
+      v = v0 + inDz * s;
+      fx = inDx / inLen;
+      fz = inDz / inLen;
+    } else {
+      const s = (t - 0.5) * 2;
+      u = 0.5 - inDx * s;
+      v = 0.5 - inDz * s;
+      fx = -inDx / inLen;
+      fz = -inDz / inLen;
+    }
+  } else if (oppositeEdge(enterEdge) === exitEdge) {
     u = u0 + (u1 - u0) * t;
     v = v0 + (v1 - v0) * t;
     const dx = u1 - u0;
@@ -418,15 +455,21 @@ export class RoadVehicleSystem {
     return total;
   }
 
-  private resolveTargetTile(
+  private resolveTargetMatcher(
     v: RoadVehicle,
+    terrain: TerrainGrid,
     stopGrid?: RoadStopGrid,
     roadDepotGrid?: RoadDepotGrid,
     stationGrid?: StationGrid
-  ): { tx: number; ty: number } | null {
+  ): ((tx: number, ty: number) => boolean) | null {
     if (v.headingToDepot && roadDepotGrid) {
-      const dep = roadDepotGrid.getDepotById(v.homeDepotId) ?? roadDepotGrid.getAllDepots()[0];
-      if (dep) return { tx: dep.tx, ty: dep.ty };
+      const dep =
+        roadDepotGrid.getDepotById(v.homeDepotId) ?? roadDepotGrid.getAllDepots()[0];
+      if (dep) {
+        const tx = dep.tx;
+        const ty = dep.ty;
+        return (x, y) => x === tx && y === ty;
+      }
     }
 
     const activeOrder = v.orders[v.currentOrderIndex];
@@ -434,10 +477,17 @@ export class RoadVehicleSystem {
 
     if (activeOrder.stopRefId < 0 && stopGrid) {
       const stop = stopGrid.getStopById(-activeOrder.stopRefId);
-      if (stop) return { tx: stop.tx, ty: stop.ty };
+      if (stop) {
+        const tx = stop.tx;
+        const ty = stop.ty;
+        return (x, y) => x === tx && y === ty;
+      }
     } else if (activeOrder.stopRefId > 0 && stationGrid) {
       const st = stationGrid.getStationById(activeOrder.stopRefId);
-      if (st) return { tx: st.tx, ty: st.ty };
+      if (st) {
+        const targetId = st.id;
+        return (x, y) => isTileAdjacentToStation(x, y, targetId, terrain, stationGrid);
+      }
     }
     return null;
   }
@@ -516,10 +566,10 @@ export class RoadVehicleSystem {
         const [nextTx, nextTy] = stepTile(v.tx, v.ty, v.exitEdge);
         const nextEnter = oppositeEdge(v.exitEdge);
 
-        // Arrived at road depot when headingToDepot is active
+        // Enter road depot when headingToDepot is active
         if (v.headingToDepot && roadDepotGrid) {
           const dep = roadDepotGrid.getDepotAt(nextTx, nextTy);
-          if (dep) {
+          if (dep && nextEnter === dep.dir) {
             this.recallToDepot(v.id, dep);
             break;
           }
@@ -583,20 +633,20 @@ export class RoadVehicleSystem {
         if (exits.length === 1) {
           chosen = exits[0];
         } else {
-          const targetTile = this.resolveTargetTile(
+          const isGoal = this.resolveTargetMatcher(
             v,
+            terrain,
             stopGrid,
             roadDepotGrid,
             stationGrid
           );
-          const bfsChoice = targetTile
+          const bfsChoice = isGoal
             ? findBestRoadExit(
                 nextTx,
                 nextTy,
-                nextEnter,
                 exits,
-                targetTile.tx,
-                targetTile.ty,
+                isGoal,
+                terrain,
                 roadGrid,
                 bridgeGrid,
                 tunnelGrid
@@ -617,20 +667,35 @@ export class RoadVehicleSystem {
         v.enterEdge = nextEnter;
         v.exitEdge = chosen;
 
-        // Check if we arrived at a road stop (bus stop on road or separate freight bay)
-        const stop = stopGrid?.getStopAt(v.tx, v.ty);
-        if (stop && !v.headingToDepot) {
-          const stopRefId = -stop.id;
+        // Check arrival at a road stop or ordered adjacent rail station
+        if (!v.headingToDepot) {
           const activeOrder = v.orders[v.currentOrderIndex];
-          const shouldStop =
-            v.orders.length === 0 || activeOrder?.stopRefId === stopRefId;
+          const stop = stopGrid?.getStopAt(v.tx, v.ty);
+          const stopRefId = stop ? -stop.id : null;
 
-          if (shouldStop) {
+          const matchedRoadStop =
+            stopRefId !== null &&
+            (v.orders.length === 0 || activeOrder?.stopRefId === stopRefId);
+
+          const matchedRailStation =
+            !matchedRoadStop &&
+            activeOrder !== undefined &&
+            activeOrder.stopRefId > 0 &&
+            stationGrid !== undefined &&
+            isTileAdjacentToStation(
+              v.tx,
+              v.ty,
+              activeOrder.stopRefId,
+              terrain,
+              stationGrid
+            );
+
+          if (matchedRoadStop && stopRefId !== null) {
             this.serviceAtStop(
               v,
               stopRefId,
-              stop.tx,
-              stop.ty,
+              v.tx,
+              v.ty,
               currentDay,
               activeOrder?.action ?? 'normal',
               onDelivery
@@ -638,6 +703,21 @@ export class RoadVehicleSystem {
             if (v.orders.length > 0) {
               v.currentOrderIndex = (v.currentOrderIndex + 1) % v.orders.length;
             }
+            v.loadingTimer = STOP_SERVICE_SECONDS;
+            v.progress = 0.5;
+            v.speed = 0;
+            break;
+          } else if (matchedRailStation && activeOrder) {
+            this.serviceAtStop(
+              v,
+              activeOrder.stopRefId,
+              v.tx,
+              v.ty,
+              currentDay,
+              activeOrder.action,
+              onDelivery
+            );
+            v.currentOrderIndex = (v.currentOrderIndex + 1) % v.orders.length;
             v.loadingTimer = STOP_SERVICE_SECONDS;
             v.progress = 0.5;
             v.speed = 0;
