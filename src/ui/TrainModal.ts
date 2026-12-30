@@ -85,7 +85,7 @@ export function formatTrainLiveUpkeep(train: Train): string {
   })}`;
 }
 
-function formatOrderActionLabel(action: OrderAction): string {
+export function formatOrderActionLabel(action: OrderAction): string {
   switch (action) {
     case 'normal':
       return `⇅ ${t('orders.actionNormal')}`;
@@ -93,6 +93,8 @@ function formatOrderActionLabel(action: OrderAction): string {
       return `⏳ ${t('orders.actionFullLoad')}`;
     case 'unload_only':
       return `📤 ${t('orders.actionUnload')}`;
+    case 'transfer':
+      return `🔄 ${t('orders.actionTransfer')}`;
   }
 }
 
