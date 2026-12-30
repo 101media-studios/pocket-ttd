@@ -2,36 +2,47 @@ import type { CargoId } from '../../data/cargos';
 import { ECONOMY, getCargoEconomy } from '../../data/economy';
 import { getIndustryDef } from '../../data/industries';
 import type { Station, StationGrid } from '../rail/StationGrid';
-import type { RoadStopGrid, RoadStopKind } from '../road/RoadStopGrid';
+import type { RoadStopGrid } from '../road/RoadStopGrid';
+import type { CargoLot, OrderAction } from '../vehicles/Orders';
 import type { RoadVehicle } from '../vehicles/RoadVehicleSystem';
 import type { Train } from '../vehicles/TrainSystem';
 import type { IndustrySystem } from './IndustrySystem';
+import {
+  collectAllTerminalFacilities,
+  terminalSupportsCargo,
+  type TerminalFacility,
+  type TerminalProvider,
+  type TransportMode
+} from './TerminalRegistry';
 import type { Town, TownSystem } from './TownSystem';
 
 export interface StationCargoPool {
-  /** Canonical pool ID: positive = rail Station ID, negative = -RoadStop ID */
+  /** Canonical pool ID for this station / multimodal hub */
   stationId: number;
+  /** Total units waiting per cargo (local + transferred), read directly by UI */
   waiting: Partial<Record<CargoId, number>>;
+  /** Subset of waiting units that arrived via feeder Transfer */
+  transferredWaiting: Partial<Record<CargoId, number>>;
+  /** Cargos demanded locally by industries/towns inside this hub's combined catchment */
   accepted: CargoId[];
 }
 
 export interface CargoDeliveryResult {
+  /** Final delivery revenue + feeder transfer credits earned at this stop */
   revenue: number;
   deliveredUnits: number;
+  transferredUnits: number;
 }
 
-interface StopDescriptor {
-  refId: number;
+interface ClusteredFacility extends TerminalFacility {
   poolId: number;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  roadKind: RoadStopKind | null;
 }
 
-function isBusCompatibleCargo(cargo: CargoId): boolean {
-  return cargo === 'passengers' || cargo === 'mail';
+export interface CargoCarrierSlot {
+  readonly cargoType: CargoId;
+  readonly capacity: number;
+  cargoAmount: number;
+  lots: CargoLot[];
 }
 
 /** True when two tile rectangles overlap or share an orthogonal tile edge ("kiinni"). */
@@ -52,30 +63,53 @@ function rectsShareEdge(
 
 export class StationCargoSystem {
   private readonly pools = new Map<number, StationCargoPool>();
+  /** Ordered FIFO queue of waiting cargo packets per canonical pool & cargo type */
+  private readonly poolPackets = new Map<number, Partial<Record<CargoId, CargoLot[]>>>();
   private readonly refToPoolId = new Map<number, number>();
-  private readonly clusterMembers = new Map<number, StopDescriptor[]>();
+  private readonly refToFacility = new Map<number, ClusteredFacility>();
+  private readonly clusterMembers = new Map<number, ClusteredFacility[]>();
+  private readonly extraProviders: TerminalProvider[] = [];
+
+  /**
+   * Extension hook for future transport layers (e.g. Water Docks, Airports).
+   * Registering a provider automatically enables multimodal hub merging, catchment
+   * sharing, and feeder Transfer chains with trains and road vehicles.
+   */
+  public registerTerminalProvider(provider: TerminalProvider): void {
+    if (!this.extraProviders.includes(provider)) {
+      this.extraProviders.push(provider);
+    }
+  }
 
   public getCanonicalPoolId(stopRefId: number): number {
     return this.refToPoolId.get(stopRefId) ?? stopRefId;
   }
 
-  public isMultimodal(stopRefId: number): boolean {
+  /** Returns distinct transport modes present in this hub (e.g. ['rail', 'road']). */
+  public getClusterModes(stopRefId: number): TransportMode[] {
     const members = this.clusterMembers.get(this.getCanonicalPoolId(stopRefId));
-    if (!members || members.length < 2) return false;
-    let hasRail = false;
-    let hasRoad = false;
+    if (!members) return [];
+    const modes: TransportMode[] = [];
     for (const m of members) {
-      if (m.refId > 0) hasRail = true;
-      else hasRoad = true;
+      if (!modes.includes(m.mode)) modes.push(m.mode);
     }
-    return hasRail && hasRoad;
+    return modes;
+  }
+
+  public isMultimodal(stopRefId: number): boolean {
+    return this.getClusterModes(stopRefId).length >= 2;
   }
 
   public getPool(stationRefId: number): StationCargoPool {
     const poolId = this.getCanonicalPoolId(stationRefId);
     let pool = this.pools.get(poolId);
     if (!pool) {
-      pool = { stationId: poolId, waiting: {}, accepted: [] };
+      pool = {
+        stationId: poolId,
+        waiting: {},
+        transferredWaiting: {},
+        accepted: []
+      };
       this.pools.set(poolId, pool);
     }
     return pool;
@@ -84,10 +118,12 @@ export class StationCargoSystem {
   public removeStation(stationRefId: number): void {
     const prevPoolId = this.refToPoolId.get(stationRefId);
     this.refToPoolId.delete(stationRefId);
+    this.refToFacility.delete(stationRefId);
     if (prevPoolId === undefined || prevPoolId === stationRefId) {
       const members = this.clusterMembers.get(stationRefId);
       if (!members || members.length <= 1) {
         this.pools.delete(stationRefId);
+        this.poolPackets.delete(stationRefId);
         this.clusterMembers.delete(stationRefId);
       }
     }
@@ -95,54 +131,101 @@ export class StationCargoSystem {
 
   public clear(): void {
     this.pools.clear();
+    this.poolPackets.clear();
     this.refToPoolId.clear();
+    this.refToFacility.clear();
     this.clusterMembers.clear();
   }
 
-  private collectStopDescriptors(
-    stationGrid: StationGrid,
-    roadStopGrid?: RoadStopGrid
-  ): StopDescriptor[] {
-    const raw: Array<{
-      refId: number;
-      x: number;
-      y: number;
-      w: number;
-      h: number;
-      roadKind: RoadStopKind | null;
-    }> = [];
+  private getPacketMap(poolId: number): Partial<Record<CargoId, CargoLot[]>> {
+    let map = this.poolPackets.get(poolId);
+    if (!map) {
+      map = {};
+      this.poolPackets.set(poolId, map);
+    }
+    return map;
+  }
 
-    for (const st of stationGrid.getAllStations()) {
-      const w = st.axis === 'x' ? st.length : st.platforms;
-      const h = st.axis === 'y' ? st.length : st.platforms;
-      raw.push({
-        refId: st.id,
-        x: st.startX,
-        y: st.startY,
-        w,
-        h,
-        roadKind: null
+  private syncPoolTotalsFromPackets(poolId: number): void {
+    const pool = this.getPool(poolId);
+    const packetMap = this.getPacketMap(poolId);
+    const waiting: Partial<Record<CargoId, number>> = {};
+    const transferred: Partial<Record<CargoId, number>> = {};
+
+    for (const [key, list] of Object.entries(packetMap)) {
+      const cargo = key as CargoId;
+      if (!list || list.length === 0) continue;
+      let total = 0;
+      let trans = 0;
+      for (const lot of list) {
+        if (lot.amount <= 0) continue;
+        total += lot.amount;
+        if (lot.originPoolId !== poolId) {
+          trans += lot.amount;
+        }
+      }
+      if (total > 0) waiting[cargo] = total;
+      if (trans > 0) transferred[cargo] = trans;
+    }
+
+    pool.waiting = waiting;
+    pool.transferredWaiting = transferred;
+  }
+
+  private enqueuePoolLot(poolId: number, lot: CargoLot): number {
+    if (lot.amount <= 0) return 0;
+    const cap = ECONOMY.stationCargo.maxWaitingPerCargo;
+    const pool = this.getPool(poolId);
+    const current = pool.waiting[lot.cargo] ?? 0;
+    const space = Math.max(0, cap - current);
+    const add = Math.min(lot.amount, space);
+    if (add <= 0) return 0;
+
+    const packetMap = this.getPacketMap(poolId);
+    let queue = packetMap[lot.cargo];
+    if (!queue) {
+      queue = [];
+      packetMap[lot.cargo] = queue;
+    }
+
+    const tail = queue[queue.length - 1];
+    if (
+      tail &&
+      tail.originPoolId === lot.originPoolId &&
+      tail.boardedPoolId === lot.boardedPoolId &&
+      tail.loadedDay === lot.loadedDay &&
+      tail.feederPaid === 0 &&
+      lot.feederPaid === 0
+    ) {
+      tail.amount += add;
+    } else {
+      const ratio = add / lot.amount;
+      queue.push({
+        ...lot,
+        amount: add,
+        feederPaid: Math.round(lot.feederPaid * ratio)
       });
     }
 
-    if (roadStopGrid) {
-      for (const sp of roadStopGrid.getAllStops()) {
-        raw.push({
-          refId: -sp.id,
-          x: sp.tx,
-          y: sp.ty,
-          w: 1,
-          h: 1,
-          roadKind: sp.kind
-        });
-      }
-    }
+    this.syncPoolTotalsFromPackets(poolId);
+    return add;
+  }
 
-    // Group directly touching stations and road stops into shared multimodal clusters
+  private rebuildClusters(
+    stationGrid: StationGrid,
+    roadStopGrid?: RoadStopGrid
+  ): ClusteredFacility[] {
+    const raw = collectAllTerminalFacilities(
+      stationGrid,
+      roadStopGrid,
+      this.extraProviders
+    );
+
     const visited = new Array<boolean>(raw.length).fill(false);
     const nextRefToPool = new Map<number, number>();
-    const nextClusterMembers = new Map<number, StopDescriptor[]>();
-    const descriptors: StopDescriptor[] = [];
+    const nextRefToFacility = new Map<number, ClusteredFacility>();
+    const nextClusterMembers = new Map<number, ClusteredFacility[]>();
+    const descriptors: ClusteredFacility[] = [];
 
     for (let i = 0; i < raw.length; i++) {
       if (visited[i]) continue;
@@ -165,7 +248,7 @@ export class StationCargoSystem {
         }
       }
 
-      // Prefer lowest positive rail Station ID as canonical pool ID; otherwise highest road stop (-1 > -2)
+      // Prefer lowest positive rail/primary ID as canonical pool ID; otherwise highest negative ID
       let canonicalPoolId = raw[memberIndices[0]].refId;
       for (const idx of memberIndices) {
         const refId = raw[idx].refId;
@@ -178,54 +261,57 @@ export class StationCargoSystem {
         }
       }
 
-      const groupMembers: StopDescriptor[] = [];
+      const groupMembers: ClusteredFacility[] = [];
       for (const idx of memberIndices) {
-        const desc: StopDescriptor = { ...raw[idx], poolId: canonicalPoolId };
+        const desc: ClusteredFacility = { ...raw[idx], poolId: canonicalPoolId };
         nextRefToPool.set(desc.refId, canonicalPoolId);
+        nextRefToFacility.set(desc.refId, desc);
         descriptors.push(desc);
         groupMembers.push(desc);
       }
       nextClusterMembers.set(canonicalPoolId, groupMembers);
     }
 
-    // Migrate waiting cargo without double-counting any previous pool
-    const oldPools = new Map(this.pools);
+    // Migrate packet queues across cluster merges/splits without double-counting
+    const oldPacketMaps = new Map(this.poolPackets);
     const oldRefToPool = new Map(this.refToPoolId);
     const consumedOldPools = new Set<number>();
 
     this.pools.clear();
+    this.poolPackets.clear();
+
     for (const [poolId, members] of nextClusterMembers.entries()) {
-      const mergedWaiting: Partial<Record<CargoId, number>> = {};
+      this.pools.set(poolId, {
+        stationId: poolId,
+        waiting: {},
+        transferredWaiting: {},
+        accepted: []
+      });
+
       for (const m of members) {
         const prevPoolId = oldRefToPool.get(m.refId) ?? m.refId;
         if (consumedOldPools.has(prevPoolId)) continue;
-        const prev = oldPools.get(prevPoolId);
-        if (!prev) continue;
+        const prevPackets = oldPacketMaps.get(prevPoolId);
+        if (!prevPackets) continue;
         consumedOldPools.add(prevPoolId);
 
-        for (const [k, amt] of Object.entries(prev.waiting)) {
-          const cargo = k as CargoId;
-          mergedWaiting[cargo] = Math.min(
-            ECONOMY.stationCargo.maxWaitingPerCargo,
-            (mergedWaiting[cargo] ?? 0) + (amt ?? 0)
-          );
+        for (const list of Object.values(prevPackets)) {
+          if (!list) continue;
+          for (const lot of list) {
+            this.enqueuePoolLot(poolId, lot);
+          }
         }
       }
-      this.pools.set(poolId, {
-        stationId: poolId,
-        waiting: mergedWaiting,
-        accepted: []
-      });
+
+      this.syncPoolTotalsFromPackets(poolId);
     }
 
     this.refToPoolId.clear();
-    for (const [k, v] of nextRefToPool.entries()) {
-      this.refToPoolId.set(k, v);
-    }
+    for (const [k, v] of nextRefToPool.entries()) this.refToPoolId.set(k, v);
+    this.refToFacility.clear();
+    for (const [k, v] of nextRefToFacility.entries()) this.refToFacility.set(k, v);
     this.clusterMembers.clear();
-    for (const [k, v] of nextClusterMembers.entries()) {
-      this.clusterMembers.set(k, v);
-    }
+    for (const [k, v] of nextClusterMembers.entries()) this.clusterMembers.set(k, v);
 
     return descriptors;
   }
@@ -268,7 +354,7 @@ export class StationCargoSystem {
 
   private feedProcessingIndustryForCluster(
     poolId: number,
-    fallbackDesc: StopDescriptor,
+    fallbackDesc: ClusteredFacility,
     cargo: CargoId,
     amount: number,
     industrySystem: IndustrySystem
@@ -281,7 +367,7 @@ export class StationCargoSystem {
       if (!def || !def.accepts.includes(cargo)) continue;
       const inRange = members.some(
         (m) =>
-          m.roadKind !== 'bus_stop' &&
+          terminalSupportsCargo(m.cargoProfile, cargo) &&
           this.rectsOverlapWithin(
             m.x,
             m.y,
@@ -308,7 +394,7 @@ export class StationCargoSystem {
     roadStopGrid?: RoadStopGrid
   ): void {
     const r = ECONOMY.stationCargo.catchmentRadius;
-    const descriptors = this.collectStopDescriptors(stationGrid, roadStopGrid);
+    const descriptors = this.rebuildClusters(stationGrid, roadStopGrid);
 
     const poolAcceptedSets = new Map<number, Set<CargoId>>();
     for (const desc of descriptors) {
@@ -318,10 +404,7 @@ export class StationCargoSystem {
         poolAcceptedSets.set(desc.poolId, set);
       }
 
-      const allowFreight = desc.roadKind !== 'bus_stop';
-      const allowPaxMail = desc.roadKind !== 'freight_bay';
-
-      if (allowFreight) {
+      if (desc.cargoProfile !== 'pax_mail') {
         for (const ind of industrySystem.getAllIndustries()) {
           const def = getIndustryDef(ind.defId);
           if (!def) continue;
@@ -338,7 +421,9 @@ export class StationCargoSystem {
               r
             )
           ) {
-            for (const c of def.accepts) set.add(c);
+            for (const c of def.accepts) {
+              if (terminalSupportsCargo(desc.cargoProfile, c)) set.add(c);
+            }
           }
         }
       }
@@ -352,11 +437,11 @@ export class StationCargoSystem {
         townSystem
       );
       if (towns.length > 0) {
-        if (allowPaxMail) {
+        if (terminalSupportsCargo(desc.cargoProfile, 'passengers')) {
           set.add('passengers');
           set.add('mail');
         }
-        if (allowFreight) {
+        if (terminalSupportsCargo(desc.cargoProfile, 'goods')) {
           set.add('goods');
         }
       }
@@ -377,57 +462,67 @@ export class StationCargoSystem {
     this.refreshCatchments(stationGrid, industrySystem, townSystem, roadStopGrid);
     const r = ECONOMY.stationCargo.catchmentRadius;
     const cap = ECONOMY.stationCargo.maxWaitingPerCargo;
-    const descriptors = this.collectStopDescriptors(stationGrid, roadStopGrid);
+    const descriptors = Array.from(this.refToFacility.values());
+    const originDay = 0;
 
     for (const ind of industrySystem.getAllIndustries()) {
       const def = getIndustryDef(ind.defId);
       if (!def || def.produces.length === 0) continue;
 
-      const receiverPoolIds = Array.from(
-        new Set(
-          descriptors
-            .filter(
-              (d) =>
-                d.roadKind !== 'bus_stop' &&
-                this.rectsOverlapWithin(
-                  d.x,
-                  d.y,
-                  d.w,
-                  d.h,
-                  ind.tx,
-                  ind.ty,
-                  ind.width,
-                  ind.height,
-                  r
-                )
-            )
-            .map((d) => d.poolId)
-        )
-      );
-      if (receiverPoolIds.length === 0) continue;
+      const receiverPools = new Map<number, ClusteredFacility>();
+      for (const d of descriptors) {
+        if (d.cargoProfile === 'pax_mail') continue;
+        if (
+          this.rectsOverlapWithin(
+            d.x,
+            d.y,
+            d.w,
+            d.h,
+            ind.tx,
+            ind.ty,
+            ind.width,
+            ind.height,
+            r
+          )
+        ) {
+          if (!receiverPools.has(d.poolId)) receiverPools.set(d.poolId, d);
+        }
+      }
+      if (receiverPools.size === 0) continue;
 
       for (const cargo of def.produces) {
         let available = ind.storedOutput[cargo] ?? 0;
         if (available <= 0) continue;
-        const perPoolBudget = Math.max(10, Math.ceil(available / receiverPoolIds.length));
+        const perPoolBudget = Math.max(10, Math.ceil(available / receiverPools.size));
 
-        for (const poolId of receiverPoolIds) {
+        for (const [poolId, anchor] of receiverPools.entries()) {
           if (available <= 0) break;
           const pool = this.getPool(poolId);
           const space = Math.max(0, cap - (pool.waiting[cargo] ?? 0));
           const take = Math.min(available, space, perPoolBudget, 28);
           if (take > 0) {
-            available -= take;
-            pool.waiting[cargo] = (pool.waiting[cargo] ?? 0) + take;
+            const added = this.enqueuePoolLot(poolId, {
+              cargo,
+              amount: take,
+              originPoolId: poolId,
+              originX: anchor.x,
+              originY: anchor.y,
+              loadedDay: originDay,
+              boardedPoolId: poolId,
+              boardedX: anchor.x,
+              boardedY: anchor.y,
+              feederPaid: 0
+            });
+            available -= added;
           }
         }
         ind.storedOutput[cargo] = available;
       }
     }
 
-    const townPools = new Map<number, Town[]>();
+    const townPools = new Map<number, { anchor: ClusteredFacility; towns: Town[] }>();
     for (const desc of descriptors) {
-      if (desc.roadKind === 'freight_bay') continue;
+      if (!terminalSupportsCargo(desc.cargoProfile, 'passengers')) continue;
       const towns = this.getMatchingTownsInCatchment(
         desc.x,
         desc.y,
@@ -437,266 +532,381 @@ export class StationCargoSystem {
         townSystem
       );
       if (towns.length === 0) continue;
-      const existing = townPools.get(desc.poolId) ?? [];
-      for (const t of towns) {
-        if (!existing.some((e) => e.id === t.id)) existing.push(t);
+      let entry = townPools.get(desc.poolId);
+      if (!entry) {
+        entry = { anchor: desc, towns: [] };
+        townPools.set(desc.poolId, entry);
       }
-      townPools.set(desc.poolId, existing);
+      for (const t of towns) {
+        if (!entry.towns.some((e) => e.id === t.id)) entry.towns.push(t);
+      }
     }
 
-    for (const [poolId, towns] of townPools.entries()) {
-      const pool = this.getPool(poolId);
+    for (const [poolId, { anchor, towns }] of townPools.entries()) {
       const members = this.clusterMembers.get(poolId) ?? [];
-      const hasRail = members.some((m) => m.refId > 0);
-      const factor = hasRail ? 0.45 : 0.35;
+      const hasHeavyMode = members.some((m) => m.mode !== 'road');
+      const factor = hasHeavyMode ? 0.45 : 0.35;
       for (const town of towns) {
         const paxAdd = Math.max(4, Math.round(town.monthlyPassengerOutput * factor));
         const mailAdd = Math.max(2, Math.round(town.monthlyMailOutput * factor));
-        pool.waiting.passengers = Math.min(cap, (pool.waiting.passengers ?? 0) + paxAdd);
-        pool.waiting.mail = Math.min(cap, (pool.waiting.mail ?? 0) + mailAdd);
+        this.enqueuePoolLot(poolId, {
+          cargo: 'passengers',
+          amount: paxAdd,
+          originPoolId: poolId,
+          originX: anchor.x,
+          originY: anchor.y,
+          loadedDay: originDay,
+          boardedPoolId: poolId,
+          boardedX: anchor.x,
+          boardedY: anchor.y,
+          feederPaid: 0
+        });
+        this.enqueuePoolLot(poolId, {
+          cargo: 'mail',
+          amount: mailAdd,
+          originPoolId: poolId,
+          originX: anchor.x,
+          originY: anchor.y,
+          loadedDay: originDay,
+          boardedPoolId: poolId,
+          boardedX: anchor.x,
+          boardedY: anchor.y,
+          feederPaid: 0
+        });
       }
     }
   }
 
-  private resolveStopDescriptor(
+  private resolveFacility(
     stopRefId: number,
     stationGrid: StationGrid,
     roadStopGrid?: RoadStopGrid
-  ): StopDescriptor | null {
-    const poolId = this.getCanonicalPoolId(stopRefId);
-    if (stopRefId > 0) {
-      const st = stationGrid.getStationById(stopRefId);
-      if (!st) return null;
-      return {
-        refId: st.id,
-        poolId,
-        x: st.startX,
-        y: st.startY,
-        w: st.axis === 'x' ? st.length : st.platforms,
-        h: st.axis === 'y' ? st.length : st.platforms,
-        roadKind: null
-      };
-    }
-    if (stopRefId < 0 && roadStopGrid) {
-      const sp = roadStopGrid.getStopById(-stopRefId);
-      if (!sp) return null;
-      return {
-        refId: -sp.id,
-        poolId,
-        x: sp.tx,
-        y: sp.ty,
-        w: 1,
-        h: 1,
-        roadKind: sp.kind
-      };
-    }
-    return null;
+  ): ClusteredFacility | null {
+    const cached = this.refToFacility.get(stopRefId);
+    if (cached) return cached;
+
+    this.rebuildClusters(stationGrid, roadStopGrid);
+    return this.refToFacility.get(stopRefId) ?? null;
   }
 
-  public unloadTrainAtStation(
-    train: Train,
-    station: Station,
+  /**
+   * Universal mode-agnostic unloader for trains, road vehicles, ships, and aircraft.
+   * - If `action === 'transfer'`: stages cargo into this hub's waiting pool for onward
+   *   carriers while preserving original provenance, and credits a feeder leg share.
+   * - Otherwise: delivers cargo if locally accepted by an industry or town, paying
+   *   true origin-to-destination revenue minus any feeder credits already paid.
+   */
+  public unloadCarrierSlotsAtTerminal(
+    slots: CargoCarrierSlot[],
+    stopRefId: number,
+    action: OrderAction,
     stationGrid: StationGrid,
+    roadStopGrid: RoadStopGrid | undefined,
     industrySystem: IndustrySystem,
     townSystem: TownSystem,
     currentDay: number
   ): CargoDeliveryResult {
-    const pool = this.getPool(station.id);
+    const desc = this.resolveFacility(stopRefId, stationGrid, roadStopGrid);
+    if (!desc) return { revenue: 0, deliveredUnits: 0, transferredUnits: 0 };
+
+    const pool = this.getPool(desc.poolId);
     const r = ECONOMY.stationCargo.catchmentRadius;
-    const w = station.axis === 'x' ? station.length : station.platforms;
-    const h = station.axis === 'y' ? station.length : station.platforms;
-    const fallbackDesc: StopDescriptor = {
-      refId: station.id,
-      poolId: pool.stationId,
-      x: station.startX,
-      y: station.startY,
-      w,
-      h,
-      roadKind: null
-    };
+    const isTransferOrder = action === 'transfer';
 
     let revenue = 0;
     let deliveredUnits = 0;
+    let transferredUnits = 0;
 
-    for (const wagon of train.wagons) {
-      if (wagon.cargoAmount <= 0) continue;
-      if (
-        wagon.originStationId !== null &&
-        this.getCanonicalPoolId(wagon.originStationId) === pool.stationId
-      ) {
-        continue;
+    for (const slot of slots) {
+      if (slot.cargoAmount <= 0 || slot.lots.length === 0) continue;
+      if (!terminalSupportsCargo(desc.cargoProfile, slot.cargoType)) continue;
+
+      const remainingLots: CargoLot[] = [];
+
+      for (const lot of slot.lots) {
+        if (lot.amount <= 0) continue;
+
+        // Never unload back into the exact hub where this vehicle just boarded it
+        if (lot.boardedPoolId === desc.poolId) {
+          remainingLots.push(lot);
+          continue;
+        }
+
+        if (isTransferOrder) {
+          // Stage into shared multimodal hub pool for onward pickup (rail/road/ship/air)
+          const staged = this.enqueuePoolLot(desc.poolId, {
+            ...lot,
+            boardedPoolId: desc.poolId,
+            boardedX: desc.x,
+            boardedY: desc.y
+          });
+
+          if (staged > 0) {
+            const legDist = Math.max(
+              2,
+              Math.abs(desc.x - lot.boardedX) + Math.abs(desc.y - lot.boardedY)
+            );
+            const spec = getCargoEconomy(lot.cargo);
+            const legRaw =
+              (staged * legDist * spec.baseRate * ECONOMY.payout.feederLegCreditRatio) /
+              ECONOMY.payout.distanceDivisor;
+            const feederCredit = Math.max(8, Math.round(legRaw));
+
+            // Attach feederPaid onto the staged packet in the pool so final leg deducts it
+            const queue = this.getPacketMap(desc.poolId)[lot.cargo];
+            const tail = queue?.[queue.length - 1];
+            if (tail) {
+              tail.feederPaid += feederCredit;
+            }
+
+            revenue += feederCredit;
+            transferredUnits += staged;
+          }
+
+          const leftover = lot.amount - staged;
+          if (leftover > 0) {
+            remainingLots.push({ ...lot, amount: leftover });
+          }
+          continue;
+        }
+
+        // Standard final delivery check (must not be the cargo's true origin hub)
+        if (lot.originPoolId === desc.poolId) {
+          remainingLots.push(lot);
+          continue;
+        }
+
+        const canAccept =
+          pool.accepted.includes(lot.cargo) ||
+          (lot.cargo === 'passengers' &&
+            terminalSupportsCargo(desc.cargoProfile, 'passengers') &&
+            this.getMatchingTownsInCatchment(
+              desc.x,
+              desc.y,
+              desc.w,
+              desc.h,
+              r,
+              townSystem
+            ).length > 0);
+
+        if (!canAccept) {
+          remainingLots.push(lot);
+          continue;
+        }
+
+        const totalDist = Math.max(
+          3,
+          Math.abs(desc.x - lot.originX) + Math.abs(desc.y - lot.originY)
+        );
+        const startDay = lot.loadedDay > 0 ? lot.loadedDay : currentDay;
+        const transitDays = Math.max(0, currentDay - startDay);
+        const spec = getCargoEconomy(lot.cargo);
+        const decayFactor = Math.max(
+          0.15,
+          1 - spec.decayPerDay * Math.max(0, transitDays - spec.graceDays)
+        );
+
+        const fullChainValue = Math.max(
+          ECONOMY.payout.minPayout,
+          Math.round(
+            (lot.amount * totalDist * spec.baseRate * decayFactor) /
+              ECONOMY.payout.distanceDivisor
+          )
+        );
+
+        const finalLegPayout = Math.max(
+          ECONOMY.payout.minFinalLegPayout,
+          fullChainValue - lot.feederPaid
+        );
+
+        revenue += finalLegPayout;
+        deliveredUnits += lot.amount;
+
+        if (lot.cargo !== 'passengers' && lot.cargo !== 'mail') {
+          this.feedProcessingIndustryForCluster(
+            desc.poolId,
+            desc,
+            lot.cargo,
+            lot.amount,
+            industrySystem
+          );
+        }
       }
 
-      const cargo = wagon.cargoType;
-      const canAccept =
-        pool.accepted.includes(cargo) ||
-        (cargo === 'passengers' &&
-          this.getMatchingTownsInCatchment(
-            station.startX,
-            station.startY,
-            w,
-            h,
-            r,
-            townSystem
-          ).length > 0);
-
-      if (!canAccept) continue;
-
-      const amount = wagon.cargoAmount;
-      const originStation =
-        wagon.originStationId !== null
-          ? stationGrid.getStationById(wagon.originStationId)
-          : undefined;
-
-      const dist = originStation
-        ? Math.max(
-            4,
-            Math.abs(station.startX - originStation.startX) +
-              Math.abs(station.startY - originStation.startY)
-          )
-        : 12;
-
-      const transitDays = Math.max(0, currentDay - (wagon.loadedDay ?? currentDay));
-      const spec = getCargoEconomy(cargo);
-      const decayFactor = Math.max(
-        0.15,
-        1 - spec.decayPerDay * Math.max(0, transitDays - spec.graceDays)
-      );
-
-      const raw =
-        (amount * dist * spec.baseRate * decayFactor) / ECONOMY.payout.distanceDivisor;
-      revenue += Math.max(ECONOMY.payout.minPayout, Math.round(raw));
-      deliveredUnits += amount;
-
-      this.feedProcessingIndustryForCluster(
-        pool.stationId,
-        fallbackDesc,
-        cargo,
-        amount,
-        industrySystem
-      );
-
-      wagon.cargoAmount = 0;
-      wagon.originStationId = null;
+      slot.lots = remainingLots;
+      slot.cargoAmount = remainingLots.reduce((sum, l) => sum + l.amount, 0);
     }
 
-    return { revenue, deliveredUnits };
+    return { revenue, deliveredUnits, transferredUnits };
   }
 
-  public loadTrainAtStation(
-    train: Train,
-    station: Station,
+  /**
+   * Universal mode-agnostic loader for trains, road vehicles, ships, and aircraft.
+   * When `action` is `'unload_only'` or `'transfer'`, loading is skipped so feeder
+   * vehicles do not re-board the cargo they just dropped off.
+   */
+  public loadCarrierSlotsAtTerminal(
+    slots: CargoCarrierSlot[],
+    stopRefId: number,
+    stationGrid: StationGrid,
+    roadStopGrid: RoadStopGrid | undefined,
     allowLoading: boolean,
     currentDay: number
   ): { loadedUnits: number; isFull: boolean } {
-    const pool = this.getPool(station.id);
-    let loadedUnits = 0;
     let totalCapacity = 0;
     let totalLoaded = 0;
 
-    for (const wagon of train.wagons) {
-      totalCapacity += wagon.capacity;
-      if (!allowLoading) {
-        totalLoaded += wagon.cargoAmount;
+    if (!allowLoading) {
+      for (const s of slots) {
+        totalCapacity += s.capacity;
+        totalLoaded += s.cargoAmount;
+      }
+      return {
+        loadedUnits: 0,
+        isFull: totalCapacity === 0 || totalLoaded >= totalCapacity
+      };
+    }
+
+    const desc = this.resolveFacility(stopRefId, stationGrid, roadStopGrid);
+    if (!desc) {
+      for (const s of slots) {
+        totalCapacity += s.capacity;
+        totalLoaded += s.cargoAmount;
+      }
+      return {
+        loadedUnits: 0,
+        isFull: totalCapacity === 0 || totalLoaded >= totalCapacity
+      };
+    }
+
+    const packetMap = this.getPacketMap(desc.poolId);
+    let loadedUnits = 0;
+
+    for (const slot of slots) {
+      totalCapacity += slot.capacity;
+      if (!terminalSupportsCargo(desc.cargoProfile, slot.cargoType)) {
+        totalLoaded += slot.cargoAmount;
         continue;
       }
 
-      const space = wagon.capacity - wagon.cargoAmount;
-      if (space > 0) {
-        const waiting = pool.waiting[wagon.cargoType] ?? 0;
-        const take = Math.min(space, waiting);
-        if (take > 0) {
-          pool.waiting[wagon.cargoType] = waiting - take;
-          wagon.cargoAmount += take;
-          wagon.originStationId = station.id;
-          wagon.loadedDay = currentDay;
-          loadedUnits += take;
+      let space = slot.capacity - slot.cargoAmount;
+      const queue = packetMap[slot.cargoType];
+
+      while (space > 0 && queue && queue.length > 0) {
+        const head = queue[0];
+        const take = Math.min(space, head.amount);
+        const ratio = take / head.amount;
+        const shareFeederPaid = Math.round(head.feederPaid * ratio);
+
+        const boardedLot: CargoLot = {
+          cargo: slot.cargoType,
+          amount: take,
+          originPoolId: head.originPoolId,
+          originX: head.originX,
+          originY: head.originY,
+          loadedDay: head.loadedDay > 0 ? head.loadedDay : currentDay,
+          boardedPoolId: desc.poolId,
+          boardedX: desc.x,
+          boardedY: desc.y,
+          feederPaid: shareFeederPaid
+        };
+
+        head.amount -= take;
+        head.feederPaid = Math.max(0, head.feederPaid - shareFeederPaid);
+        if (head.amount <= 0) {
+          queue.shift();
         }
+
+        const prevTail = slot.lots[slot.lots.length - 1];
+        if (
+          prevTail &&
+          prevTail.originPoolId === boardedLot.originPoolId &&
+          prevTail.boardedPoolId === boardedLot.boardedPoolId &&
+          prevTail.loadedDay === boardedLot.loadedDay &&
+          prevTail.feederPaid === 0 &&
+          boardedLot.feederPaid === 0
+        ) {
+          prevTail.amount += take;
+        } else {
+          slot.lots.push(boardedLot);
+        }
+
+        slot.cargoAmount += take;
+        space -= take;
+        loadedUnits += take;
       }
-      totalLoaded += wagon.cargoAmount;
+
+      totalLoaded += slot.cargoAmount;
+    }
+
+    if (loadedUnits > 0) {
+      this.syncPoolTotalsFromPackets(desc.poolId);
     }
 
     const isFull = totalCapacity === 0 || totalLoaded >= totalCapacity;
     return { loadedUnits, isFull };
   }
 
+  public unloadTrainAtStation(
+    train: Train,
+    station: Station,
+    action: OrderAction,
+    stationGrid: StationGrid,
+    roadStopGrid: RoadStopGrid | undefined,
+    industrySystem: IndustrySystem,
+    townSystem: TownSystem,
+    currentDay: number
+  ): CargoDeliveryResult {
+    return this.unloadCarrierSlotsAtTerminal(
+      train.wagons,
+      station.id,
+      action,
+      stationGrid,
+      roadStopGrid,
+      industrySystem,
+      townSystem,
+      currentDay
+    );
+  }
+
+  public loadTrainAtStation(
+    train: Train,
+    station: Station,
+    allowLoading: boolean,
+    currentDay: number,
+    stationGrid: StationGrid,
+    roadStopGrid?: RoadStopGrid
+  ): { loadedUnits: number; isFull: boolean } {
+    return this.loadCarrierSlotsAtTerminal(
+      train.wagons,
+      station.id,
+      stationGrid,
+      roadStopGrid,
+      allowLoading,
+      currentDay
+    );
+  }
+
   public unloadRoadVehicleAtStop(
     vehicle: RoadVehicle,
     stopRefId: number,
+    action: OrderAction,
     stationGrid: StationGrid,
     roadStopGrid: RoadStopGrid,
     industrySystem: IndustrySystem,
     townSystem: TownSystem,
     currentDay: number
   ): CargoDeliveryResult {
-    const desc = this.resolveStopDescriptor(stopRefId, stationGrid, roadStopGrid);
-    if (!desc || vehicle.cargoAmount <= 0) {
-      return { revenue: 0, deliveredUnits: 0 };
-    }
-    if (
-      vehicle.originStopRefId !== null &&
-      this.getCanonicalPoolId(vehicle.originStopRefId) === desc.poolId
-    ) {
-      return { revenue: 0, deliveredUnits: 0 };
-    }
-
-    const cargo = vehicle.cargoType;
-    if (desc.roadKind === 'bus_stop' && !isBusCompatibleCargo(cargo)) {
-      return { revenue: 0, deliveredUnits: 0 };
-    }
-    if (desc.roadKind === 'freight_bay' && isBusCompatibleCargo(cargo)) {
-      return { revenue: 0, deliveredUnits: 0 };
-    }
-
-    const pool = this.getPool(desc.poolId);
-    const r = ECONOMY.stationCargo.catchmentRadius;
-    const canAccept =
-      pool.accepted.includes(cargo) ||
-      (cargo === 'passengers' &&
-        desc.roadKind !== 'freight_bay' &&
-        this.getMatchingTownsInCatchment(
-          desc.x,
-          desc.y,
-          desc.w,
-          desc.h,
-          r,
-          townSystem
-        ).length > 0);
-
-    if (!canAccept) {
-      return { revenue: 0, deliveredUnits: 0 };
-    }
-
-    const amount = vehicle.cargoAmount;
-    const dist = Math.max(
-      2,
-      Math.abs(desc.x - vehicle.originTx) + Math.abs(desc.y - vehicle.originTy)
+    return this.unloadCarrierSlotsAtTerminal(
+      [vehicle],
+      stopRefId,
+      action,
+      stationGrid,
+      roadStopGrid,
+      industrySystem,
+      townSystem,
+      currentDay
     );
-    const transitDays = Math.max(0, currentDay - vehicle.loadedDay);
-    const spec = getCargoEconomy(cargo);
-    const decayFactor = Math.max(
-      0.15,
-      1 - spec.decayPerDay * Math.max(0, transitDays - spec.graceDays)
-    );
-
-    const raw =
-      (amount * dist * spec.baseRate * decayFactor) / ECONOMY.payout.distanceDivisor;
-    const revenue = Math.max(ECONOMY.payout.minPayout, Math.round(raw));
-
-    if (desc.roadKind !== 'bus_stop') {
-      this.feedProcessingIndustryForCluster(
-        desc.poolId,
-        desc,
-        cargo,
-        amount,
-        industrySystem
-      );
-    }
-
-    vehicle.cargoAmount = 0;
-    vehicle.originStopRefId = null;
-
-    return { revenue, deliveredUnits: amount };
   }
 
   public loadRoadVehicleAtStop(
@@ -707,57 +917,14 @@ export class StationCargoSystem {
     allowLoading: boolean,
     currentDay: number
   ): { loadedUnits: number; isFull: boolean } {
-    if (!allowLoading) {
-      return {
-        loadedUnits: 0,
-        isFull: vehicle.capacity === 0 || vehicle.cargoAmount >= vehicle.capacity
-      };
-    }
-
-    const desc = this.resolveStopDescriptor(stopRefId, stationGrid, roadStopGrid);
-    if (!desc) {
-      return {
-        loadedUnits: 0,
-        isFull: vehicle.capacity === 0 || vehicle.cargoAmount >= vehicle.capacity
-      };
-    }
-
-    const cargo = vehicle.cargoType;
-    if (desc.roadKind === 'bus_stop' && !isBusCompatibleCargo(cargo)) {
-      return {
-        loadedUnits: 0,
-        isFull: vehicle.cargoAmount >= vehicle.capacity
-      };
-    }
-    if (desc.roadKind === 'freight_bay' && isBusCompatibleCargo(cargo)) {
-      return {
-        loadedUnits: 0,
-        isFull: vehicle.cargoAmount >= vehicle.capacity
-      };
-    }
-
-    const pool = this.getPool(desc.poolId);
-    const space = vehicle.capacity - vehicle.cargoAmount;
-    let loadedUnits = 0;
-
-    if (space > 0) {
-      const waiting = pool.waiting[cargo] ?? 0;
-      const take = Math.min(space, waiting);
-      if (take > 0) {
-        pool.waiting[cargo] = waiting - take;
-        if (vehicle.cargoAmount === 0) {
-          vehicle.originStopRefId = stopRefId;
-          vehicle.originTx = desc.x;
-          vehicle.originTy = desc.y;
-          vehicle.loadedDay = currentDay;
-        }
-        vehicle.cargoAmount += take;
-        loadedUnits += take;
-      }
-    }
-
-    const isFull = vehicle.capacity === 0 || vehicle.cargoAmount >= vehicle.capacity;
-    return { loadedUnits, isFull };
+    return this.loadCarrierSlotsAtTerminal(
+      [vehicle],
+      stopRefId,
+      stationGrid,
+      roadStopGrid,
+      allowLoading,
+      currentDay
+    );
   }
 
   private rectsOverlapWithin(
