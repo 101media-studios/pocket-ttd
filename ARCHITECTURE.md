@@ -7,7 +7,7 @@ Pocket Transport Tycoon (`PocketTTD`) is a mobile-first isometric low-poly 3D tr
 1. **Single Source of Truth for Economy (`src/data/economy.ts`):** All prices, build/demolish costs, refunds, vehicle running costs, cargo payout rates, loan interest, and town structure multipliers live exclusively in `src/data/economy.ts`.
 2. **Strict Headless Simulation (`src/core/`):** Simulation modules contain zero `three`, `window`, or DOM imports so game state remains deterministic and decoupled from rendering and UI.
 3. **Plug-and-Play Entity Registries (`src/data/<domain>/`):** Vehicles, industries, town structures, cargos, and trees are defined declaratively in domain registries with barrel `index.ts` exports.
-4. **Thin Bootstrap (`src/main.ts`):** `main.ts` only initializes WebGL, `GameSession`, `HudController`, `TouchController`, and the `animate` loop (~175 lines).
+4. **Thin Bootstrap (`src/main.ts`):** `main.ts` only initializes WebGL, `GameSession`, `HudController`, `TouchController`, and the `animate` loop.
 5. **Multilingual i18n (`src/i18n/`):** English (`en.ts`) is the primary dictionary and Finnish (`fi.ts`) mirrors every key.
 
 ---
@@ -15,13 +15,13 @@ Pocket Transport Tycoon (`PocketTTD`) is a mobile-first isometric low-poly 3D tr
 ## Directory Structure
 
 ### `src/app/` — Application Orchestration
-- **`GameSession.ts`**: Owns active world grids, simulation systems, Three.js mesh controllers, monthly simulation ticks, level-crossing warning activation, and map regeneration.
+- **`GameSession.ts`**: Owns active world grids, simulation systems, Three.js mesh controllers, monthly simulation ticks, level-crossing warning activation, multimodal station name synchronization, and map regeneration.
 - **`BuildController.ts`**: Handles build/terraform/demolish ghost previews, cost checks, door-to-door road auto-connections, and commits for rail, road, tunnel, signal, and town tools.
 
 ### `src/core/` — Headless Simulation
 - **`world/`**
-  - `TerrainGrid.ts`: Corner heightmap, 4-bit slope masks, and terraforming plans.
-  - `MapGen.ts`: Procedural river valleys, forests, towns, and initial industries.
+  - `TerrainGrid.ts`: Corner heightmap (`WATER_LEVEL = 1`, `MAX_HEIGHT = 12`), 4-bit slope masks, and terraforming plans.
+  - `MapGen.ts`: Procedural terrain generator producing broad flat valley plains (`h = 2`), midland plateaus (`h = 3..4`), outer mountain ridges, and smoothed land corners.
   - `TreeSystem.ts`: Biome tree placement, growth, and clearing costs.
   - `BridgeGrid.ts`: Multi-tile rail and road bridges.
   - `TunnelGrid.ts`: Underground rail and road tunnel spans and slope portals.
@@ -46,16 +46,13 @@ Pocket Transport Tycoon (`PocketTTD`) is a mobile-first isometric low-poly 3D tr
   - `FinanceSystem.ts`: Cash, loans, interest, and categorized rail/road ledger.
   - `IndustrySystem.ts`: Monthly primary output and input-to-output processing chains (`Forest -> Sawmill`, `Coal Mine -> Power Plant`).
   - `TownSystem.ts`: Town population growth, housing eras, and player-built civic/entertainment structures.
-  - `StationCargoSystem.ts`: Unified catchment cargo pools (`+stationId` for rail stations, `-stopId` for road stops), industry output distribution, town house/center passenger & mail generation, and distance/time-decay delivery payouts.
+  - `StationCargoSystem.ts`: Unified multimodal station clusters (edge-touching rail stations and road stops share one canonical cargo pool, combined catchment, and processing-industry delivery), industry output distribution, town passenger & mail generation, and distance/time-decay delivery payouts.
   - `NamingSystem.ts`: Procedural town- and industry-aware naming for industries, rail stations, bus stops, and freight bays.
 
 ### `src/render/` — Isometric Three.js Diorama
-- `IsoCamera.ts`, `TerrainMesh.ts`, `TreeMesh.ts`, `RailMesh.ts`, `RoadMesh.ts`, `RoadStopMesh.ts`, `RoadVehicleMesh.ts`, `TunnelMesh.ts`, `StationMesh.ts`, `SignalMesh.ts`, `TrainMesh.ts`, `CrashMesh.ts`, `IndustryMesh.ts`, `TownMesh.ts`.
+- `TerrainMesh.ts`: Orthographic terrain surface with submerged `h <= 1` waterbeds, green grassy riverbanks, and water plane aligned above `WATER_LEVEL`.
+- `IsoCamera.ts`, `TreeMesh.ts`, `RailMesh.ts`, `RoadMesh.ts`, `RoadStopMesh.ts`, `RoadVehicleMesh.ts`, `TunnelMesh.ts`, `StationMesh.ts`, `SignalMesh.ts`, `TrainMesh.ts`, `CrashMesh.ts`, `IndustryMesh.ts`, `TownMesh.ts`.
 
 ### `src/ui/` — Mobile Bottom-Sheet HUD
-- `HudController.ts`: Toolbar/modal state orchestration and live DOM status updates.
-- `HudView.ts`: Top status bar, contextual badges, build confirmation bar, and sub-menu toolbars.
-- `ModalWiring.ts`: Event listeners for all bottom-sheet modals.
-- `MapTapHandler.ts`: Map tap dispatcher (door-to-door road snapping, build previews, order picking, vehicle/entity inspection).
-- `TouchController.ts`: Touch/mouse pan, pinch zoom, and ground raycasting.
-- Modals: `DepotModal.ts`, `RoadDepotModal.ts`, `TrainModal.ts`, `RoadVehicleModal.ts`, `FleetModal.ts`, `EntityInfoModal.ts`, `FinanceModal.ts`.
+- `HudController.ts`, `HudView.ts`, `ModalWiring.ts`, `MapTapHandler.ts`, `TouchController.ts`.
+- Modals: `DepotModal.ts`, `RoadDepotModal.ts`, `TrainModal.ts`, `RoadVehicleModal.ts`, `FleetModal.ts`, `EntityInfoModal.ts` (including `🏛+🚏` multimodal hub header), `FinanceModal.ts`.
