@@ -1,27 +1,45 @@
-export type HouseVisualTier = 'cottage' | 'townhouse' | 'modern_block';
-export type PlayerStructureVisualKind = 'park' | 'cinema' | 'hotel';
+export type HouseZone = 'landmark' | 'core' | 'mid' | 'outer';
 
-export type PlayerStructureNameKey =
-  | 'towns.park'
-  | 'towns.cinema'
-  | 'towns.hotel';
+export type HouseVisualKind =
+  | 'town_square'
+  | 'clock_tower'
+  | 'church'
+  | 'cottage'
+  | 'timber_house'
+  | 'corner_shop'
+  | 'row_houses'
+  | 'brick_tenement'
+  | 'villa'
+  | 'market_hall'
+  | 'courtyard_block'
+  | 'office_block';
 
-export interface TownHouseTierDef {
-  tier: number;
-  minYear: number;
+export interface TownHouseDef {
+  id: string;
+  /** Minimum game year when this building can appear */
+  eraStartYear: number;
+  /** Footprint size in tiles (can be rotated 90° when placed) */
+  width: number;
+  height: number;
+  /** Number of residents contributed to town population (easy to rebalance) */
   populationCapacity: number;
-  visualTier: HouseVisualTier;
+  zone: HouseZone;
+  /** Relative spawn weight within its zone */
+  weight: number;
+  visualKind: HouseVisualKind;
   wallColor: number;
   roofColor: number;
+  accentColor: number;
+  stories: number;
 }
 
 export interface PlayerTownStructureDef {
   id: string;
-  nameKey: PlayerStructureNameKey;
+  nameKey: string;
   icon: string;
   introYear: number;
   maxPerTown: number;
-  visualKind: PlayerStructureVisualKind;
+  visualKind: 'park' | 'cinema' | 'hotel';
   primaryColor: number;
   accentColor: number;
 }
