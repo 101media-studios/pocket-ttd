@@ -26,8 +26,8 @@ export const PRIMARY_INDUSTRIES: readonly IndustryDef[] = [
     nameKey: 'industries.coalMine',
     icon: '⛏️',
     introYear: 1900,
-    width: 3,
-    height: 2,
+    width: 2,
+    height: 3,
     produces: ['coal'],
     accepts: [],
     minElevation: 3,
@@ -35,6 +35,9 @@ export const PRIMARY_INDUSTRIES: readonly IndustryDef[] = [
     visualKind: 'coal_mine',
     primaryColor: 0x3a3d42,
     accentColor: 0x70482c,
-    indestructible: true
+    indestructible: true,
+    modelPath: 'models/Industry_Coal_Mine_2x3.glb',
+    modelAuthoredWidth: 2,
+    modelAuthoredDepth: 3
   }
 ];
