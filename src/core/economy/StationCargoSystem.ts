@@ -676,4 +676,103 @@ export class StationCargoSystem {
     const spec = getCargoEconomy(cargo);
     const decayFactor = Math.max(
       0.15,
-      1 - spec.decayPerDay * Math.max(0, transitDays - s
+      1 - spec.decayPerDay * Math.max(0, transitDays - spec.graceDays)
+    );
+
+    const raw =
+      (amount * dist * spec.baseRate * decayFactor) / ECONOMY.payout.distanceDivisor;
+    const revenue = Math.max(ECONOMY.payout.minPayout, Math.round(raw));
+
+    if (desc.roadKind !== 'bus_stop') {
+      this.feedProcessingIndustryForCluster(
+        desc.poolId,
+        desc,
+        cargo,
+        amount,
+        industrySystem
+      );
+    }
+
+    vehicle.cargoAmount = 0;
+    vehicle.originStopRefId = null;
+
+    return { revenue, deliveredUnits: amount };
+  }
+
+  public loadRoadVehicleAtStop(
+    vehicle: RoadVehicle,
+    stopRefId: number,
+    stationGrid: StationGrid,
+    roadStopGrid: RoadStopGrid,
+    allowLoading: boolean,
+    currentDay: number
+  ): { loadedUnits: number; isFull: boolean } {
+    if (!allowLoading) {
+      return {
+        loadedUnits: 0,
+        isFull: vehicle.capacity === 0 || vehicle.cargoAmount >= vehicle.capacity
+      };
+    }
+
+    const desc = this.resolveStopDescriptor(stopRefId, stationGrid, roadStopGrid);
+    if (!desc) {
+      return {
+        loadedUnits: 0,
+        isFull: vehicle.capacity === 0 || vehicle.cargoAmount >= vehicle.capacity
+      };
+    }
+
+    const cargo = vehicle.cargoType;
+    if (desc.roadKind === 'bus_stop' && !isBusCompatibleCargo(cargo)) {
+      return {
+        loadedUnits: 0,
+        isFull: vehicle.cargoAmount >= vehicle.capacity
+      };
+    }
+    if (desc.roadKind === 'freight_bay' && isBusCompatibleCargo(cargo)) {
+      return {
+        loadedUnits: 0,
+        isFull: vehicle.cargoAmount >= vehicle.capacity
+      };
+    }
+
+    const pool = this.getPool(desc.poolId);
+    const space = vehicle.capacity - vehicle.cargoAmount;
+    let loadedUnits = 0;
+
+    if (space > 0) {
+      const waiting = pool.waiting[cargo] ?? 0;
+      const take = Math.min(space, waiting);
+      if (take > 0) {
+        pool.waiting[cargo] = waiting - take;
+        if (vehicle.cargoAmount === 0) {
+          vehicle.originStopRefId = stopRefId;
+          vehicle.originTx = desc.x;
+          vehicle.originTy = desc.y;
+          vehicle.loadedDay = currentDay;
+        }
+        vehicle.cargoAmount += take;
+        loadedUnits += take;
+      }
+    }
+
+    const isFull = vehicle.capacity === 0 || vehicle.cargoAmount >= vehicle.capacity;
+    return { loadedUnits, isFull };
+  }
+
+  private rectsOverlapWithin(
+    ax: number,
+    ay: number,
+    aw: number,
+    ah: number,
+    bx: number,
+    by: number,
+    bw: number,
+    bh: number,
+    radius: number
+  ): boolean {
+    const dx = Math.max(0, bx - (ax + aw - 1), ax - (bx + bw - 1));
+    const dy = Math.max(0, by - (ay + ah - 1), ay - (by + bh - 1));
+    return Math.hypot(dx, dy) <= radius;
+  }
+}
