@@ -9,7 +9,10 @@ export interface FitModelOptions {
   targetWidth?: number;
   targetDepth?: number;
   authoredTiles?: number;
+  authoredWidth?: number;
+  authoredDepth?: number;
   scaleMultiplier?: number;
+  rotationDeg?: number;
   autoCenterXZ?: boolean;
   autoGroundY?: boolean;
 }
@@ -89,10 +92,29 @@ export function fitModelToFootprint(model: THREE.Group, opts: FitModelOptions = 
     }
   }
 
-  const authored = opts.authoredTiles ?? 3;
+  if (opts.rotationDeg) {
+    wrapper.rotation.y = THREE.MathUtils.degToRad(opts.rotationDeg);
+  }
+
+  const quarterTurns = Math.round(((opts.rotationDeg ?? 0) % 360) / 90);
+  const swappedAxes = Math.abs(quarterTurns) % 2 === 1;
+
+  const baseAuthoredW = opts.authoredWidth ?? opts.authoredTiles;
+  const baseAuthoredD = opts.authoredDepth ?? opts.authoredTiles;
+
+  const effectiveAuthoredW = swappedAxes
+    ? (baseAuthoredD ?? opts.targetWidth ?? 1)
+    : (baseAuthoredW ?? opts.targetWidth ?? 1);
+  const effectiveAuthoredD = swappedAxes
+    ? (baseAuthoredW ?? opts.targetDepth ?? 1)
+    : (baseAuthoredD ?? opts.targetDepth ?? 1);
+
   let scale = 1;
   if (opts.targetWidth && opts.targetDepth) {
-    scale = Math.min(opts.targetWidth / authored, opts.targetDepth / authored);
+    scale = Math.min(
+      opts.targetWidth / effectiveAuthoredW,
+      opts.targetDepth / effectiveAuthoredD
+    );
   }
   if (opts.scaleMultiplier) {
     scale *= opts.scaleMultiplier;
