@@ -99,7 +99,8 @@ function animate(now: number): void {
       session.showCrashToast(trA.name, trB.name);
       crashOccurredThisFrame = true;
     },
-    session.tunnelGrid
+    session.tunnelGrid,
+    session.roadStopGrid
   );
 
   const currentTrains = session.trainSystem.getAllTrains();
