@@ -118,6 +118,7 @@ export function clearPendingAll(s: GameSession): void {
   s.selectedRoadDepot = null;
   s.selectedIndustry = null;
   s.selectedStation = null;
+  s.selectedRoadStop = null;
   s.selectedTown = null;
   s.lastStationWaiting = -1;
 
@@ -327,6 +328,7 @@ export function commitBuilding(s: GameSession, renderHud: () => void): void {
       s.treeSystem
     );
     syncRoadConnections(s);
+    s.refreshNamesAndCatchments();
     s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
     s.roadStopMesh.rebuild(s.roadStopGrid);
     s.roadStopMesh.clearGhost();
@@ -371,6 +373,7 @@ export function commitBuilding(s: GameSession, renderHud: () => void): void {
       s.terrainGrid,
       s.treeSystem
     );
+    s.refreshNamesAndCatchments();
     s.townMesh.rebuild(s.townSystem);
     s.townMesh.clearGhost();
   }
@@ -542,6 +545,12 @@ export function commitDemolish(s: GameSession, renderHud: () => void): void {
     );
     if (removed) {
       s.roadVehicleSystem.onStopRemoved(-removed.id);
+      s.stationCargo.removeStation(-removed.id);
+      if (s.selectedRoadStop?.id === removed.id) {
+        s.selectedRoadStop = null;
+        s.lastStationWaiting = -1;
+      }
+      s.refreshNamesAndCatchments();
     }
     s.pendingRoadStopDemolish = null;
     s.roadStopMesh.rebuild(s.roadStopGrid);
@@ -618,6 +627,7 @@ export function commitDemolish(s: GameSession, renderHud: () => void): void {
     s.refreshNamesAndCatchments();
   }
   if (removedTownBuilding) {
+    s.refreshNamesAndCatchments();
     s.townMesh.rebuild(s.townSystem);
   }
 
