@@ -124,7 +124,10 @@ function animate(now: number): void {
       hud.render();
     },
     session.roadDepotGrid,
-    session.stationGrid
+    session.stationGrid,
+    session.stationCargo,
+    session.industrySystem,
+    session.townSystem
   );
 
   const currentRoadVehicles = session.roadVehicleSystem.getAllVehicles();
