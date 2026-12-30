@@ -5,6 +5,7 @@ import { FinanceSystem, type TransportCategory } from '../core/economy/FinanceSy
 import { IndustrySystem, type IndustryInstance } from '../core/economy/IndustrySystem';
 import {
   formatIndustryName,
+  formatRoadStopName,
   formatStationName,
   type CompassDir,
   type NamingFormatter
@@ -189,6 +190,7 @@ export class GameSession {
 
   public selectedIndustry: IndustryInstance | null = null;
   public selectedStation: Station | null = null;
+  public selectedRoadStop: RoadStop | null = null;
   public selectedTown: Town | null = null;
 
   public revenueToastText: string | null = null;
@@ -370,24 +372,38 @@ export class GameSession {
       );
     }
 
-    const usedStationNames = new Set<string>();
+    const usedStopNames = new Set<string>();
     for (const st of this.stationGrid.getAllStations()) {
       const name = formatStationName(
         st,
         this.townSystem,
         industries,
         getIndustryDef,
-        usedStationNames,
+        usedStopNames,
         namingFormatter
       );
-      usedStationNames.add(name);
+      usedStopNames.add(name);
       this.stationGrid.setStationName(st.id, name);
+    }
+
+    for (const sp of this.roadStopGrid.getAllStops()) {
+      const name = formatRoadStopName(
+        sp,
+        this.townSystem,
+        industries,
+        getIndustryDef,
+        usedStopNames,
+        namingFormatter
+      );
+      usedStopNames.add(name);
+      this.roadStopGrid.setStopName(sp.id, name);
     }
 
     this.stationCargo.refreshCatchments(
       this.stationGrid,
       this.industrySystem,
-      this.townSystem
+      this.townSystem,
+      this.roadStopGrid
     );
   }
 
@@ -499,7 +515,8 @@ export class GameSession {
     this.stationCargo.tickMonthly(
       this.stationGrid,
       this.industrySystem,
-      this.townSystem
+      this.townSystem,
+      this.roadStopGrid
     );
 
     if (this.treeSystem.tickMonthlyGrowth(this.terrainGrid, tickSeed)) {
@@ -564,7 +581,7 @@ export class GameSession {
     this.terrainMesh = new TerrainMesh(this.terrainGrid);
     this.terrainMesh.setGridVisible(keepGridVisible);
     this.treeMesh = new TreeMesh(this.terrainGrid, this.treeSystem);
-    this.railMesh.rebuild(this.terrainGrid, this.railGrid, this.bridgeGrid);
+    this.railMesh.rebuild(this.terrainGrid, sRail(this), this.bridgeGrid);
     this.roadMesh.rebuild(this.terrainGrid, this.roadGrid, this.bridgeGrid);
     this.roadStopMesh.rebuild(this.roadStopGrid);
     this.roadVehicleMesh.rebuildDepots(this.roadDepotGrid);
@@ -585,4 +602,8 @@ export class GameSession {
     this.selectedRoadVehicleId = null;
     onBeforeHud();
   }
+}
+
+function sRail(session: GameSession): RailGrid {
+  return session.railGrid;
 }
