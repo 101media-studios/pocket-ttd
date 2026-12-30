@@ -122,7 +122,9 @@ function animate(now: number): void {
       session.finance.recordDeliveryIncome(revenue, 'road');
       session.showRevenueToast(revenue);
       hud.render();
-    }
+    },
+    session.roadDepotGrid,
+    session.stationGrid
   );
 
   const currentRoadVehicles = session.roadVehicleSystem.getAllVehicles();
