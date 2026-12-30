@@ -1,90 +1,61 @@
 # PocketTTD Architecture
 
-PocketTTD is a browser-based, mobile-friendly isometric transport simulation built with **TypeScript**, **Vite**, and **Three.js**. The codebase is strictly separated into simulation logic (`core`), static registries (`data`), application state/controllers (`app`), 3D rendering (`render`), and HTML/DOM UI (`ui`).
+Pocket Transport Tycoon (`PocketTTD`) is a mobile-first isometric low-poly 3D transport management game built with **TypeScript**, **Vite**, **Three.js**, and **HTML/CSS bottom-sheet UI**.
+
+## Core Architectural Invariants
+
+1. **Single Source of Truth for Economy (`src/data/economy.ts`):** All prices, build/demolish costs, refunds, vehicle running costs, cargo payout rates, loan interest, and town structure multipliers live exclusively in `src/data/economy.ts`.
+2. **Strict Headless Simulation (`src/core/`):** Simulation modules contain zero `three`, `window`, or DOM imports so game state remains deterministic and decoupled from rendering and UI.
+3. **Plug-and-Play Entity Registries (`src/data/<domain>/`):** Vehicles, industries, town structures, cargos, and trees are defined declaratively in domain registries with barrel `index.ts` exports.
+4. **Thin Bootstrap (`src/main.ts`):** `main.ts` only initializes WebGL, `GameSession`, `HudController`, `TouchController`, and the `animate` loop (~175 lines).
+5. **Multilingual i18n (`src/i18n/`):** English (`en.ts`) is the primary dictionary and Finnish (`fi.ts`) mirrors every key.
 
 ---
 
-## High-Level Directory Structure
+## Directory Structure
 
-```text
-src/
-├── main.ts                # WebGL/Three.js bootstrap, TouchController wiring & main animation loop
-├── style.css              # Mobile-first HUD, bottom sheets, and modal styling
-├── app/                   # Application-level state & build/demolish orchestration
-│   ├── GameSession.ts     # Central state container, monthly ticks, map rebuilds & crossing light updates
-│   └── BuildController.ts # Ghost previews & commit handlers for all build, terraform, and demolish tools
-├── core/                  # Pure simulation logic (no Three.js or DOM dependencies)
-│   ├── economy/           # Finance, industries, towns, cargo pools, and naming
-│   ├── rail/              # Rail grid, route planner, pathfinder, block signals, stations & rail depots
-│   ├── road/              # Road grid, route planner, road depots, and bus/freight stops
-│   ├── vehicles/          # TrainSystem, RoadVehicleSystem, and shared order types
-│   └── world/             # Terrain, map generation, trees, bridges, tunnels, and demolition
-├── data/                  # Static game balance & extensible content registries
-│   ├── cargos.ts          # Cargo definitions (passengers, timber, coal, goods)
-│   ├── economy.ts         # Construction costs, vehicle prices, upkeep, and delivery payout formulas
-│   ├── worldGen.ts        # Map generation parameters
-│   ├── trees.ts           # Tree species and clearing costs
-│   ├── industries/        # Primary & processing industry definitions
-│   ├── towns/             # Housing eras & player-buildable civic structures
-│   └── vehicles/          # Locomotives, wagons, and road vehicle specs
-├── render/                # Three.js isometric camera, terrain, infrastructure & vehicle meshes
-├── ui/                    # HUD rendering, modal templates, event wiring & touch input
-└── i18n/                  # Localization engine with English (en) and Finnish (fi) locales
-```
+### `src/app/` — Application Orchestration
+- **`GameSession.ts`**: Owns active world grids, simulation systems, Three.js mesh controllers, monthly simulation ticks, level-crossing warning activation, and map regeneration.
+- **`BuildController.ts`**: Handles build/terraform/demolish ghost previews, cost checks, door-to-door road auto-connections, and commits for rail, road, tunnel, signal, and town tools.
 
----
+### `src/core/` — Headless Simulation
+- **`world/`**
+  - `TerrainGrid.ts`: Corner heightmap, 4-bit slope masks, and terraforming plans.
+  - `MapGen.ts`: Procedural river valleys, forests, towns, and initial industries.
+  - `TreeSystem.ts`: Biome tree placement, growth, and clearing costs.
+  - `BridgeGrid.ts`: Multi-tile rail and road bridges.
+  - `TunnelGrid.ts`: Underground rail and road tunnel spans and slope portals.
+  - `DemolishSystem.ts`: Universal tile demolition respecting protected map industries.
+- **`rail/`**
+  - `RailGrid.ts`: 6-bit TTD track bitmasks per tile.
+  - `RailPlanner.ts`: Ghost track planner, slope validation, and automatic bridge spans.
+  - `StationGrid.ts`: Auto-merging 1–6 tile platforms and 4-direction rail depots.
+  - `Pathfinder.ts`: Directed `Trackdir` routing through switches and stations.
+  - `SignalGrid.ts`: Flood-fill signal blocks, one-way/two-way semaphores, and occupancy.
+- **`road/`**
+  - `RoadGrid.ts`: 4-bit road bitmasks and level-crossing warning light state.
+  - `RoadPlanner.ts`: Road route planner with automatic bridges, level crossings, and obstacle avoidance.
+  - `RoadPathfinder.ts`: BFS shortest-path road router across junctions, bridges, tunnels, depots, stops, and adjacent rail stations.
+  - `RoadDepotGrid.ts`: 4-direction road depots with automatic front-road connection.
+  - `RoadStopGrid.ts`: Drive-through bus stops on straight roads and separate 4-direction freight loading bays.
+- **`vehicles/`**
+  - `Orders.ts`: Shared route order definitions.
+  - `TrainSystem.ts`: Consist assembly (locomotives + cargo wagons), kinematics, hill traction, block signal stops, station loading/unloading, and crashes.
+  - `RoadVehicleSystem.ts`: Buses and cargo trucks, right-hand lane offsets, BFS stop/depot routing, catchment cargo loading/unloading (`Normal`, `Full Load`, `Unload`), crossing stops, train-vehicle collisions, and annual profit tracking.
+- **`economy/`**
+  - `FinanceSystem.ts`: Cash, loans, interest, and categorized rail/road ledger.
+  - `IndustrySystem.ts`: Monthly primary output and input-to-output processing chains (`Forest -> Sawmill`, `Coal Mine -> Power Plant`).
+  - `TownSystem.ts`: Town population growth, housing eras, and player-built civic/entertainment structures.
+  - `StationCargoSystem.ts`: Unified catchment cargo pools (`+stationId` for rail stations, `-stopId` for road stops), industry output distribution, town house/center passenger & mail generation, and distance/time-decay delivery payouts.
+  - `NamingSystem.ts`: Procedural town- and industry-aware naming for industries, rail stations, bus stops, and freight bays.
 
-## Core Architectural Layers
+### `src/render/` — Isometric Three.js Diorama
+- `IsoCamera.ts`, `TerrainMesh.ts`, `TreeMesh.ts`, `RailMesh.ts`, `RoadMesh.ts`, `RoadStopMesh.ts`, `RoadVehicleMesh.ts`, `TunnelMesh.ts`, `StationMesh.ts`, `SignalMesh.ts`, `TrainMesh.ts`, `CrashMesh.ts`, `IndustryMesh.ts`, `TownMesh.ts`.
 
-### 1. Bootstrap & Simulation Loop (`src/main.ts`)
-`main.ts` (~4.7 KB) is intentionally minimal. It initializes the Three.js `WebGLRenderer`, lighting, `GameSession`, `HudController`, and `TouchController`, then drives the `requestAnimationFrame` loop:
-1. Advances toast timers and the monthly calendar (`session.advanceOneMonth()`).
-2. Ticks `TrainSystem` and `RoadVehicleSystem` using `simDt = dt * speed`.
-3. Updates level crossing warning lights (`updateCrossingLightStates`) and block signal occupancy.
-4. Synchronizes all dynamic 3D meshes (`TrainMesh`, `RoadVehicleMesh`, `CrashMesh`, `SignalMesh`, `RoadMesh`).
-5. Triggers lightweight live DOM updates via `hud.updateLiveDom(...)`.
-
-### 2. Application Layer (`src/app/`)
-* **`GameSession.ts`:** Holds all active grids, systems, 3D mesh instances, active tool/modal state, and pending build plans. Handles monthly upkeep, annual rollovers (`onNewYear`), dynamic station/industry naming, and full map regeneration (`rebuildMap`).
-* **`BuildController.ts`:** Encapsulates all preview (`previewBuilding`, `previewCorner`) and commit (`commitBuilding`, `commitRail`, `commitRoad`, `commitTerraform`, `commitDemolish`) workflows, keeping `main.ts` and UI modules free of construction side effects.
-
-### 3. Simulation Core (`src/core/`)
-* **World (`core/world/`):**
-  * `TerrainGrid` & `MapGen`: Heightmap tiles with slope masks, water detection, and corner-based terraforming.
-  * `BridgeGrid` & `TunnelGrid`: Shared infrastructure supporting both `rail` and `road` modes, including portal checks and underground elevation sampling.
-  * `TreeSystem` & `DemolishSystem`: Forest growth, clearing costs, and unified tile demolition.
-* **Rail (`core/rail/`):**
-  * `RailGrid` & `RailPlanner`: 6-bit track connectivity, automatic bridge/slope planning, and station/depot integration.
-  * `Pathfinder` & `SignalGrid`: Graph traversal, block signal partitioning, two-way / one-way aspects, and occupancy tracking.
-  * `StationGrid`: Multi-tile rail stations and directional rail depots.
-* **Road (`core/road/`):**
-  * `RoadGrid` & `RoadPlanner`: 4-bit orthogonal road network, level crossings with rail, and animated crossing warning lights.
-  * `RoadDepotGrid`: Directional road depots (`N/E/S/W`) that automatically form T-junctions with adjacent existing roads.
-  * `RoadStopGrid`: Supports two distinct stop types:
-    * **Bus Stops (`bus_stop`):** Drive-through stops placed directly on straight road tiles.
-    * **Freight Bays (`freight_bay`):** Separate off-road loading bays placed on flat empty land with directional entry and automatic road connection.
-* **Vehicles (`core/vehicles/`):**
-  * `TrainSystem`: Multi-car physics, hill stalling, signal obedience, station loading/unloading, orders, and train-to-train crash handling.
-  * `RoadVehicleSystem`: Buses and cargo trucks with right-hand lane offsets, crossing-light stops, train-vs-road-vehicle collision handling, stop servicing, route orders, and annual income/running-cost tracking.
-* **Economy (`core/economy/`):**
-  * `FinanceSystem`: Cash, loans, interest, construction expenses, running costs, and delivery income broken down by transport category (`rail`, `road`, `ship`, `air`).
-  * `IndustrySystem`, `TownSystem`, `StationCargoSystem`, `NamingSystem`: Production chains, organic town growth, player civic buildings, catchment cargo pools, and localized entity naming.
-
-### 4. Rendering (`src/render/`)
-Each domain has a dedicated Three.js mesh manager with `rebuild(...)` for static geometry and `sync(...)` for per-frame animations, plus translucent ghost previews for placement tools:
-* **Terrain & World:** `IsoCamera`, `TerrainMesh`, `TreeMesh`, `TunnelMesh`, `TownMesh`, `IndustryMesh`
-* **Rail:** `RailMesh`, `StationMesh`, `SignalMesh`, `TrainMesh`, `CrashMesh`
-* **Road:** `RoadMesh` (including flashing crossing lights), `RoadStopMesh` (bus shelters & freight bays), `RoadVehicleMesh` (depots & vehicles)
-
-### 5. User Interface (`src/ui/`)
-The UI is built with lightweight, zero-framework HTML templates rendered into `#ui-root`:
-* **`HudView.ts`:** Pure HTML template builder for the top status bar, context-sensitive tile/error badges, confirm bar, tool submenus (`Rail`, `Road`, `Civic`), and active bottom-sheet modals.
-* **`HudController.ts`:** Coordinates `HudView` rendering, toolbar actions, modal transitions, and throttled live DOM updates (vehicle speeds, status, and waiting cargo).
-* **`ModalWiring.ts`:** Attaches DOM event listeners for all modals (`DepotModal`, `RoadDepotModal`, `TrainModal`, `RoadVehicleModal`, `FleetModal`, `FinanceModal`, `EntityInfoModal`).
-* **`MapTapHandler.ts` & `TouchController.ts`:** Translates screen taps/clicks into tile or world coordinates for building, demolishing, order-picking, and inspecting entities.
-
----
-
-## Build & Deployment
-* **Bundler:** Vite (`vite.config.ts`) + TypeScript (`tsconfig.json`).
-* **CI/CD:** `.github/workflows/deploy.yml` builds and deploys the `main` branch automatically to GitHub Pages.
+### `src/ui/` — Mobile Bottom-Sheet HUD
+- `HudController.ts`: Toolbar/modal state orchestration and live DOM status updates.
+- `HudView.ts`: Top status bar, contextual badges, build confirmation bar, and sub-menu toolbars.
+- `ModalWiring.ts`: Event listeners for all bottom-sheet modals.
+- `MapTapHandler.ts`: Map tap dispatcher (door-to-door road snapping, build previews, order picking, vehicle/entity inspection).
+- `TouchController.ts`: Touch/mouse pan, pinch zoom, and ground raycasting.
+- Modals: `DepotModal.ts`, `RoadDepotModal.ts`, `TrainModal.ts`, `RoadVehicleModal.ts`, `FleetModal.ts`, `EntityInfoModal.ts`, `FinanceModal.ts`.
