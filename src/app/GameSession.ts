@@ -354,6 +354,14 @@ export class GameSession {
   }
 
   public refreshNamesAndCatchments(): void {
+    // 1. Update multimodal clusters and catchments first so linked stations share names
+    this.stationCargo.refreshCatchments(
+      this.stationGrid,
+      this.industrySystem,
+      this.townSystem,
+      this.roadStopGrid
+    );
+
     const industries = this.industrySystem.getAllIndustries();
     for (const ind of industries) {
       const def = getIndustryDef(ind.defId);
@@ -373,7 +381,15 @@ export class GameSession {
     }
 
     const usedStopNames = new Set<string>();
+    const clusterNames = new Map<number, string>();
+
     for (const st of this.stationGrid.getAllStations()) {
+      const poolId = this.stationCargo.getCanonicalPoolId(st.id);
+      const existingClusterName = clusterNames.get(poolId);
+      if (existingClusterName) {
+        this.stationGrid.setStationName(st.id, existingClusterName);
+        continue;
+      }
       const name = formatStationName(
         st,
         this.townSystem,
@@ -383,10 +399,17 @@ export class GameSession {
         namingFormatter
       );
       usedStopNames.add(name);
+      clusterNames.set(poolId, name);
       this.stationGrid.setStationName(st.id, name);
     }
 
     for (const sp of this.roadStopGrid.getAllStops()) {
+      const poolId = this.stationCargo.getCanonicalPoolId(-sp.id);
+      const existingClusterName = clusterNames.get(poolId);
+      if (existingClusterName) {
+        this.roadStopGrid.setStopName(sp.id, existingClusterName);
+        continue;
+      }
       const name = formatRoadStopName(
         sp,
         this.townSystem,
@@ -396,15 +419,9 @@ export class GameSession {
         namingFormatter
       );
       usedStopNames.add(name);
+      clusterNames.set(poolId, name);
       this.roadStopGrid.setStopName(sp.id, name);
     }
-
-    this.stationCargo.refreshCatchments(
-      this.stationGrid,
-      this.industrySystem,
-      this.townSystem,
-      this.roadStopGrid
-    );
   }
 
   public refreshSignals(): void {
@@ -581,29 +598,4 @@ export class GameSession {
     this.terrainMesh = new TerrainMesh(this.terrainGrid);
     this.terrainMesh.setGridVisible(keepGridVisible);
     this.treeMesh = new TreeMesh(this.terrainGrid, this.treeSystem);
-    this.railMesh.rebuild(this.terrainGrid, sRail(this), this.bridgeGrid);
-    this.roadMesh.rebuild(this.terrainGrid, this.roadGrid, this.bridgeGrid);
-    this.roadStopMesh.rebuild(this.roadStopGrid);
-    this.roadVehicleMesh.rebuildDepots(this.roadDepotGrid);
-    this.tunnelMesh.rebuild(this.tunnelGrid);
-    this.stationMesh.rebuild(this.stationGrid);
-    this.signalMesh.rebuild(
-      this.terrainGrid,
-      this.signalGrid,
-      this.terrainMesh.terrainSurface
-    );
-    this.industryMesh.rebuild(this.industrySystem);
-    this.townMesh.rebuild(this.townSystem);
-    this.scene.add(this.terrainMesh.group, this.treeMesh.group);
-
-    this.isoCamera.setMapBounds(sz, sz);
-    this.selectedTile = null;
-    this.selectedTrainId = null;
-    this.selectedRoadVehicleId = null;
-    onBeforeHud();
-  }
-}
-
-function sRail(session: GameSession): RailGrid {
-  return session.railGrid;
-}
+    this.railMesh.rebuild(this.terrainGrid, this.railGrid, this.bridg
