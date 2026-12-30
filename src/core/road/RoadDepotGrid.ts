@@ -29,6 +29,19 @@ function dirToRoadBit(dir: EdgeDir): number {
   }
 }
 
+function oppositeRoadBit(dir: EdgeDir): number {
+  switch (dir) {
+    case 'N':
+      return ROAD_S;
+    case 'E':
+      return ROAD_W;
+    case 'S':
+      return ROAD_N;
+    case 'W':
+      return ROAD_E;
+  }
+}
+
 export class RoadDepotGrid {
   public readonly width: number;
   public readonly height: number;
@@ -108,6 +121,14 @@ export class RoadDepotGrid {
 
     // Add stub road on depot tile facing exit direction
     roadGrid.addRoad(tx, ty, dirToRoadBit(dir));
+
+    // Auto-connect to existing road tile directly in front of depot exit
+    const nx = tx + (dir === 'E' ? 1 : dir === 'W' ? -1 : 0);
+    const ny = ty + (dir === 'S' ? 1 : dir === 'N' ? -1 : 0);
+    if (roadGrid.hasRoad(nx, ny)) {
+      roadGrid.addRoad(nx, ny, oppositeRoadBit(dir));
+    }
+
     return depot;
   }
 
