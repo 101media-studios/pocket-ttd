@@ -1,5 +1,6 @@
 import type { IndustryDef } from '../../data/industries';
 import type { Station } from '../rail/StationGrid';
+import type { RoadStop } from '../road/RoadStopGrid';
 import type { IndustryInstance } from './IndustrySystem';
 import type { TownSystem } from './TownSystem';
 
@@ -20,6 +21,65 @@ function getCompassDir(dx: number, dy: number): CompassDir {
     return dx > 0 ? 'east' : 'west';
   }
   return dy > 0 ? 'south' : 'north';
+}
+
+function formatPointStopName(
+  cx: number,
+  cy: number,
+  allowIndustryName: boolean,
+  townSystem: TownSystem,
+  industries: readonly IndustryInstance[],
+  industryDefs: (id: string) => IndustryDef | undefined,
+  existingNames: ReadonlySet<string>,
+  fmt: NamingFormatter
+): string {
+  const towns = townSystem.getAllTowns();
+  let nearestTown = towns[0] ?? null;
+  let bestTownDist = Infinity;
+  for (const town of towns) {
+    const d = Math.hypot(town.centerX - cx, town.centerY - cy);
+    if (d < bestTownDist) {
+      bestTownDist = d;
+      nearestTown = town;
+    }
+  }
+
+  const townName = nearestTown?.name ?? fmt.fallbackTown();
+
+  let nearbyIndustryDef: IndustryDef | null = null;
+  if (allowIndustryName) {
+    let bestIndDist = 7.5;
+    for (const ind of industries) {
+      const icx = ind.tx + ind.width * 0.5;
+      const icy = ind.ty + ind.height * 0.5;
+      const d = Math.hypot(icx - cx, icy - cy);
+      if (d <= bestIndDist) {
+        const def = industryDefs(ind.defId);
+        if (def) {
+          bestIndDist = d;
+          nearbyIndustryDef = def;
+        }
+      }
+    }
+  }
+
+  const baseName = nearbyIndustryDef
+    ? fmt.formatStationIndustry(townName, fmt.industryShort(nearbyIndustryDef))
+    : fmt.formatStationCompass(
+        townName,
+        fmt.compass(
+          getCompassDir(
+            cx - (nearestTown?.centerX ?? cx),
+            cy - (nearestTown?.centerY ?? cy)
+          )
+        )
+      );
+
+  if (!existingNames.has(baseName)) return baseName;
+
+  let n = 2;
+  while (existingNames.has(`${baseName} ${n}`)) n++;
+  return `${baseName} ${n}`;
 }
 
 export function formatIndustryName(
@@ -63,49 +123,34 @@ export function formatStationName(
   const cx = station.startX + w * 0.5;
   const cy = station.startY + h * 0.5;
 
-  const towns = townSystem.getAllTowns();
-  let nearestTown = towns[0] ?? null;
-  let bestTownDist = Infinity;
-  for (const town of towns) {
-    const d = Math.hypot(town.centerX - cx, town.centerY - cy);
-    if (d < bestTownDist) {
-      bestTownDist = d;
-      nearestTown = town;
-    }
-  }
+  return formatPointStopName(
+    cx,
+    cy,
+    true,
+    townSystem,
+    industries,
+    industryDefs,
+    existingNames,
+    fmt
+  );
+}
 
-  const townName = nearestTown?.name ?? fmt.fallbackTown();
-
-  let nearbyIndustryDef: IndustryDef | null = null;
-  let bestIndDist = 7.5;
-  for (const ind of industries) {
-    const icx = ind.tx + ind.width * 0.5;
-    const icy = ind.ty + ind.height * 0.5;
-    const d = Math.hypot(icx - cx, icy - cy);
-    if (d <= bestIndDist) {
-      const def = industryDefs(ind.defId);
-      if (def) {
-        bestIndDist = d;
-        nearbyIndustryDef = def;
-      }
-    }
-  }
-
-  const baseName = nearbyIndustryDef
-    ? fmt.formatStationIndustry(townName, fmt.industryShort(nearbyIndustryDef))
-    : fmt.formatStationCompass(
-        townName,
-        fmt.compass(
-          getCompassDir(
-            cx - (nearestTown?.centerX ?? cx),
-            cy - (nearestTown?.centerY ?? cy)
-          )
-        )
-      );
-
-  if (!existingNames.has(baseName)) return baseName;
-
-  let n = 2;
-  while (existingNames.has(`${baseName} ${n}`)) n++;
-  return `${baseName} ${n}`;
+export function formatRoadStopName(
+  stop: RoadStop,
+  townSystem: TownSystem,
+  industries: readonly IndustryInstance[],
+  industryDefs: (id: string) => IndustryDef | undefined,
+  existingNames: ReadonlySet<string>,
+  fmt: NamingFormatter
+): string {
+  return formatPointStopName(
+    stop.tx + 0.5,
+    stop.ty + 0.5,
+    stop.kind === 'freight_bay',
+    townSystem,
+    industries,
+    industryDefs,
+    existingNames,
+    fmt
+  );
 }
