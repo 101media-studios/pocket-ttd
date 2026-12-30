@@ -1,0 +1,231 @@
+import {
+  clearPendingAll,
+  previewBuilding,
+  previewCorner
+} from '../app/BuildController';
+import type { GameSession } from '../app/GameSession';
+import { planRailRoute } from '../core/rail/RailPlanner';
+import { SIGNAL_MODES } from '../core/rail/SignalGrid';
+import { planRoadRoute } from '../core/road/RoadPlanner';
+import { planDemolishTile } from '../core/world/DemolishSystem';
+import type { HudController } from './HudController';
+
+export function handleMapTap(
+  s: GameSession,
+  hud: HudController,
+  tx: number,
+  ty: number,
+  wx: number,
+  wz: number
+): void {
+  if (s.toolMode === 'signal') {
+    if (!s.terrainGrid.isValidTile(tx, ty)) return;
+    if (
+      s.pendingBuildTile &&
+      s.pendingBuildTile.tx === tx &&
+      s.pendingBuildTile.ty === ty &&
+      s.pendingSignalPlan?.valid
+    ) {
+      s.signalModeIndex = (s.signalModeIndex + 1) % SIGNAL_MODES.length;
+    } else {
+      const existingSig = s.signalGrid.getSignalAt(tx, ty);
+      if (existingSig) {
+        const curIdx = SIGNAL_MODES.indexOf(existingSig.mode);
+        s.signalModeIndex = (curIdx + 1) % SIGNAL_MODES.length;
+      }
+    }
+    previewBuilding(s, tx, ty);
+    hud.render();
+    return;
+  }
+
+  if (
+    s.toolMode === 'station' ||
+    s.toolMode === 'depot' ||
+    s.toolMode === 'road_depot' ||
+    s.toolMode === 'tunnel' ||
+    s.toolMode === 'road_tunnel' ||
+    s.toolMode === 'crossing_light' ||
+    s.toolMode === 'town_build'
+  ) {
+    if (!s.terrainGrid.isValidTile(tx, ty)) return;
+    previewBuilding(s, tx, ty);
+    hud.render();
+    return;
+  }
+
+  if (s.toolMode === 'demolish') {
+    if (!s.terrainGrid.isValidTile(tx, ty)) return;
+    s.terrainMesh.highlightTile(tx, ty);
+    const existingPortal = s.tunnelGrid.getPortalAt(tx, ty);
+    const existingSignal = s.signalGrid.getSignalAt(tx, ty);
+    const existingRoadDepot = s.roadDepotGrid.getDepotAt(tx, ty);
+
+    s.pendingTunnelDemolish = null;
+    s.pendingSignalDemolish = null;
+    s.pendingRoadDepotDemolish = null;
+    s.pendingCrossingLightDemolish = null;
+    s.pendingRoadDemolish = null;
+    s.pendingDemolish = null;
+
+    if (existingPortal) {
+      s.pendingTunnelDemolish = existingPortal.tunnel;
+    } else if (existingSignal) {
+      s.pendingSignalDemolish = existingSignal;
+    } else if (existingRoadDepot) {
+      s.pendingRoadDepotDemolish = existingRoadDepot;
+    } else if (s.roadGrid.hasCrossingLight(tx, ty)) {
+      s.pendingCrossingLightDemolish = { tx, ty };
+    } else if (s.roadGrid.hasRoad(tx, ty)) {
+      s.pendingRoadDemolish = { tx, ty };
+    } else {
+      s.pendingDemolish = planDemolishTile(tx, ty, {
+        terrain: s.terrainGrid,
+        trees: s.treeSystem,
+        railGrid: s.railGrid,
+        bridgeGrid: s.bridgeGrid,
+        stationGrid: s.stationGrid,
+        industrySystem: s.industrySystem,
+        townSystem: s.townSystem
+      });
+    }
+    hud.render();
+    return;
+  }
+
+  if (s.toolMode === 'road') {
+    if (!s.terrainGrid.isValidTile(tx, ty)) return;
+    if (!s.roadStartTile) {
+      s.roadStartTile = { tx, ty };
+      s.pendingRoadPlan = null;
+      s.roadMesh.setGhostPlan(s.terrainGrid, null, s.roadStartTile, true);
+    } else {
+      s.pendingRoadPlan = planRoadRoute(
+        s.roadStartTile.tx,
+        s.roadStartTile.ty,
+        tx,
+        ty,
+        s.terrainGrid,
+        s.roadGrid,
+        s.railGrid,
+        s.bridgeGrid,
+        s.treeSystem,
+        s.stationGrid,
+        (sx, sy) => s.signalGrid.hasSignalAt(sx, sy),
+        s.isExternalBuildingAt,
+        s.tunnelGrid
+      );
+      s.roadMesh.setGhostPlan(
+        s.terrainGrid,
+        s.pendingRoadPlan,
+        s.roadStartTile,
+        s.finance.canAfford(s.pendingRoadPlan.totalCost)
+      );
+    }
+    hud.render();
+    return;
+  }
+
+  if (s.toolMode === 'rail') {
+    if (!s.terrainGrid.isValidTile(tx, ty)) return;
+    if (!s.railStartTile) {
+      s.railStartTile = { tx, ty };
+      s.pendingRailPlan = null;
+      s.railMesh.setGhostPlan(s.terrainGrid, null, s.railStartTile, true);
+    } else {
+      s.pendingRailPlan = planRailRoute(
+        s.railStartTile.tx,
+        s.railStartTile.ty,
+        tx,
+        ty,
+        s.terrainGrid,
+        s.railGrid,
+        s.bridgeGrid,
+        s.treeSystem,
+        s.stationGrid,
+        s.isExternalBuildingAt,
+        s.tunnelGrid
+      );
+      s.railMesh.setGhostPlan(
+        s.terrainGrid,
+        s.pendingRailPlan,
+        s.railStartTile,
+        s.finance.canAfford(s.pendingRailPlan.totalCost)
+      );
+    }
+    hud.render();
+    return;
+  }
+
+  if (s.toolMode === 'raise' || s.toolMode === 'lower') {
+    const cx = Math.round(wx);
+    const cy = Math.round(wz);
+    if (!s.terrainGrid.isValidCorner(cx, cy)) return;
+    previewCorner(s, cx, cy);
+    hud.render();
+    return;
+  }
+
+  if (!s.terrainGrid.isValidTile(tx, ty)) return;
+
+  if (s.trainModalOpen && s.orderPickMode && s.selectedTrainId !== null) {
+    const tappedStation = s.stationGrid.getStationAt(tx, ty);
+    if (tappedStation) {
+      s.trainSystem.addOrder(s.selectedTrainId, tappedStation.id);
+      s.terrainMesh.highlightTile(tx, ty);
+      hud.render();
+    }
+    return;
+  }
+
+  const hitTrain = s.trainSystem.findTrainNearWorldPoint(wx, wz, 0.8, s.tunnelGrid);
+  if (hitTrain) {
+    hud.openTrainModal(hitTrain.id);
+    return;
+  }
+
+  s.selectedTile = { tx, ty };
+  const tappedDepot = s.stationGrid.getDepotAt(tx, ty) ?? null;
+  const tappedRoadDepot = s.roadDepotGrid.getDepotAt(tx, ty) ?? null;
+  const tappedStation = s.stationGrid.getStationAt(tx, ty) ?? null;
+  const tappedIndustry = s.industrySystem.getIndustryAt(tx, ty) ?? null;
+  const tappedHouse = s.townSystem.getHouseAt(tx, ty);
+  const tappedStruct = s.townSystem.getPlayerStructureAt(tx, ty);
+  const tappedTown =
+    tappedHouse !== undefined
+      ? s.townSystem.getTownById(tappedHouse.townId) ?? null
+      : tappedStruct !== undefined
+        ? s.townSystem.getTownById(tappedStruct.townId) ?? null
+        : null;
+
+  if (tappedDepot) {
+    clearPendingAll(s);
+    s.selectedDepot = tappedDepot;
+    s.depotTab = 'engines';
+  } else if (tappedRoadDepot) {
+    clearPendingAll(s);
+    s.selectedRoadDepot = tappedRoadDepot;
+  } else if (tappedStation) {
+    clearPendingAll(s);
+    s.selectedStation = tappedStation;
+    s.lastStationWaiting = -1;
+  } else if (tappedIndustry) {
+    clearPendingAll(s);
+    s.selectedIndustry = tappedIndustry;
+  } else if (tappedTown) {
+    clearPendingAll(s);
+    s.selectedTown = tappedTown;
+  } else {
+    s.selectedDepot = null;
+    s.selectedRoadDepot = null;
+    s.selectedStation = null;
+    s.selectedIndustry = null;
+    s.selectedTown = null;
+    s.fleetModalOpen = false;
+    s.financeModalOpen = false;
+    s.lastStationWaiting = -1;
+  }
+
+  s.terrainMesh.highlightTile(tx, ty);
+  hud.render();
+}
