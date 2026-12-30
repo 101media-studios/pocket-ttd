@@ -138,7 +138,8 @@ export const fi: TranslationDict = {
   },
   stations: {
     waiting: 'Odottava rahti',
-    noWaiting: 'Ei odottavaa rahtia vielä. Rahtia saapuu kuukausittain läheisistä kaupungeista ja tehtaista.'
+    noWaiting: 'Ei odottavaa rahtia vielä. Rahtia saapuu kuukausittain läheisistä kaupungeista ja tehtaista.',
+    transferredCount: '{n} siirto'
   },
   towns: {
     park: 'Kaupunginpuisto',
@@ -221,6 +222,7 @@ export const fi: TranslationDict = {
     actionNormal: 'Lastaa & pura',
     actionFullLoad: 'Täysi kuorma',
     actionUnload: 'Vain purku',
+    actionTransfer: 'Siirto',
     skipOrder: 'Ohita',
     noDepotFound: 'Tällä radalla ei ole saavutettavaa varikkoa'
   },
