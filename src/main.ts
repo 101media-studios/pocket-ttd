@@ -1,17 +1,8 @@
 import * as THREE from 'three';
 import './style.css';
-import {
-  formatCurrency,
-  formatGameDate,
-  getLocale,
-  onLocaleChange,
-  setLocale,
-  t
-} from './i18n';
-import { ECONOMY, getSellRefund, getVehicleCost } from './data/economy';
+import { formatCurrency, getLocale, onLocaleChange, setLocale, t } from './i18n';
+import { ECONOMY } from './data/economy';
 import { getIndustryDef, type IndustryDef } from './data/industries';
-import { getAvailableTownStructures, getPlayerTownStructureDef } from './data/towns';
-import { getVehicleDef } from './data/vehicles';
 import { FinanceSystem, type TransportCategory } from './core/economy/FinanceSystem';
 import { IndustrySystem, type IndustryInstance } from './core/economy/IndustrySystem';
 import {
@@ -29,11 +20,9 @@ import {
 import { RailGrid } from './core/rail/RailGrid';
 import { applyRailPlan, planRailRoute, type RailPlan } from './core/rail/RailPlanner';
 import {
-  formatSignalDirectionLabel,
   SIGNAL_MODES,
   SignalGrid,
   type Signal,
-  type SignalMode,
   type SignalPlan
 } from './core/rail/SignalGrid';
 import {
@@ -46,8 +35,10 @@ import {
   type Station,
   type StationPlan
 } from './core/rail/StationGrid';
+import { RoadDepotGrid, type RoadDepot } from './core/road/RoadDepotGrid';
 import { RoadGrid } from './core/road/RoadGrid';
 import { applyRoadPlan, planRoadRoute, type RoadPlan } from './core/road/RoadPlanner';
+import { RoadVehicleSystem } from './core/vehicles/RoadVehicleSystem';
 import { TrainSystem } from './core/vehicles/TrainSystem';
 import { BridgeGrid } from './core/world/BridgeGrid';
 import {
@@ -68,6 +59,7 @@ import { IndustryMesh } from './render/IndustryMesh';
 import { IsoCamera } from './render/IsoCamera';
 import { RailMesh } from './render/RailMesh';
 import { RoadMesh } from './render/RoadMesh';
+import { RoadVehicleMesh } from './render/RoadVehicleMesh';
 import { SignalMesh } from './render/SignalMesh';
 import { StationMesh } from './render/StationMesh';
 import { TerrainMesh } from './render/TerrainMesh';
@@ -75,43 +67,29 @@ import { TownMesh } from './render/TownMesh';
 import { TrainMesh } from './render/TrainMesh';
 import { TreeMesh } from './render/TreeMesh';
 import { TunnelMesh } from './render/TunnelMesh';
-import { renderDepotSheetHtml, type DepotCatalogTab } from './ui/DepotModal';
+import type { DepotCatalogTab } from './ui/DepotModal';
+import { formatRoadVehicleLiveStatus } from './ui/FleetModal';
+import { buildHudHtml, type ToolMode } from './ui/HudView';
 import {
-  renderIndustrySheetHtml,
-  renderStationSheetHtml,
-  renderTownSheetHtml
-} from './ui/EntityInfoModal';
-import { renderFinanceSheetHtml } from './ui/FinanceModal';
-import { renderFleetSheetHtml } from './ui/FleetModal';
+  wireDepotModal,
+  wireEntityAndFinanceModals,
+  wireFleetModal,
+  wireRoadDepotModal,
+  wireTrainModal
+} from './ui/ModalWiring';
 import { TouchController } from './ui/TouchController';
 import {
   formatTrainLiveStatus,
   formatTrainLiveUpkeep,
-  isTrainDeadlocked,
-  renderTrainSheetHtml
+  isTrainDeadlocked
 } from './ui/TrainModal';
-
-type ToolMode =
-  | 'inspect'
-  | 'rail'
-  | 'station'
-  | 'depot'
-  | 'signal'
-  | 'tunnel'
-  | 'road'
-  | 'road_tunnel'
-  | 'crossing_light'
-  | 'town_build'
-  | 'demolish'
-  | 'raise'
-  | 'lower';
 
 const MAP_SIZES = [64, 128, 256, 512] as const;
 const SPEEDS = [0, 1, 2, 4] as const;
 const DEPOT_DIRS: readonly DepotDir[] = ['N', 'E', 'S', 'W'];
 
-let mapSizeIndex = 1; // Default 128x128
-let speedIndex = 1; // Default 1x
+let mapSizeIndex = 1;
+let speedIndex = 1;
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui-root') as HTMLDivElement;
@@ -131,7 +109,7 @@ scene.add(new THREE.HemisphereLight(0xcfe8ff, 0x5c4d3c, 0.75));
 let mapSeed = 193005;
 let currentSize = MAP_SIZES[mapSizeIndex];
 let currentYear = 1930;
-let currentMonth = 4; // May (0-indexed)
+let currentMonth = 4;
 let monthTimer = 0;
 
 const finance = new FinanceSystem(currentYear);
@@ -141,6 +119,7 @@ let treeSystem = new TreeSystem(currentSize, currentSize);
 treeSystem.populateInitialForests(terrainGrid, mapSeed);
 let railGrid = new RailGrid(currentSize, currentSize);
 let roadGrid = new RoadGrid(currentSize, currentSize);
+let roadDepotGrid = new RoadDepotGrid(currentSize, currentSize);
 let bridgeGrid = new BridgeGrid(currentSize, currentSize);
 let tunnelGrid = new TunnelGrid(currentSize, currentSize);
 let stationGrid = new StationGrid(currentSize, currentSize);
@@ -149,6 +128,7 @@ let townSystem = new TownSystem(currentSize, currentSize);
 let industrySystem = new IndustrySystem(currentSize, currentSize);
 const stationCargo = new StationCargoSystem();
 const trainSystem = new TrainSystem();
+const roadVehicleSystem = new RoadVehicleSystem();
 
 function isExternalBuildingAt(tx: number, ty: number): boolean {
   return industrySystem.hasIndustryAt(tx, ty) || townSystem.hasTownBuildingAt(tx, ty);
@@ -158,7 +138,8 @@ function isSurfaceBuildingOrPortalAt(tx: number, ty: number): boolean {
   return (
     isExternalBuildingAt(tx, ty) ||
     tunnelGrid.hasPortalAt(tx, ty) ||
-    roadGrid.hasRoad(tx, ty)
+    roadGrid.hasRoad(tx, ty) ||
+    roadDepotGrid.hasDepotAt(tx, ty)
   );
 }
 
@@ -166,6 +147,7 @@ function isBlockedForWorldGrowth(tx: number, ty: number): boolean {
   return (
     railGrid.hasTrack(tx, ty) ||
     roadGrid.hasRoad(tx, ty) ||
+    roadDepotGrid.hasDepotAt(tx, ty) ||
     bridgeGrid.hasBridgeAt(tx, ty) ||
     tunnelGrid.hasPortalAt(tx, ty) ||
     stationGrid.hasStructureAt(tx, ty) ||
@@ -225,21 +207,12 @@ const namingFormatter: NamingFormatter = {
 
 function refreshNamesAndCatchments(): void {
   const industries = industrySystem.getAllIndustries();
-
   for (const ind of industries) {
     const def = getIndustryDef(ind.defId);
     if (!def) continue;
     industrySystem.setIndustryName(
       ind.id,
-      formatIndustryName(
-        ind.tx,
-        ind.ty,
-        ind.width,
-        ind.height,
-        def,
-        townSystem,
-        namingFormatter
-      )
+      formatIndustryName(ind.tx, ind.ty, ind.width, ind.height, def, townSystem, namingFormatter)
     );
   }
 
@@ -274,6 +247,7 @@ let terrainMesh = new TerrainMesh(terrainGrid);
 let treeMesh = new TreeMesh(terrainGrid, treeSystem);
 const railMesh = new RailMesh();
 const roadMesh = new RoadMesh();
+const roadVehicleMesh = new RoadVehicleMesh();
 const tunnelMesh = new TunnelMesh();
 const stationMesh = new StationMesh();
 const signalMesh = new SignalMesh();
@@ -326,6 +300,7 @@ scene.add(
   treeMesh.group,
   railMesh.group,
   roadMesh.group,
+  roadVehicleMesh.group,
   tunnelMesh.group,
   stationMesh.group,
   signalMesh.group,
@@ -339,8 +314,8 @@ const isoCamera = new IsoCamera(currentSize, currentSize, window.innerWidth / wi
 
 let toolMode: ToolMode = 'inspect';
 let buildAxis: BuildingAxis = 'x';
-let depotDirIndex = 1; // Default East
-let signalModeIndex = 0; // Default 'twoway'
+let depotDirIndex = 1;
+let signalModeIndex = 0;
 let railMenuOpen = false;
 let roadMenuOpen = false;
 let townMenuOpen = false;
@@ -348,10 +323,10 @@ let activeTownStructId = 'park';
 let stationLength = 3;
 let selectedTile: { tx: number; ty: number } | null = null;
 
-// Open modals state
 let selectedDepot: Depot | null = null;
 let selectedDepotTrainId: number | null = null;
 let depotTab: DepotCatalogTab = 'engines';
+let selectedRoadDepot: RoadDepot | null = null;
 
 let fleetModalOpen = false;
 let fleetTab: TransportCategory = 'rail';
@@ -360,20 +335,17 @@ let trainModalOpen = false;
 let selectedTrainId: number | null = null;
 let orderPickMode = false;
 let trainNotice: string | null = null;
-
 let financeModalOpen = false;
 
 let selectedIndustry: IndustryInstance | null = null;
 let selectedStation: Station | null = null;
 let selectedTown: Town | null = null;
 
-// Toast banners state
 let revenueToastText: string | null = null;
 let revenueToastTimer = 0;
 let crashToastText: string | null = null;
 let crashToastTimer = 0;
 
-// Live UI tracking
 let lastStationWaiting = -1;
 let lastObservedOrderIdx = -1;
 let lastObservedInDepot = false;
@@ -383,8 +355,8 @@ let lastObservedWaitingSignal = false;
 let lastObservedDeadlock = false;
 let lastObservedCrashed = false;
 let lastObservedTrainCount = 0;
+let lastObservedRoadCount = 0;
 
-// Pending ghost plans
 let pendingCorner: { cx: number; cy: number } | null = null;
 let pendingTerraform: TerraformPlan | null = null;
 let pendingTerraformCost = 0;
@@ -399,6 +371,7 @@ let pendingRoadPlan: RoadPlan | null = null;
 let pendingBuildTile: { tx: number; ty: number } | null = null;
 let pendingStationPlan: StationPlan | null = null;
 let pendingDepotValid = false;
+let pendingRoadDepotValid = false;
 let pendingSignalPlan: SignalPlan | null = null;
 let pendingTunnelPlan: TunnelPlan | null = null;
 let pendingCrossingLight: {
@@ -412,22 +385,9 @@ let pendingTownStructPlan: TownStructurePlan | null = null;
 let pendingDemolish: DemolishPlan | null = null;
 let pendingSignalDemolish: Signal | null = null;
 let pendingTunnelDemolish: TunnelSpan | null = null;
+let pendingRoadDepotDemolish: RoadDepot | null = null;
 let pendingCrossingLightDemolish: { tx: number; ty: number } | null = null;
 let pendingRoadDemolish: { tx: number; ty: number } | null = null;
-
-function formatSignalModeButtonLabel(mode: SignalMode, plan: SignalPlan | null): string {
-  if (plan && plan.valid) {
-    return formatSignalDirectionLabel(plan.edgeA, plan.edgeB, mode);
-  }
-  switch (mode) {
-    case 'twoway':
-      return t('signals.modeTwoWay');
-    case 'ab':
-      return t('signals.modeOneWayA');
-    case 'ba':
-      return t('signals.modeOneWayB');
-  }
-}
 
 function clearPendingAll(): void {
   pendingCorner = null;
@@ -447,7 +407,9 @@ function clearPendingAll(): void {
   pendingBuildTile = null;
   pendingStationPlan = null;
   pendingDepotValid = false;
+  pendingRoadDepotValid = false;
   stationMesh.clearGhost();
+  roadVehicleMesh.clearGhost();
 
   pendingSignalPlan = null;
   signalMesh.clearGhost();
@@ -462,10 +424,12 @@ function clearPendingAll(): void {
   pendingDemolish = null;
   pendingSignalDemolish = null;
   pendingTunnelDemolish = null;
+  pendingRoadDepotDemolish = null;
   pendingCrossingLightDemolish = null;
   pendingRoadDemolish = null;
   selectedDepot = null;
   selectedDepotTrainId = null;
+  selectedRoadDepot = null;
   selectedIndustry = null;
   selectedStation = null;
   selectedTown = null;
@@ -488,6 +452,7 @@ function openFleetModal(): void {
 function openTrainModal(trainId?: number): void {
   selectedDepot = null;
   selectedDepotTrainId = null;
+  selectedRoadDepot = null;
   selectedIndustry = null;
   selectedStation = null;
   selectedTown = null;
@@ -514,6 +479,11 @@ function showRevenueToast(amount: number): void {
 
 function showCrashToast(nameA: string, nameB: string): void {
   crashToastText = `💥 ${t('orders.crashToast', { a: nameA, b: nameB })}`;
+  crashToastTimer = 4.8;
+}
+
+function showRoadCrashToast(vehicleName: string, trainName: string): void {
+  crashToastText = `💥 ${t('roads.crashToast', { v: vehicleName, t: trainName })}`;
   crashToastTimer = 4.8;
 }
 
@@ -548,6 +518,25 @@ function previewBuilding(tx: number, ty: number): void {
       ty,
       DEPOT_DIRS[depotDirIndex],
       pendingDepotValid && finance.canAfford(ECONOMY.rail.depot)
+    );
+  } else if (toolMode === 'road_depot') {
+    pendingRoadDepotValid = roadDepotGrid.canPlaceDepot(
+      tx,
+      ty,
+      terrainGrid,
+      railGrid,
+      roadGrid,
+      bridgeGrid,
+      stationGrid,
+      tunnelGrid,
+      isExternalBuildingAt
+    );
+    roadVehicleMesh.setGhostDepot(
+      terrainGrid,
+      tx,
+      ty,
+      DEPOT_DIRS[depotDirIndex],
+      pendingRoadDepotValid && finance.canAfford(ECONOMY.road.depot)
     );
   } else if (toolMode === 'signal') {
     pendingSignalPlan = signalGrid.planSignalPlacement(
@@ -638,6 +627,19 @@ function commitBuilding(): void {
     stationMesh.rebuild(stationGrid);
     stationMesh.clearGhost();
     refreshSignals();
+  } else if (toolMode === 'road_depot') {
+    if (!pendingRoadDepotValid || !finance.recordConstruction(ECONOMY.road.depot)) return;
+    roadDepotGrid.placeDepot(
+      pendingBuildTile.tx,
+      pendingBuildTile.ty,
+      DEPOT_DIRS[depotDirIndex],
+      terrainGrid,
+      roadGrid,
+      treeSystem
+    );
+    roadMesh.rebuild(terrainGrid, roadGrid, bridgeGrid);
+    roadVehicleMesh.rebuildDepots(roadDepotGrid);
+    roadVehicleMesh.clearGhost();
   } else if (toolMode === 'signal') {
     if (!pendingSignalPlan || !pendingSignalPlan.valid) return;
     if (!finance.recordConstruction(pendingSignalPlan.cost)) return;
@@ -678,6 +680,7 @@ function commitBuilding(): void {
   pendingBuildTile = null;
   pendingStationPlan = null;
   pendingDepotValid = false;
+  pendingRoadDepotValid = false;
   pendingSignalPlan = null;
   pendingTunnelPlan = null;
   pendingCrossingLight = null;
@@ -719,7 +722,9 @@ function previewCorner(cx: number, cy: number): void {
       blockReason = 'track';
     } else if (
       blockReason === null &&
-      (isExternalBuildingAt(tile.tx, tile.ty) || stationGrid.hasStructureAt(tile.tx, tile.ty))
+      (isExternalBuildingAt(tile.tx, tile.ty) ||
+        stationGrid.hasStructureAt(tile.tx, tile.ty) ||
+        roadDepotGrid.hasDepotAt(tile.tx, tile.ty))
     ) {
       blockReason = 'building';
     }
@@ -819,6 +824,21 @@ function commitDemolish(): void {
     return;
   }
 
+  if (pendingRoadDepotDemolish) {
+    if (!finance.recordConstruction(ECONOMY.demolish.depot)) return;
+    roadDepotGrid.removeDepotAt(
+      pendingRoadDepotDemolish.tx,
+      pendingRoadDepotDemolish.ty,
+      roadGrid
+    );
+    pendingRoadDepotDemolish = null;
+    roadVehicleMesh.rebuildDepots(roadDepotGrid);
+    roadMesh.rebuild(terrainGrid, roadGrid, bridgeGrid);
+    terrainMesh.clearTileHighlight();
+    renderHud();
+    return;
+  }
+
   if (pendingCrossingLightDemolish) {
     if (!finance.recordConstruction(ECONOMY.demolish.crossingLight)) return;
     roadGrid.removeCrossingLight(
@@ -887,7 +907,8 @@ function commitDemolish(): void {
 function advanceOneMonth(): void {
   const townMonthlyUpkeep = Math.round(townSystem.getTotalAnnualStructureUpkeep() / 12);
   const trainMonthlyUpkeep = trainSystem.consumeMonthlyRunningCosts();
-  finance.recordRunningCosts(townMonthlyUpkeep + trainMonthlyUpkeep);
+  const roadMonthlyUpkeep = roadVehicleSystem.consumeMonthlyRunningCosts();
+  finance.recordRunningCosts(townMonthlyUpkeep + trainMonthlyUpkeep + roadMonthlyUpkeep);
   finance.tickMonthlyInterest();
 
   currentMonth++;
@@ -945,6 +966,7 @@ function rebuildMap(newSeed: number): void {
   treeSystem.populateInitialForests(terrainGrid, mapSeed);
   railGrid = new RailGrid(currentSize, currentSize);
   roadGrid = new RoadGrid(currentSize, currentSize);
+  roadDepotGrid = new RoadDepotGrid(currentSize, currentSize);
   bridgeGrid = new BridgeGrid(currentSize, currentSize);
   tunnelGrid = new TunnelGrid(currentSize, currentSize);
   stationGrid = new StationGrid(currentSize, currentSize);
@@ -964,7 +986,9 @@ function rebuildMap(newSeed: number): void {
   refreshNamesAndCatchments();
 
   trainSystem.clear();
+  roadVehicleSystem.clear();
   trainMesh.clear();
+  roadVehicleMesh.clear();
   crashMesh.clear();
 
   terrainMesh = new TerrainMesh(terrainGrid);
@@ -972,6 +996,7 @@ function rebuildMap(newSeed: number): void {
   treeMesh = new TreeMesh(terrainGrid, treeSystem);
   railMesh.rebuild(terrainGrid, railGrid, bridgeGrid);
   roadMesh.rebuild(terrainGrid, roadGrid, bridgeGrid);
+  roadVehicleMesh.rebuildDepots(roadDepotGrid);
   tunnelMesh.rebuild(tunnelGrid);
   stationMesh.rebuild(stationGrid);
   signalMesh.rebuild(terrainGrid, signalGrid, terrainMesh.terrainSurface);
@@ -999,6 +1024,7 @@ function setTool(next: ToolMode): void {
   }
   if (
     toolMode !== 'road' &&
+    toolMode !== 'road_depot' &&
     toolMode !== 'road_tunnel' &&
     toolMode !== 'crossing_light'
   ) {
@@ -1011,814 +1037,198 @@ function setTool(next: ToolMode): void {
   renderHud();
 }
 
-function wireDepotEvents(): void {
-  if (!selectedDepot) return;
-  const depot = selectedDepot;
+function renderHud(): void {
+  const allTrains = trainSystem.getAllTrains();
+  const allRoadVehicles = roadVehicleSystem.getAllVehicles();
+  lastObservedTrainCount = allTrains.length;
+  lastObservedRoadCount = allRoadVehicles.length;
 
-  document.getElementById('btn-close-depot')?.addEventListener('click', () => {
-    selectedDepot = null;
-    selectedDepotTrainId = null;
-    renderHud();
+  if (selectedTrainId !== null && !trainSystem.getTrainById(selectedTrainId)) {
+    selectedTrainId = allTrains[0]?.id ?? null;
+    if (selectedTrainId === null) orderPickMode = false;
+  }
+
+  uiRoot.innerHTML = buildHudHtml({
+    toolMode,
+    currentYear,
+    currentMonth,
+    currentSize,
+    speed: SPEEDS[speedIndex],
+    gridActive: terrainMesh.isGridVisible(),
+    buildAxis,
+    depotDir: DEPOT_DIRS[depotDirIndex],
+    signalModeIndex,
+    stationLength,
+    railMenuOpen,
+    roadMenuOpen,
+    townMenuOpen,
+    activeTownStructId,
+    selectedTile,
+    finance,
+    terrainGrid,
+    treeSystem,
+    railGrid,
+    roadGrid,
+    tunnelGrid,
+    stationGrid,
+    signalGrid,
+    townSystem,
+    stationCargo,
+    trainSystem,
+    roadVehicleSystem,
+    selectedDepot,
+    selectedDepotTrainId,
+    depotTab,
+    selectedRoadDepot,
+    fleetModalOpen,
+    fleetTab,
+    trainModalOpen,
+    selectedTrainId,
+    orderPickMode,
+    trainNotice,
+    financeModalOpen,
+    selectedIndustry,
+    selectedStation,
+    selectedTown,
+    crashToastText,
+    revenueToastText,
+    pendingCorner,
+    pendingTerraform,
+    pendingTerraformCost,
+    pendingTerraformBlockReason,
+    railStartTile,
+    pendingRailPlan,
+    roadStartTile,
+    pendingRoadPlan,
+    pendingBuildTile,
+    pendingStationPlan,
+    pendingDepotValid,
+    pendingRoadDepotValid,
+    pendingSignalPlan,
+    pendingTunnelPlan,
+    pendingCrossingLight,
+    pendingTownStructPlan,
+    pendingDemolish,
+    pendingSignalDemolish,
+    pendingTunnelDemolish,
+    pendingRoadDepotDemolish,
+    pendingCrossingLightDemolish,
+    pendingRoadDemolish
   });
 
-  uiRoot.querySelectorAll<HTMLElement>('[data-depot-tab]').forEach((el) => {
-    el.addEventListener('click', () => {
-      depotTab = el.dataset.depotTab === 'wagons' ? 'wagons' : 'engines';
-      renderHud();
-    });
+  wireDepotModal({
+    uiRoot,
+    depot: selectedDepot,
+    finance,
+    trainSystem,
+    terrainGrid,
+    bridgeGrid,
+    getSelectedDepotTrainId: () => selectedDepotTrainId,
+    setSelectedDepotTrainId: (id) => {
+      selectedDepotTrainId = id;
+    },
+    getSelectedTrainId: () => selectedTrainId,
+    setSelectedTrainId: (id) => {
+      selectedTrainId = id;
+    },
+    setDepotTab: (tab) => {
+      depotTab = tab;
+    },
+    closeDepot: () => {
+      selectedDepot = null;
+      selectedDepotTrainId = null;
+    },
+    openTrainModal,
+    renderHud
   });
 
-  uiRoot.querySelectorAll<HTMLElement>('[data-select-train]').forEach((el) => {
-    el.addEventListener('click', (ev) => {
-      if ((ev.target as HTMLElement).closest('button')) return;
-      selectedDepotTrainId = Number(el.dataset.selectTrain);
-      renderHud();
-    });
+  wireRoadDepotModal({
+    uiRoot,
+    depot: selectedRoadDepot,
+    finance,
+    roadVehicleSystem,
+    terrainGrid,
+    bridgeGrid,
+    closeRoadDepot: () => {
+      selectedRoadDepot = null;
+    },
+    renderHud
   });
 
-  uiRoot.querySelectorAll<HTMLButtonElement>('[data-buy-engine]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const locoId = btn.dataset.buyEngine ?? '';
-      const def = getVehicleDef(locoId);
-      const cost = getVehicleCost(locoId);
-      if (!def || !finance.canAfford(cost)) return;
-      const train = trainSystem.createLocomotiveInDepot(depot, locoId);
-      if (train) {
-        finance.recordVehiclePurchase(cost);
-        selectedDepotTrainId = train.id;
-        depotTab = 'wagons';
-        renderHud();
-      }
-    });
+  wireFleetModal(
+    uiRoot,
+    fleetModalOpen,
+    () => {
+      fleetModalOpen = false;
+    },
+    (tab) => {
+      fleetTab = tab;
+    },
+    openTrainModal,
+    renderHud
+  );
+
+  wireTrainModal({
+    uiRoot,
+    isOpen: trainModalOpen,
+    selectedTrainId,
+    trainSystem,
+    stationGrid,
+    terrainGrid,
+    railGrid,
+    bridgeGrid,
+    signalGrid,
+    tunnelGrid,
+    backToFleet: () => {
+      trainModalOpen = false;
+      orderPickMode = false;
+      trainNotice = null;
+      fleetModalOpen = true;
+    },
+    closeTrainModal: () => {
+      trainModalOpen = false;
+      orderPickMode = false;
+      trainNotice = null;
+    },
+    openDepotFromTrain: (dep) => {
+      trainModalOpen = false;
+      orderPickMode = false;
+      selectedDepot = dep;
+      selectedDepotTrainId = selectedTrainId;
+      depotTab = 'wagons';
+    },
+    toggleOrderPickMode: () => {
+      orderPickMode = !orderPickMode;
+    },
+    setTrainNotice: (msg) => {
+      trainNotice = msg;
+    },
+    renderHud
   });
 
-  uiRoot.querySelectorAll<HTMLButtonElement>('[data-buy-wagon]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const wagonId = btn.dataset.buyWagon ?? '';
-      const def = getVehicleDef(wagonId);
-      const cost = getVehicleCost(wagonId);
-      if (!def || !finance.canAfford(cost)) return;
-      const parked = trainSystem.getTrainsInDepot(depot.id);
-      const target =
-        parked.find((tr) => tr.id === selectedDepotTrainId) ?? parked[0] ?? null;
-      if (!target) return;
-      if (trainSystem.attachWagon(target.id, wagonId)) {
-        finance.recordVehiclePurchase(cost);
-        selectedDepotTrainId = target.id;
-        renderHud();
-      }
-    });
-  });
-
-  uiRoot.querySelectorAll<HTMLButtonElement>('[data-sell-wagon]').forEach((btn) => {
-    btn.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      const [trainStr, uidStr] = (btn.dataset.sellWagon ?? '').split(':');
-      const removed = trainSystem.removeWagon(Number(trainStr), Number(uidStr));
-      if (removed) {
-        finance.recordVehicleSale(getSellRefund(getVehicleCost(removed.defId)));
-        renderHud();
-      }
-    });
-  });
-
-  uiRoot.querySelectorAll<HTMLButtonElement>('[data-sell-train]').forEach((btn) => {
-    btn.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      const removed = trainSystem.sellTrainInDepot(Number(btn.dataset.sellTrain));
-      if (removed) {
-        let refund = getSellRefund(getVehicleCost(removed.locoId));
-        for (const w of removed.wagons) {
-          refund += getSellRefund(getVehicleCost(w.defId));
-        }
-        finance.recordVehicleSale(refund);
-        if (selectedDepotTrainId === removed.id) selectedDepotTrainId = null;
-        if (selectedTrainId === removed.id) selectedTrainId = null;
-        renderHud();
-      }
-    });
-  });
-
-  uiRoot.querySelectorAll<HTMLButtonElement>('[data-launch-train]').forEach((btn) => {
-    btn.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      const id = Number(btn.dataset.launchTrain);
-      if (trainSystem.launchFromDepot(id, depot, terrainGrid, bridgeGrid)) {
-        if (selectedDepotTrainId === id) selectedDepotTrainId = null;
-        renderHud();
-      }
-    });
-  });
-
-  uiRoot.querySelectorAll<HTMLButtonElement>('[data-open-orders]').forEach((btn) => {
-    btn.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      openTrainModal(Number(btn.dataset.openOrders));
-    });
-  });
-
-  uiRoot.querySelectorAll<HTMLButtonElement>('[data-recall-train]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const id = Number(btn.dataset.recallTrain);
-      if (trainSystem.recallToDepot(id, depot)) {
-        selectedDepotTrainId = id;
-        renderHud();
-      }
-    });
-  });
-}
-
-function wireFleetModalEvents(): void {
-  if (!fleetModalOpen) return;
-
-  document.getElementById('btn-close-fleet')?.addEventListener('click', () => {
-    fleetModalOpen = false;
-    renderHud();
-  });
-
-  uiRoot.querySelectorAll<HTMLButtonElement>('[data-fleet-tab]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const tab = btn.dataset.fleetTab as TransportCategory | undefined;
-      if (tab) {
-        fleetTab = tab;
-        renderHud();
-      }
-    });
-  });
-
-  uiRoot.querySelectorAll<HTMLButtonElement>('[data-open-fleet-train]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      openTrainModal(Number(btn.dataset.openFleetTrain));
-    });
-  });
-}
-
-function wireTrainModalEvents(): void {
-  if (!trainModalOpen) return;
-
-  document.getElementById('btn-back-fleet')?.addEventListener('click', () => {
-    trainModalOpen = false;
-    orderPickMode = false;
-    trainNotice = null;
-    fleetModalOpen = true;
-    renderHud();
-  });
-
-  document.getElementById('btn-close-train')?.addEventListener('click', () => {
-    trainModalOpen = false;
-    orderPickMode = false;
-    trainNotice = null;
-    renderHud();
-  });
-
-  uiRoot.querySelectorAll<HTMLButtonElement>('[data-open-train-depot]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const dep = stationGrid.getDepotById(Number(btn.dataset.openTrainDepot));
-      if (dep) {
-        trainModalOpen = false;
-        orderPickMode = false;
-        selectedDepot = dep;
-        selectedDepotTrainId = selectedTrainId;
-        depotTab = 'wagons';
-        renderHud();
-      }
-    });
-  });
-
-  uiRoot.querySelectorAll<HTMLButtonElement>('[data-train-toggle-stop]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      trainSystem.toggleTrainStopped(Number(btn.dataset.trainToggleStop));
-      renderHud();
-    });
-  });
-
-  uiRoot.querySelectorAll<HTMLButtonElement>('[data-train-reverse]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      trainSystem.reverseTrainManual(
-        Number(btn.dataset.trainReverse),
-        terrainGrid,
-        bridgeGrid,
-        tunnelGrid
-      );
-      renderHud();
-    });
-  });
-
-  uiRoot.querySelectorAll<HTMLButtonElement>('[data-train-depot]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const res = trainSystem.sendTrainToDepot(
-        Number(btn.dataset.trainDepot),
-        terrainGrid,
-        railGrid,
-        bridgeGrid,
-        stationGrid,
-        signalGrid,
-        tunnelGrid
-      );
-      trainNotice = res === 'unreachable' ? t('orders.noDepotFound') : null;
-      renderHud();
-    });
-  });
-
-  document.getElementById('btn-order-pick-map')?.addEventListener('click', () => {
-    orderPickMode = !orderPickMode;
-    renderHud();
-  });
-
-  uiRoot.querySelectorAll<HTMLButtonElement>('[data-add-order-station]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      if (selectedTrainId === null) return;
-      trainSystem.addOrder(selectedTrainId, Number(btn.dataset.addOrderStation));
-      renderHud();
-    });
-  });
-
-  uiRoot.querySelectorAll<HTMLButtonElement>('[data-cycle-order]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      if (selectedTrainId === null) return;
-      trainSystem.cycleOrderAction(selectedTrainId, Number(btn.dataset.cycleOrder));
-      renderHud();
-    });
-  });
-
-  uiRoot.querySelectorAll<HTMLButtonElement>('[data-del-order]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      if (selectedTrainId === null) return;
-      trainSystem.removeOrder(selectedTrainId, Number(btn.dataset.delOrder));
-      renderHud();
-    });
-  });
-
-  uiRoot.querySelectorAll<HTMLButtonElement>('[data-skip-order]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      trainSystem.skipToNextOrder(Number(btn.dataset.skipOrder));
-      renderHud();
-    });
-  });
-}
-
-function wireEntityModalEvents(): void {
-  document.getElementById('btn-close-entity')?.addEventListener('click', () => {
-    selectedIndustry = null;
-    selectedStation = null;
-    selectedTown = null;
-    lastStationWaiting = -1;
-    renderHud();
-  });
-
-  uiRoot.querySelectorAll<HTMLButtonElement>('[data-pick-town-struct]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      activeTownStructId = btn.dataset.pickTownStruct ?? 'park';
+  wireEntityAndFinanceModals(
+    uiRoot,
+    financeModalOpen,
+    finance,
+    () => {
+      selectedIndustry = null;
+      selectedStation = null;
+      selectedTown = null;
+      lastStationWaiting = -1;
+    },
+    (structId) => {
+      activeTownStructId = structId;
       railMenuOpen = false;
       roadMenuOpen = false;
       townMenuOpen = true;
       toolMode = 'town_build';
       clearPendingAll();
-      renderHud();
-    });
-  });
-}
-
-function wireFinanceModalEvents(): void {
-  if (!financeModalOpen) return;
-
-  document.getElementById('btn-close-finance')?.addEventListener('click', () => {
-    financeModalOpen = false;
-    renderHud();
-  });
-
-  document.getElementById('btn-loan-borrow')?.addEventListener('click', () => {
-    if (finance.borrow() > 0) renderHud();
-  });
-
-  document.getElementById('btn-loan-repay')?.addEventListener('click', () => {
-    if (finance.repay() > 0) renderHud();
-  });
-}
-
-function renderHud(): void {
-  const locale = getLocale();
-  const cash = finance.getCash();
-  const gridActive = terrainMesh.isGridVisible();
-  const speed = SPEEDS[speedIndex];
-  const speedLabel = speed === 0 ? `⏸ ${t('hud.pause')}` : `${speed}x`;
-  const allTrains = trainSystem.getAllTrains();
-  lastObservedTrainCount = allTrains.length;
-
-  if (selectedTrainId !== null && !trainSystem.getTrainById(selectedTrainId)) {
-    selectedTrainId = allTrains[0]?.id ?? null;
-    if (selectedTrainId === null) {
-      orderPickMode = false;
-    }
-  }
-
-  let badgeText = '';
-  let badgeClass = 'tile-badge hidden';
-  let showConfirmBar = false;
-  let canConfirm = false;
-  let confirmLabel = `✓ ${t('hud.build')}`;
-
-  if (trainModalOpen && orderPickMode) {
-    badgeClass = 'tile-badge cost';
-    badgeText = `🎯 ${t('orders.pickingHint')}`;
-  } else if (toolMode === 'town_build' && pendingTownStructPlan) {
-    showConfirmBar = true;
-    const def = getPlayerTownStructureDef(pendingTownStructPlan.defId);
-    if (!pendingTownStructPlan.valid) {
-      badgeClass = 'tile-badge error';
-      const key =
-        pendingTownStructPlan.reason === 'outside_town'
-          ? 'hud.blockedOutsideTown'
-          : pendingTownStructPlan.reason === 'limit_reached'
-            ? 'hud.blockedTownLimit'
-            : 'hud.blockedFlat';
-      badgeText = t(key);
-    } else if (!finance.canAfford(pendingTownStructPlan.cost)) {
-      badgeClass = 'tile-badge error';
-      badgeText = `${formatCurrency(pendingTownStructPlan.cost)} · ${t('hud.notEnoughCash')}`;
-    } else {
-      canConfirm = true;
-      badgeClass = 'tile-badge cost';
-      badgeText = `${def?.icon ?? '🏛'} ${def ? t(def.nameKey) : ''} (${pendingTownStructPlan.townName}) · ${formatCurrency(pendingTownStructPlan.cost)}`;
-    }
-  } else if (toolMode === 'station' && pendingStationPlan) {
-    showConfirmBar = true;
-    if (!pendingStationPlan.valid) {
-      badgeClass = 'tile-badge error';
-      badgeText = t('hud.blockedFlat');
-    } else if (!finance.canAfford(pendingStationPlan.totalCost)) {
-      badgeClass = 'tile-badge error';
-      badgeText = `${formatCurrency(pendingStationPlan.totalCost)} · ${t('hud.notEnoughCash')}`;
-    } else {
-      canConfirm = true;
-      badgeClass = 'tile-badge cost';
-      const dims = `${pendingStationPlan.platforms}×${pendingStationPlan.length}`;
-      badgeText = `🏛 ${t('tools.station')} (${dims}) · ${formatCurrency(pendingStationPlan.totalCost)}`;
-    }
-  } else if (toolMode === 'depot' && pendingBuildTile) {
-    showConfirmBar = true;
-    if (!pendingDepotValid) {
-      badgeClass = 'tile-badge error';
-      badgeText = t('hud.blockedFlat');
-    } else if (!finance.canAfford(ECONOMY.rail.depot)) {
-      badgeClass = 'tile-badge error';
-      badgeText = `${formatCurrency(ECONOMY.rail.depot)} · ${t('hud.notEnoughCash')}`;
-    } else {
-      canConfirm = true;
-      badgeClass = 'tile-badge cost';
-      badgeText = `🏭 ${t('tools.depot')} (${DEPOT_DIRS[depotDirIndex]}) · ${formatCurrency(ECONOMY.rail.depot)}`;
-    }
-  } else if (toolMode === 'crossing_light') {
-    if (pendingCrossingLight) {
-      showConfirmBar = true;
-      if (!pendingCrossingLight.valid) {
-        badgeClass = 'tile-badge error';
-        badgeText =
-          pendingCrossingLight.reason === 'exists'
-            ? t('roads.alreadyHasLights')
-            : t('roads.needCrossing');
-      } else if (!finance.canAfford(ECONOMY.road.crossingLight)) {
-        badgeClass = 'tile-badge error';
-        badgeText = `${formatCurrency(ECONOMY.road.crossingLight)} · ${t('hud.notEnoughCash')}`;
-      } else {
-        canConfirm = true;
-        badgeClass = 'tile-badge cost';
-        badgeText = `🚨 ${t('tools.crossingLight')} · ${formatCurrency(ECONOMY.road.crossingLight)}`;
-      }
-    } else {
-      badgeClass = 'tile-badge cost';
-      badgeText = `🚨 ${t('roads.needCrossing')}`;
-    }
-  } else if (toolMode === 'tunnel' || toolMode === 'road_tunnel') {
-    if (pendingTunnelPlan) {
-      showConfirmBar = true;
-      const treeCost = pendingTunnelPlan.valid
-        ? treeSystem.getClearCost(pendingTunnelPlan.startX, pendingTunnelPlan.startY) +
-          treeSystem.getClearCost(pendingTunnelPlan.endX, pendingTunnelPlan.endY)
-        : 0;
-      const fullCost = pendingTunnelPlan.totalCost + treeCost;
-
-      if (!pendingTunnelPlan.valid) {
-        badgeClass = 'tile-badge error';
-        const reasonKey =
-          pendingTunnelPlan.reason === 'no_exit'
-            ? 'tunnels.noExit'
-            : pendingTunnelPlan.reason === 'too_long'
-              ? 'tunnels.tooLong'
-              : pendingTunnelPlan.reason === 'water'
-                ? 'hud.blockedWater'
-                : pendingTunnelPlan.reason === 'blocked_portal' ||
-                    pendingTunnelPlan.reason === 'blocked_exit'
-                  ? 'tunnels.blockedPortal'
-                  : pendingTunnelPlan.reason === 'tunnel_conflict'
-                    ? 'tunnels.conflict'
-                    : 'tunnels.needSlope';
-        badgeText = t(reasonKey);
-      } else if (!finance.canAfford(fullCost)) {
-        badgeClass = 'tile-badge error';
-        badgeText = `${formatCurrency(fullCost)} · ${t('hud.notEnoughCash')}`;
-      } else {
-        canConfirm = true;
-        badgeClass = 'tile-badge cost';
-        badgeText = `🚇 ${t('tools.tunnel')} (${pendingTunnelPlan.length}) · ${formatCurrency(fullCost)}`;
-      }
-    } else {
-      badgeClass = 'tile-badge cost';
-      badgeText = `🚇 ${t('tunnels.needSlope')}`;
-    }
-  } else if (toolMode === 'signal' && pendingSignalPlan) {
-    showConfirmBar = true;
-    if (pendingSignalPlan.isModifyExisting) {
-      confirmLabel = `✓ ${t('signals.applyDir')}`;
-    }
-    if (!pendingSignalPlan.valid) {
-      badgeClass = 'tile-badge error';
-      const reasonKey =
-        pendingSignalPlan.reason === 'junction'
-          ? 'signals.noJunction'
-          : pendingSignalPlan.reason === 'bridge'
-            ? 'hud.blockedBridge'
-            : pendingSignalPlan.reason === 'structure'
-              ? 'signals.noStationDepot'
-              : 'signals.needTrack';
-      badgeText = t(reasonKey);
-    } else if (!finance.canAfford(pendingSignalPlan.cost)) {
-      badgeClass = 'tile-badge error';
-      badgeText = `${formatCurrency(pendingSignalPlan.cost)} · ${t('hud.notEnoughCash')}`;
-    } else {
-      canConfirm = true;
-      badgeClass = 'tile-badge cost';
-      const dirLabel = formatSignalDirectionLabel(
-        pendingSignalPlan.edgeA,
-        pendingSignalPlan.edgeB,
-        pendingSignalPlan.mode
-      );
-      badgeText = pendingSignalPlan.isModifyExisting
-        ? `🚦 ${t('tools.signal')} (${dirLabel})`
-        : `🚦 ${t('tools.signal')} (${dirLabel}) · ${formatCurrency(pendingSignalPlan.cost)}`;
-    }
-  } else if (toolMode === 'demolish' && pendingTunnelDemolish) {
-    showConfirmBar = true;
-    confirmLabel = `💣 ${t('hud.demolish')}`;
-    const len = tunnelGrid.getSpanLength(pendingTunnelDemolish);
-    const cost = len * ECONOMY.demolish.tunnelTile;
-    if (
-      pendingTunnelDemolish.mode === 'rail' &&
-      trainSystem.isTunnelOccupied(pendingTunnelDemolish.id, tunnelGrid)
-    ) {
-      badgeClass = 'tile-badge error';
-      badgeText = `🚇 ${t('tunnels.trainInside')}`;
-    } else if (!finance.canAfford(cost)) {
-      badgeClass = 'tile-badge error';
-      badgeText = `${formatCurrency(cost)} · ${t('hud.notEnoughCash')}`;
-    } else {
-      canConfirm = true;
-      badgeClass = 'tile-badge cost';
-      badgeText = `💣 ${t('tunnels.demolishTunnel', { len })} · ${formatCurrency(cost)}`;
-    }
-  } else if (toolMode === 'demolish' && pendingSignalDemolish) {
-    showConfirmBar = true;
-    confirmLabel = `💣 ${t('hud.demolish')}`;
-    if (!finance.canAfford(ECONOMY.demolish.signal)) {
-      badgeClass = 'tile-badge error';
-      badgeText = `${formatCurrency(ECONOMY.demolish.signal)} · ${t('hud.notEnoughCash')}`;
-    } else {
-      canConfirm = true;
-      badgeClass = 'tile-badge cost';
-      badgeText = `💣 ${t('signals.demolishSignal')} · ${formatCurrency(ECONOMY.demolish.signal)}`;
-    }
-  } else if (toolMode === 'demolish' && pendingCrossingLightDemolish) {
-    showConfirmBar = true;
-    confirmLabel = `💣 ${t('hud.demolish')}`;
-    if (!finance.canAfford(ECONOMY.demolish.crossingLight)) {
-      badgeClass = 'tile-badge error';
-      badgeText = `${formatCurrency(ECONOMY.demolish.crossingLight)} · ${t('hud.notEnoughCash')}`;
-    } else {
-      canConfirm = true;
-      badgeClass = 'tile-badge cost';
-      badgeText = `💣 ${t('roads.demolishLights')} · ${formatCurrency(ECONOMY.demolish.crossingLight)}`;
-    }
-  } else if (toolMode === 'demolish' && pendingRoadDemolish) {
-    showConfirmBar = true;
-    confirmLabel = `💣 ${t('hud.demolish')}`;
-    if (!finance.canAfford(ECONOMY.demolish.roadTile)) {
-      badgeClass = 'tile-badge error';
-      badgeText = `${formatCurrency(ECONOMY.demolish.roadTile)} · ${t('hud.notEnoughCash')}`;
-    } else {
-      canConfirm = true;
-      badgeClass = 'tile-badge cost';
-      badgeText = `💣 ${t('roads.demolishRoad')} · ${formatCurrency(ECONOMY.demolish.roadTile)}`;
-    }
-  } else if (toolMode === 'demolish' && pendingDemolish) {
-    showConfirmBar = true;
-    confirmLabel = `💣 ${t('hud.demolish')}`;
-    if (!pendingDemolish.valid) {
-      badgeClass = 'tile-badge error';
-      badgeText =
-        pendingDemolish.reason === 'protected'
-          ? t('hud.protectedStructure')
-          : t('hud.nothingToDemolish');
-    } else if (!finance.canAfford(pendingDemolish.totalCost)) {
-      badgeClass = 'tile-badge error';
-      badgeText = `${formatCurrency(pendingDemolish.totalCost)} · ${t('hud.notEnoughCash')}`;
-    } else {
-      canConfirm = true;
-      badgeClass = 'tile-badge cost';
-      badgeText = `💣 ${t('tools.demolish')} · ${formatCurrency(pendingDemolish.totalCost)}`;
-    }
-  } else if (toolMode === 'road') {
-    if (pendingRoadPlan) {
-      showConfirmBar = true;
-      if (!pendingRoadPlan.valid) {
-        badgeClass = 'tile-badge error';
-        const reasonKey =
-          pendingRoadPlan.reason === 'slope'
-            ? 'hud.blockedSlope'
-            : pendingRoadPlan.reason === 'bridge'
-              ? 'hud.blockedBridge'
-              : pendingRoadPlan.reason === 'building'
-                ? 'hud.blockedBuilding'
-                : pendingRoadPlan.reason === 'rail'
-                  ? 'hud.blockedRail'
-                  : 'hud.blockedWater';
-        badgeText = t(reasonKey);
-      } else if (!finance.canAfford(pendingRoadPlan.totalCost)) {
-        badgeClass = 'tile-badge error';
-        badgeText = `${formatCurrency(pendingRoadPlan.totalCost)} · ${t('hud.notEnoughCash')}`;
-      } else {
-        canConfirm = true;
-        badgeClass = 'tile-badge cost';
-        badgeText = `🛣 ${t('tools.road')} · ${formatCurrency(pendingRoadPlan.totalCost)}`;
-      }
-    } else if (roadStartTile) {
-      badgeClass = 'tile-badge cost';
-      badgeText = t('hud.selectRoadEndTile');
-    }
-  } else if (toolMode === 'rail') {
-    if (pendingRailPlan) {
-      showConfirmBar = true;
-      if (!pendingRailPlan.valid) {
-        badgeClass = 'tile-badge error';
-        const reasonKey =
-          pendingRailPlan.reason === 'slope'
-            ? 'hud.blockedSlope'
-            : pendingRailPlan.reason === 'bridge'
-              ? 'hud.blockedBridge'
-              : pendingRailPlan.reason === 'building'
-                ? 'hud.blockedBuilding'
-                : 'hud.blockedWater';
-        badgeText = t(reasonKey);
-      } else if (!finance.canAfford(pendingRailPlan.totalCost)) {
-        badgeClass = 'tile-badge error';
-        badgeText = `${formatCurrency(pendingRailPlan.totalCost)} · ${t('hud.notEnoughCash')}`;
-      } else {
-        canConfirm = true;
-        badgeClass = 'tile-badge cost';
-        badgeText = `🛤 ${t('tools.rail')} · ${formatCurrency(pendingRailPlan.totalCost)}`;
-      }
-    } else if (railStartTile) {
-      badgeClass = 'tile-badge cost';
-      badgeText = t('hud.selectEndTile');
-    }
-  } else if (pendingTerraform && pendingCorner) {
-    showConfirmBar = true;
-    if (!pendingTerraform.valid) {
-      badgeClass = 'tile-badge error';
-      badgeText =
-        pendingTerraformBlockReason === 'tunnel'
-          ? t('hud.blockedTunnel')
-          : pendingTerraformBlockReason === 'track'
-            ? t('hud.blockedTrack')
-            : pendingTerraformBlockReason === 'building'
-              ? t('hud.blockedBuilding')
-              : `${toolMode === 'raise' ? t('hud.raise') : t('hud.lower')} · —`;
-    } else if (!finance.canAfford(pendingTerraformCost)) {
-      badgeClass = 'tile-badge error';
-      badgeText = `${formatCurrency(pendingTerraformCost)} · ${t('hud.notEnoughCash')}`;
-    } else {
-      canConfirm = true;
-      badgeClass = 'tile-badge cost';
-      badgeText = `${toolMode === 'raise' ? '▲ ' + t('hud.raise') : '▼ ' + t('hud.lower')} · ${formatCurrency(pendingTerraformCost)}`;
-    }
-  } else if (
-    !selectedDepot &&
-    !fleetModalOpen &&
-    !trainModalOpen &&
-    !financeModalOpen &&
-    !selectedIndustry &&
-    !selectedStation &&
-    !selectedTown &&
-    selectedTile &&
-    terrainGrid.isValidTile(selectedTile.tx, selectedTile.ty)
-  ) {
-    const { tx, ty } = selectedTile;
-    const inspectedPortal = tunnelGrid.getPortalAt(tx, ty);
-    const inspectedSignal = signalGrid.getSignalAt(tx, ty);
-    if (inspectedPortal) {
-      const len = tunnelGrid.getSpanLength(inspectedPortal.tunnel);
-      const key =
-        inspectedPortal.tunnel.mode === 'road'
-          ? 'tunnels.inspectRoadInfo'
-          : 'tunnels.inspectInfo';
-      badgeClass = 'tile-badge';
-      badgeText = `🚇 ${t(key, { len, h: inspectedPortal.tunnel.elevation })}`;
-    } else if (roadGrid.isLevelCrossing(tx, ty, railGrid)) {
-      const lightsText = roadGrid.hasCrossingLight(tx, ty)
-        ? t('roads.lightsInstalled')
-        : t('roads.lightsNone');
-      badgeClass = 'tile-badge';
-      badgeText = `🚨 ${t('roads.inspectCrossing', { lights: lightsText })}`;
-    } else if (inspectedSignal) {
-      const dirLabel = formatSignalDirectionLabel(
-        inspectedSignal.edgeA,
-        inspectedSignal.edgeB,
-        inspectedSignal.mode
-      );
-      const isOccupied =
-        inspectedSignal.mode === 'ab'
-          ? inspectedSignal.redAB
-          : inspectedSignal.mode === 'ba'
-            ? inspectedSignal.redBA
-            : inspectedSignal.redAB || inspectedSignal.redBA;
-      const stateText = isOccupied ? t('signals.stateOccupied') : t('signals.stateClear');
-      badgeClass = 'tile-badge';
-      badgeText = `🚦 ${t('signals.inspectInfo', {
-        dir: dirLabel,
-        a: inspectedSignal.blockA,
-        b: inspectedSignal.blockB,
-        state: stateText
-      })}`;
-    } else {
-      const elev = terrainGrid.getTileMinHeight(tx, ty);
-      const kind = terrainGrid.isWaterTile(tx, ty)
-        ? t('terrain.water')
-        : terrainGrid.getSlopeMask(tx, ty) === 0
-          ? t('terrain.flat')
-          : t('terrain.slope');
-      badgeClass = 'tile-badge';
-      badgeText = `${t('hud.tileInfo', { x: tx, y: ty, h: elev })} · ${kind}`;
-    }
-  }
-
-  const showAxisBtn =
-    toolMode === 'station' || toolMode === 'depot' || toolMode === 'signal';
-  const showLenBtn = toolMode === 'station';
-  const axisLabel =
-    toolMode === 'depot'
-      ? DEPOT_DIRS[depotDirIndex]
-      : toolMode === 'signal'
-        ? formatSignalModeButtonLabel(SIGNAL_MODES[signalModeIndex], pendingSignalPlan)
-        : buildAxis.toUpperCase();
-
-  const activeSelectedTrain =
-    (selectedTrainId !== null ? trainSystem.getTrainById(selectedTrainId) : undefined) ??
-    allTrains[0] ??
-    null;
-
-  const depotSheetHtml =
-    toolMode === 'inspect' && selectedDepot
-      ? renderDepotSheetHtml({
-          depot: selectedDepot,
-          year: currentYear,
-          cash,
-          parkedTrains: trainSystem.getTrainsInDepot(selectedDepot.id),
-          activeTrains: trainSystem.getActiveTrainsForDepot(selectedDepot.id),
-          selectedTrainId: selectedDepotTrainId,
-          tab: depotTab
-        })
-      : '';
-
-  const fleetSheetHtml =
-    toolMode === 'inspect' && fleetModalOpen
-      ? renderFleetSheetHtml({
-          activeTab: fleetTab,
-          trains: allTrains,
-          stationGrid
-        })
-      : '';
-
-  const trainSheetHtml =
-    toolMode === 'inspect' && trainModalOpen
-      ? renderTrainSheetHtml({
-          trains: allTrains,
-          selectedTrain: activeSelectedTrain,
-          stations: stationGrid.getAllStations(),
-          stationGrid,
-          orderPickMode,
-          notice: trainNotice
-        })
-      : '';
-
-  const financeSheetHtml =
-    toolMode === 'inspect' && financeModalOpen ? renderFinanceSheetHtml(finance) : '';
-
-  const entitySheetHtml =
-    toolMode === 'inspect' && selectedIndustry
-      ? renderIndustrySheetHtml(selectedIndustry)
-      : toolMode === 'inspect' && selectedStation
-        ? renderStationSheetHtml(selectedStation, stationCargo.getPool(selectedStation.id))
-        : toolMode === 'inspect' && selectedTown
-          ? renderTownSheetHtml(
-              selectedTown,
-              townSystem.getStructuresForTown(selectedTown.id),
-              currentYear,
-              null
-            )
-          : '';
-
-  const townStructures = getAvailableTownStructures(currentYear);
-
-  uiRoot.innerHTML = `
-    <div class="hud-row">
-      <div class="hud-pill grow">
-        <button id="btn-finance" class="hud-cash-btn ${financeModalOpen ? 'active' : ''}">💰 ${formatCurrency(cash)}</button>
-        <span>${formatGameDate(currentYear, currentMonth)}</span>
-        <button id="btn-speed" class="hud-btn" style="min-height:32px;padding:0 10px;">${speedLabel}</button>
-      </div>
-      <button id="btn-fleet" class="hud-btn ${fleetModalOpen || trainModalOpen ? 'active' : ''}">🚦 ${allTrains.length}</button>
-      <button id="btn-lang" class="hud-btn">${locale.toUpperCase()}</button>
-    </div>
-
-    <div id="crash-toast" class="crash-toast ${crashToastText ? '' : 'hidden'}">
-      ${crashToastText ?? ''}
-    </div>
-    <div id="revenue-toast" class="revenue-toast ${revenueToastText ? '' : 'hidden'}">
-      ${revenueToastText ?? ''}
-    </div>
-
-    <div class="bottom-stack">
-      ${depotSheetHtml}
-      ${fleetSheetHtml}
-      ${trainSheetHtml}
-      ${financeSheetHtml}
-      ${entitySheetHtml}
-      <div class="${badgeClass}">${badgeText}</div>
-      ${
-        showConfirmBar || showAxisBtn
-          ? `<div class="hud-row">
-              ${showAxisBtn ? `<button id="btn-axis" class="hud-btn">⇄ ${axisLabel}</button>` : ''}
-              ${showLenBtn ? `<button id="btn-len" class="hud-btn">📏 ${stationLength}</button>` : ''}
-              ${
-                showConfirmBar
-                  ? `<button id="btn-build" class="hud-btn ${toolMode === 'demolish' ? 'cancel' : 'build'}" ${canConfirm ? '' : 'disabled'}>${confirmLabel}</button>
-                     <button id="btn-cancel" class="hud-btn">✕</button>`
-                  : ''
-              }
-            </div>`
-          : ''
-      }
-      ${
-        railMenuOpen
-          ? `<div class="hud-row">
-              <button id="btn-rail" class="hud-btn ${toolMode === 'rail' ? 'active' : ''}">🛤 ${t('tools.track')}</button>
-              <button id="btn-tunnel" class="hud-btn ${toolMode === 'tunnel' ? 'active' : ''}">🚇 ${t('tools.tunnel')}</button>
-              <button id="btn-station" class="hud-btn ${toolMode === 'station' ? 'active' : ''}">🏛 ${t('tools.station')}</button>
-              <button id="btn-depot" class="hud-btn ${toolMode === 'depot' ? 'active' : ''}">🏭 ${t('tools.depot')}</button>
-              <button id="btn-signal" class="hud-btn ${toolMode === 'signal' ? 'active' : ''}">🚦 ${t('tools.signal')}</button>
-            </div>`
-          : ''
-      }
-      ${
-        roadMenuOpen
-          ? `<div class="hud-row">
-              <button id="btn-road" class="hud-btn ${toolMode === 'road' ? 'active' : ''}">🛣 ${t('tools.road')}</button>
-              <button id="btn-road-tunnel" class="hud-btn ${toolMode === 'road_tunnel' ? 'active' : ''}">🚇 ${t('tools.tunnel')}</button>
-              <button id="btn-crossing-light" class="hud-btn ${toolMode === 'crossing_light' ? 'active' : ''}">🚨 ${t('tools.crossingLight')}</button>
-            </div>`
-          : ''
-      }
-      ${
-        townMenuOpen
-          ? `<div class="hud-row">
-              ${townStructures
-                .map(
-                  (s) =>
-                    `<button class="hud-btn ${toolMode === 'town_build' && activeTownStructId === s.id ? 'active' : ''}" data-town-tool="${s.id}">${s.icon} ${t(s.nameKey)}</button>`
-                )
-                .join('')}
-            </div>`
-          : ''
-      }
-      <div class="toolbar-scroll">
-        <button id="btn-rail-menu" class="hud-btn ${railMenuOpen ? 'active' : ''}">🛤 ${t('tools.rail')}</button>
-        <button id="btn-road-menu" class="hud-btn ${roadMenuOpen ? 'active' : ''}">🛣 ${t('tools.road')}</button>
-        <button id="btn-town-menu" class="hud-btn ${townMenuOpen ? 'active' : ''}">🏙 ${t('tools.town')}</button>
-        <button id="btn-demolish" class="hud-btn ${toolMode === 'demolish' ? 'active' : ''}">💣</button>
-        <button id="btn-raise" class="hud-btn ${toolMode === 'raise' ? 'active' : ''}">▲</button>
-        <button id="btn-lower" class="hud-btn ${toolMode === 'lower' ? 'active' : ''}">▼</button>
-        <button id="btn-rotate" class="hud-btn">↻</button>
-        <button id="btn-grid" class="hud-btn ${gridActive ? 'active' : ''}">#</button>
-        <button id="btn-size" class="hud-btn">${currentSize}</button>
-        <button id="btn-newmap" class="hud-btn">🗺</button>
-      </div>
-    </div>
-  `;
-
-  wireDepotEvents();
-  wireFleetModalEvents();
-  wireTrainModalEvents();
-  wireEntityModalEvents();
-  wireFinanceModalEvents();
+    },
+    () => {
+      financeModalOpen = false;
+    },
+    renderHud
+  );
 
   document.getElementById('btn-finance')?.addEventListener('click', () => {
     if (financeModalOpen) {
@@ -1886,6 +1296,7 @@ function renderHud(): void {
     if (
       !roadMenuOpen &&
       (toolMode === 'road' ||
+        toolMode === 'road_depot' ||
         toolMode === 'road_tunnel' ||
         toolMode === 'crossing_light')
     ) {
@@ -1930,6 +1341,9 @@ function renderHud(): void {
   document.getElementById('btn-signal')?.addEventListener('click', () => setTool('signal'));
   document.getElementById('btn-road')?.addEventListener('click', () => setTool('road'));
   document
+    .getElementById('btn-road-depot')
+    ?.addEventListener('click', () => setTool('road_depot'));
+  document
     .getElementById('btn-road-tunnel')
     ?.addEventListener('click', () => setTool('road_tunnel'));
   document
@@ -1940,25 +1354,21 @@ function renderHud(): void {
   document.getElementById('btn-lower')?.addEventListener('click', () => setTool('lower'));
 
   document.getElementById('btn-axis')?.addEventListener('click', () => {
-    if (toolMode === 'depot') {
+    if (toolMode === 'depot' || toolMode === 'road_depot') {
       depotDirIndex = (depotDirIndex + 1) % DEPOT_DIRS.length;
     } else if (toolMode === 'signal') {
       signalModeIndex = (signalModeIndex + 1) % SIGNAL_MODES.length;
     } else {
       buildAxis = buildAxis === 'x' ? 'y' : 'x';
     }
-    if (pendingBuildTile) {
-      previewBuilding(pendingBuildTile.tx, pendingBuildTile.ty);
-    }
+    if (pendingBuildTile) previewBuilding(pendingBuildTile.tx, pendingBuildTile.ty);
     renderHud();
   });
 
   document.getElementById('btn-len')?.addEventListener('click', () => {
     stationLength =
       stationLength >= MAX_STATION_LENGTH ? MIN_STATION_LENGTH : stationLength + 1;
-    if (pendingBuildTile) {
-      previewBuilding(pendingBuildTile.tx, pendingBuildTile.ty);
-    }
+    if (pendingBuildTile) previewBuilding(pendingBuildTile.tx, pendingBuildTile.ty);
     renderHud();
   });
 
@@ -1966,6 +1376,7 @@ function renderHud(): void {
     if (
       toolMode === 'station' ||
       toolMode === 'depot' ||
+      toolMode === 'road_depot' ||
       toolMode === 'signal' ||
       toolMode === 'tunnel' ||
       toolMode === 'road_tunnel' ||
@@ -2037,6 +1448,7 @@ new TouchController(
     if (
       toolMode === 'station' ||
       toolMode === 'depot' ||
+      toolMode === 'road_depot' ||
       toolMode === 'tunnel' ||
       toolMode === 'road_tunnel' ||
       toolMode === 'crossing_light' ||
@@ -2053,9 +1465,11 @@ new TouchController(
       terrainMesh.highlightTile(tx, ty);
       const existingPortal = tunnelGrid.getPortalAt(tx, ty);
       const existingSignal = signalGrid.getSignalAt(tx, ty);
+      const existingRoadDepot = roadDepotGrid.getDepotAt(tx, ty);
 
       pendingTunnelDemolish = null;
       pendingSignalDemolish = null;
+      pendingRoadDepotDemolish = null;
       pendingCrossingLightDemolish = null;
       pendingRoadDemolish = null;
       pendingDemolish = null;
@@ -2064,6 +1478,8 @@ new TouchController(
         pendingTunnelDemolish = existingPortal.tunnel;
       } else if (existingSignal) {
         pendingSignalDemolish = existingSignal;
+      } else if (existingRoadDepot) {
+        pendingRoadDepotDemolish = existingRoadDepot;
       } else if (roadGrid.hasCrossingLight(tx, ty)) {
         pendingCrossingLightDemolish = { tx, ty };
       } else if (roadGrid.hasRoad(tx, ty)) {
@@ -2176,6 +1592,7 @@ new TouchController(
 
     selectedTile = { tx, ty };
     const tappedDepot = stationGrid.getDepotAt(tx, ty) ?? null;
+    const tappedRoadDepot = roadDepotGrid.getDepotAt(tx, ty) ?? null;
     const tappedStation = stationGrid.getStationAt(tx, ty) ?? null;
     const tappedIndustry = industrySystem.getIndustryAt(tx, ty) ?? null;
     const tappedHouse = townSystem.getHouseAt(tx, ty);
@@ -2191,6 +1608,9 @@ new TouchController(
       clearPendingAll();
       selectedDepot = tappedDepot;
       depotTab = 'engines';
+    } else if (tappedRoadDepot) {
+      clearPendingAll();
+      selectedRoadDepot = tappedRoadDepot;
     } else if (tappedStation) {
       clearPendingAll();
       selectedStation = tappedStation;
@@ -2203,6 +1623,7 @@ new TouchController(
       selectedTown = tappedTown;
     } else {
       selectedDepot = null;
+      selectedRoadDepot = null;
       selectedStation = null;
       selectedIndustry = null;
       selectedTown = null;
@@ -2287,7 +1708,24 @@ function animate(now: number): void {
   );
 
   const currentTrains = trainSystem.getAllTrains();
+  updateCrossingLightStates();
+
+  roadVehicleSystem.tick(
+    simDt,
+    terrainGrid,
+    roadGrid,
+    bridgeGrid,
+    tunnelGrid,
+    currentTrains,
+    (veh, tr) => {
+      showRoadCrashToast(veh.name, tr.name);
+      crashOccurredThisFrame = true;
+    }
+  );
+
+  const currentRoadVehicles = roadVehicleSystem.getAllVehicles();
   trainMesh.sync(currentTrains, simDt, tunnelGrid);
+  roadVehicleMesh.syncVehicles(currentRoadVehicles, tunnelGrid);
   crashMesh.sync(
     currentTrains,
     simDt,
@@ -2295,11 +1733,13 @@ function animate(now: number): void {
     terrainMesh.terrainSurface,
     tunnelGrid
   );
-
-  updateCrossingLightStates();
   roadMesh.syncCrossingLights(roadGrid, dt);
 
-  if (crashOccurredThisFrame || currentTrains.length !== lastObservedTrainCount) {
+  if (
+    crashOccurredThisFrame ||
+    currentTrains.length !== lastObservedTrainCount ||
+    currentRoadVehicles.length !== lastObservedRoadCount
+  ) {
     renderHud();
   }
 
@@ -2334,6 +1774,12 @@ function animate(now: number): void {
       for (const tr of currentTrains) {
         const el = uiRoot.querySelector<HTMLElement>(`[data-fleet-status="${tr.id}"]`);
         if (el) el.textContent = formatTrainLiveStatus(tr, stationGrid);
+      }
+      for (const v of currentRoadVehicles) {
+        const el = uiRoot.querySelector<HTMLElement>(
+          `[data-fleet-road-status="${v.id}"]`
+        );
+        if (el) el.textContent = formatRoadVehicleLiveStatus(v);
       }
     }
   } else if (trainModalOpen && selectedTrainId !== null) {
