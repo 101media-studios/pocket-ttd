@@ -246,17 +246,23 @@ export function buildHudHtml(c: HudRenderContext): string {
     }
   } else if (c.toolMode === 'road_stop' && c.pendingBuildTile) {
     showConfirmBar = true;
-    const stopLabel = c.roadStopKind === 'bus_stop' ? '🚌' : '📦';
+    const isFreight = c.roadStopKind === 'freight_bay';
     if (!c.pendingRoadStopValid) {
       badgeClass = 'tile-badge error';
-      badgeText = t('hud.blockedFlat');
+      badgeText = isFreight
+        ? t('hud.blockedFlat')
+        : locale === 'fi'
+          ? 'Aseta suoralle tieruudulle'
+          : 'Place on a straight road tile';
     } else if (!c.finance.canAfford(ECONOMY.road.stationTile)) {
       badgeClass = 'tile-badge error';
       badgeText = `${formatCurrency(ECONOMY.road.stationTile)} · ${t('hud.notEnoughCash')}`;
     } else {
       canConfirm = true;
       badgeClass = 'tile-badge cost';
-      badgeText = `🚏 ${stopLabel} ${t('tools.station')} · ${formatCurrency(ECONOMY.road.stationTile)}`;
+      badgeText = isFreight
+        ? `📦 ${t('tools.station')} (${c.depotDir}) · ${formatCurrency(ECONOMY.road.stationTile)}`
+        : `🚌 ${t('tools.station')} · ${formatCurrency(ECONOMY.road.stationTile)}`;
     }
   } else if (c.toolMode === 'crossing_light') {
     if (c.pendingCrossingLight) {
@@ -539,7 +545,7 @@ export function buildHudHtml(c: HudRenderContext): string {
       badgeText = `🚇 ${t(key, { len, h: inspectedPortal.tunnel.elevation })}`;
     } else if (inspectedStop) {
       badgeClass = 'tile-badge';
-      badgeText = `🚏 ${inspectedStop.name}`;
+      badgeText = `${inspectedStop.kind === 'bus_stop' ? '🚌' : '📦'} ${inspectedStop.name}`;
     } else if (c.roadGrid.isLevelCrossing(tx, ty, c.railGrid)) {
       const lightsText = c.roadGrid.hasCrossingLight(tx, ty)
         ? t('roads.lightsInstalled')
@@ -578,26 +584,34 @@ export function buildHudHtml(c: HudRenderContext): string {
     }
   }
 
+  const showStopKindBtn = c.toolMode === 'road_stop';
   const showAxisBtn =
     c.toolMode === 'station' ||
     c.toolMode === 'depot' ||
     c.toolMode === 'road_depot' ||
-    c.toolMode === 'road_stop' ||
+    (c.toolMode === 'road_stop' && c.roadStopKind === 'freight_bay') ||
     c.toolMode === 'signal';
   const showLenBtn = c.toolMode === 'station';
   const axisLabel =
-    c.toolMode === 'depot' || c.toolMode === 'road_depot'
+    c.toolMode === 'depot' ||
+    c.toolMode === 'road_depot' ||
+    c.toolMode === 'road_stop'
       ? c.depotDir
-      : c.toolMode === 'road_stop'
-        ? c.roadStopKind === 'bus_stop'
-          ? '🚌'
-          : '📦'
-        : c.toolMode === 'signal'
-          ? formatSignalModeButtonLabel(
-              SIGNAL_MODES[c.signalModeIndex],
-              c.pendingSignalPlan
-            )
-          : c.buildAxis.toUpperCase();
+      : c.toolMode === 'signal'
+        ? formatSignalModeButtonLabel(
+            SIGNAL_MODES[c.signalModeIndex],
+            c.pendingSignalPlan
+          )
+        : c.buildAxis.toUpperCase();
+
+  const stopKindLabel =
+    c.roadStopKind === 'bus_stop'
+      ? locale === 'fi'
+        ? '🚌 Bussi'
+        : '🚌 Bus'
+      : locale === 'fi'
+        ? '📦 Rahti'
+        : '📦 Cargo';
 
   const activeSelectedTrain =
     (c.selectedTrainId !== null
@@ -721,8 +735,9 @@ export function buildHudHtml(c: HudRenderContext): string {
       ${entitySheetHtml}
       <div class="${badgeClass}">${badgeText}</div>
       ${
-        showConfirmBar || showAxisBtn
+        showConfirmBar || showAxisBtn || showStopKindBtn
           ? `<div class="hud-row">
+              ${showStopKindBtn ? `<button id="btn-stop-kind" class="hud-btn">${stopKindLabel}</button>` : ''}
               ${showAxisBtn ? `<button id="btn-axis" class="hud-btn">⇄ ${axisLabel}</button>` : ''}
               ${showLenBtn ? `<button id="btn-len" class="hud-btn">📏 ${c.stationLength}</button>` : ''}
               ${
