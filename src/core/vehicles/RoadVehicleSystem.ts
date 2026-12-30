@@ -11,8 +11,10 @@ import {
   stepTile,
   type EdgeDir
 } from '../rail/Pathfinder';
-import type { RoadDepot } from '../road/RoadDepotGrid';
-import { ROAD_E, ROAD_N, ROAD_S, ROAD_W, type RoadGrid } from '../road/RoadGrid';
+import type { StationGrid } from '../rail/StationGrid';
+import type { RoadDepot, RoadDepotGrid } from '../road/RoadDepotGrid';
+import type { RoadGrid } from '../road/RoadGrid';
+import { findBestRoadExit, getRoadTileExits } from '../road/RoadPathfinder';
 import type { RoadStopGrid } from '../road/RoadStopGrid';
 import type { BridgeGrid } from '../world/BridgeGrid';
 import type { TerrainGrid } from '../world/TerrainGrid';
@@ -128,64 +130,10 @@ export interface RoadVehicle {
   totalCargoDelivered: number;
 }
 
-const ALL_DIRS: readonly EdgeDir[] = ['N', 'E', 'S', 'W'];
 const LANE_RIGHT_OFFSET = 0.12;
 const CROSSING_STOP_PROGRESS = 0.86;
 const TRAIN_HIT_RADIUS_SQ = 0.44 * 0.44;
 const STOP_SERVICE_SECONDS = 1.6;
-
-function dirToRoadBit(dir: EdgeDir): number {
-  switch (dir) {
-    case 'N':
-      return ROAD_N;
-    case 'E':
-      return ROAD_E;
-    case 'S':
-      return ROAD_S;
-    case 'W':
-      return ROAD_W;
-  }
-}
-
-function getRoadExits(
-  tx: number,
-  ty: number,
-  enterEdge: EdgeDir,
-  roadGrid: RoadGrid,
-  bridgeGrid: BridgeGrid,
-  tunnelGrid: TunnelGrid
-): EdgeDir[] {
-  const portal = tunnelGrid.getPortalAt(tx, ty, 'road');
-  if (portal) {
-    if (enterEdge === portal.outerEdge) return [portal.innerEdge];
-    if (enterEdge === portal.innerEdge) return [portal.outerEdge];
-    return [];
-  }
-
-  const bridge = bridgeGrid.getSpanAt(tx, ty);
-  if (bridge && bridge.mode === 'road') {
-    if (bridge.axis === 'x') {
-      if (enterEdge === 'W') return ['E'];
-      if (enterEdge === 'E') return ['W'];
-    } else {
-      if (enterEdge === 'N') return ['S'];
-      if (enterEdge === 'S') return ['N'];
-    }
-    return [];
-  }
-
-  const mask = roadGrid.getBits(tx, ty);
-  if (mask === 0) return [];
-
-  const exits: EdgeDir[] = [];
-  for (const dir of ALL_DIRS) {
-    if (dir === enterEdge) continue;
-    if ((mask & dirToRoadBit(dir)) !== 0) {
-      exits.push(dir);
-    }
-  }
-  return exits;
-}
 
 function evaluateRoadPose(
   tx: number,
@@ -470,6 +418,30 @@ export class RoadVehicleSystem {
     return total;
   }
 
+  private resolveTargetTile(
+    v: RoadVehicle,
+    stopGrid?: RoadStopGrid,
+    roadDepotGrid?: RoadDepotGrid,
+    stationGrid?: StationGrid
+  ): { tx: number; ty: number } | null {
+    if (v.headingToDepot && roadDepotGrid) {
+      const dep = roadDepotGrid.getDepotById(v.homeDepotId) ?? roadDepotGrid.getAllDepots()[0];
+      if (dep) return { tx: dep.tx, ty: dep.ty };
+    }
+
+    const activeOrder = v.orders[v.currentOrderIndex];
+    if (!activeOrder) return null;
+
+    if (activeOrder.stopRefId < 0 && stopGrid) {
+      const stop = stopGrid.getStopById(-activeOrder.stopRefId);
+      if (stop) return { tx: stop.tx, ty: stop.ty };
+    } else if (activeOrder.stopRefId > 0 && stationGrid) {
+      const st = stationGrid.getStationById(activeOrder.stopRefId);
+      if (st) return { tx: st.tx, ty: st.ty };
+    }
+    return null;
+  }
+
   public tick(
     dt: number,
     terrain: TerrainGrid,
@@ -480,7 +452,9 @@ export class RoadVehicleSystem {
     onRoadCrash?: (vehicle: RoadVehicle, train: Train) => void,
     stopGrid?: RoadStopGrid,
     currentDay = 0,
-    onDelivery?: (revenue: number) => void
+    onDelivery?: (revenue: number) => void,
+    roadDepotGrid?: RoadDepotGrid,
+    stationGrid?: StationGrid
   ): void {
     if (dt <= 0) return;
 
@@ -542,6 +516,15 @@ export class RoadVehicleSystem {
         const [nextTx, nextTy] = stepTile(v.tx, v.ty, v.exitEdge);
         const nextEnter = oppositeEdge(v.exitEdge);
 
+        // Arrived at road depot when headingToDepot is active
+        if (v.headingToDepot && roadDepotGrid) {
+          const dep = roadDepotGrid.getDepotAt(nextTx, nextTy);
+          if (dep) {
+            this.recallToDepot(v.id, dep);
+            break;
+          }
+        }
+
         if (v.activeTunnelId !== null) {
           const activeSpan = tunnelGrid.getTunnelById(v.activeTunnelId);
           const curPortal = tunnelGrid.getPortalAt(v.tx, v.ty, 'road');
@@ -578,7 +561,7 @@ export class RoadVehicleSystem {
 
         const exits = enteringFreightBay
           ? [nextEnter]
-          : getRoadExits(
+          : getRoadTileExits(
               nextTx,
               nextTy,
               nextEnter,
@@ -596,10 +579,38 @@ export class RoadVehicleSystem {
           break;
         }
 
-        const straight = oppositeEdge(nextEnter);
-        const chosen = exits.includes(straight)
-          ? straight
-          : exits[(v.id + nextTx + nextTy) % exits.length];
+        let chosen: EdgeDir;
+        if (exits.length === 1) {
+          chosen = exits[0];
+        } else {
+          const targetTile = this.resolveTargetTile(
+            v,
+            stopGrid,
+            roadDepotGrid,
+            stationGrid
+          );
+          const bfsChoice = targetTile
+            ? findBestRoadExit(
+                nextTx,
+                nextTy,
+                nextEnter,
+                exits,
+                targetTile.tx,
+                targetTile.ty,
+                roadGrid,
+                bridgeGrid,
+                tunnelGrid
+              )
+            : null;
+          if (bfsChoice) {
+            chosen = bfsChoice;
+          } else {
+            const straight = oppositeEdge(nextEnter);
+            chosen = exits.includes(straight)
+              ? straight
+              : exits[(v.id + nextTx + nextTy) % exits.length];
+          }
+        }
 
         v.tx = nextTx;
         v.ty = nextTy;
@@ -608,7 +619,7 @@ export class RoadVehicleSystem {
 
         // Check if we arrived at a road stop (bus stop on road or separate freight bay)
         const stop = stopGrid?.getStopAt(v.tx, v.ty);
-        if (stop) {
+        if (stop && !v.headingToDepot) {
           const stopRefId = -stop.id;
           const activeOrder = v.orders[v.currentOrderIndex];
           const shouldStop =
@@ -634,6 +645,8 @@ export class RoadVehicleSystem {
           }
         }
       }
+
+      if (v.inDepot) continue;
 
       const tunnelElev =
         v.activeTunnelId !== null
