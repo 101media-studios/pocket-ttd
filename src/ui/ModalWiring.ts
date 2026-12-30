@@ -4,7 +4,7 @@ import type { FinanceSystem, TransportCategory } from '../core/economy/FinanceSy
 import type { RailGrid } from '../core/rail/RailGrid';
 import type { SignalGrid } from '../core/rail/SignalGrid';
 import type { Depot, StationGrid } from '../core/rail/StationGrid';
-import type { RoadDepot } from '../core/road/RoadDepotGrid';
+import type { RoadDepot, RoadDepotGrid } from '../core/road/RoadDepotGrid';
 import type { RoadVehicleSystem } from '../core/vehicles/RoadVehicleSystem';
 import type { TrainSystem } from '../core/vehicles/TrainSystem';
 import type { BridgeGrid } from '../core/world/BridgeGrid';
@@ -213,6 +213,7 @@ export function wireFleetModal(
   closeFleet: () => void,
   setTab: (tab: TransportCategory) => void,
   openTrainModal: (id: number) => void,
+  openRoadVehicleModal: (id: number) => void,
   renderHud: () => void
 ): void {
   if (!isOpen) return;
@@ -235,6 +236,108 @@ export function wireFleetModal(
   uiRoot.querySelectorAll<HTMLButtonElement>('[data-open-fleet-train]').forEach((btn) => {
     btn.addEventListener('click', () => {
       openTrainModal(Number(btn.dataset.openFleetTrain));
+    });
+  });
+
+  uiRoot.querySelectorAll<HTMLButtonElement>('[data-open-fleet-road]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      openRoadVehicleModal(Number(btn.dataset.openFleetRoad));
+    });
+  });
+}
+
+export interface RoadVehicleModalWiringDeps {
+  uiRoot: HTMLElement;
+  isOpen: boolean;
+  selectedRoadVehicleId: number | null;
+  roadVehicleSystem: RoadVehicleSystem;
+  roadDepotGrid: RoadDepotGrid;
+  backToFleet: () => void;
+  closeModal: () => void;
+  openRoadDepotFromVehicle: (depot: RoadDepot) => void;
+  toggleOrderPickMode: () => void;
+  renderHud: () => void;
+}
+
+export function wireRoadVehicleModal(d: RoadVehicleModalWiringDeps): void {
+  if (!d.isOpen) return;
+
+  document.getElementById('btn-back-fleet-road')?.addEventListener('click', () => {
+    d.backToFleet();
+    d.renderHud();
+  });
+
+  document.getElementById('btn-close-road-vehicle')?.addEventListener('click', () => {
+    d.closeModal();
+    d.renderHud();
+  });
+
+  d.uiRoot.querySelectorAll<HTMLButtonElement>('[data-open-road-depot]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const dep = d.roadDepotGrid.getDepotById(Number(btn.dataset.openRoadDepot));
+      if (dep) {
+        d.openRoadDepotFromVehicle(dep);
+        d.renderHud();
+      }
+    });
+  });
+
+  d.uiRoot.querySelectorAll<HTMLButtonElement>('[data-road-toggle-stop]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      d.roadVehicleSystem.toggleStopped(Number(btn.dataset.roadToggleStop));
+      d.renderHud();
+    });
+  });
+
+  d.uiRoot.querySelectorAll<HTMLButtonElement>('[data-road-reverse]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      d.roadVehicleSystem.reverseManual(Number(btn.dataset.roadReverse));
+      d.renderHud();
+    });
+  });
+
+  d.uiRoot.querySelectorAll<HTMLButtonElement>('[data-road-depot]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      d.roadVehicleSystem.sendToDepot(Number(btn.dataset.roadDepot));
+      d.renderHud();
+    });
+  });
+
+  document.getElementById('btn-road-order-pick')?.addEventListener('click', () => {
+    d.toggleOrderPickMode();
+    d.renderHud();
+  });
+
+  d.uiRoot.querySelectorAll<HTMLButtonElement>('[data-add-road-order]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (d.selectedRoadVehicleId === null) return;
+      d.roadVehicleSystem.addOrder(
+        d.selectedRoadVehicleId,
+        Number(btn.dataset.addRoadOrder)
+      );
+      d.renderHud();
+    });
+  });
+
+  d.uiRoot.querySelectorAll<HTMLButtonElement>('[data-cycle-road-order]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (d.selectedRoadVehicleId === null) return;
+      d.roadVehicleSystem.cycleOrderAction(
+        d.selectedRoadVehicleId,
+        Number(btn.dataset.cycleRoadOrder)
+      );
+      d.renderHud();
+    });
+  });
+
+  d.uiRoot.querySelectorAll<HTMLButtonElement>('[data-del-road-order]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (d.selectedRoadVehicleId === null) return;
+      d.roadVehicleSystem.removeOrder(
+        d.selectedRoadVehicleId,
+        Number(btn.dataset.delRoadOrder)
+      );
+      d.renderHud();
     });
   });
 }
