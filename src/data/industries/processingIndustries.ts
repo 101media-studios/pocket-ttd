@@ -16,7 +16,10 @@ export const PROCESSING_INDUSTRIES: readonly IndustryDef[] = [
     visualKind: 'sawmill',
     primaryColor: 0x8f5b34,
     accentColor: 0x475259,
-    indestructible: true
+    indestructible: true,
+    modelPath: 'models/industries/Industry_Sawmill_3x2.glb',
+    modelAuthoredWidth: 3,
+    modelAuthoredDepth: 2
   },
   {
     id: 'power_plant',
@@ -33,6 +36,9 @@ export const PROCESSING_INDUSTRIES: readonly IndustryDef[] = [
     visualKind: 'power_plant',
     primaryColor: 0x9b4433,
     accentColor: 0x3d434a,
-    indestructible: true
+    indestructible: true,
+    modelPath: 'models/industries/Industry_Sawmill_3x2.glb',
+    modelAuthoredWidth: 3,
+    modelAuthoredDepth: 2
   }
 ];
