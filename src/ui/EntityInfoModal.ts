@@ -6,6 +6,7 @@ import type { IndustryInstance } from '../core/economy/IndustrySystem';
 import type { StationCargoPool } from '../core/economy/StationCargoSystem';
 import type { PlacedTownStructure, Town } from '../core/economy/TownSystem';
 import type { Station } from '../core/rail/StationGrid';
+import type { RoadStop } from '../core/road/RoadStopGrid';
 import { formatCurrency, t } from '../i18n';
 
 export function renderIndustrySheetHtml(ind: IndustryInstance): string {
@@ -56,10 +57,7 @@ export function renderIndustrySheetHtml(ind: IndustryInstance): string {
   `;
 }
 
-export function renderStationSheetHtml(
-  station: Station,
-  pool: StationCargoPool
-): string {
+function renderCargoPoolBodyHtml(pool: StationCargoPool): string {
   const entries = Object.entries(pool.waiting).filter(([, amt]) => (amt ?? 0) > 0);
   const waitingHtml =
     entries.length === 0
@@ -85,16 +83,41 @@ export function renderStationSheetHtml(
       : pool.accepted.map((c) => `${CARGOS[c].icon} ${t(CARGOS[c].nameKey)}`).join(', ');
 
   return `
+    <div class="depot-body">
+      <div class="train-status-banner">📥 ${t('industries.accepts')}: ${acceptedText}</div>
+      <div class="depot-section-label">📦 ${t('stations.waiting')}</div>
+      ${waitingHtml}
+    </div>
+  `;
+}
+
+export function renderStationSheetHtml(
+  station: Station,
+  pool: StationCargoPool
+): string {
+  return `
     <div class="depot-sheet">
       <div class="depot-header">
         <strong>🏛 ${station.name} (${station.platforms}×${station.length})</strong>
         <button id="btn-close-entity" class="hud-btn">✕</button>
       </div>
-      <div class="depot-body">
-        <div class="train-status-banner">📥 ${t('industries.accepts')}: ${acceptedText}</div>
-        <div class="depot-section-label">📦 ${t('stations.waiting')}</div>
-        ${waitingHtml}
+      ${renderCargoPoolBodyHtml(pool)}
+    </div>
+  `;
+}
+
+export function renderRoadStopSheetHtml(
+  stop: RoadStop,
+  pool: StationCargoPool
+): string {
+  const icon = stop.kind === 'bus_stop' ? '🚌' : '📦';
+  return `
+    <div class="depot-sheet">
+      <div class="depot-header">
+        <strong>${icon} ${stop.name}</strong>
+        <button id="btn-close-entity" class="hud-btn">✕</button>
       </div>
+      ${renderCargoPoolBodyHtml(pool)}
     </div>
   `;
 }
