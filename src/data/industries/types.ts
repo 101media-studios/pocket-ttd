@@ -24,4 +24,7 @@ export interface IndustryDef {
   primaryColor: number;
   accentColor: number;
   indestructible: true;
+  modelPath?: string;
+  modelAuthoredTiles?: number;
+  modelScale?: number;
 }
