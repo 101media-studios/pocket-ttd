@@ -308,6 +308,17 @@ export class GameSession {
     );
   };
 
+  public readonly isRoadBuildingAt = (tx: number, ty: number): boolean => {
+    return (
+      this.roadDepotGrid.hasDepotAt(tx, ty) ||
+      this.roadStopGrid.getStopAt(tx, ty)?.kind === 'freight_bay'
+    );
+  };
+
+  public readonly isBlockingBuildingAt = (tx: number, ty: number): boolean => {
+    return this.isExternalBuildingAt(tx, ty) || this.isRoadBuildingAt(tx, ty);
+  };
+
   public readonly isSurfaceBuildingOrPortalAt = (tx: number, ty: number): boolean => {
     return (
       this.isExternalBuildingAt(tx, ty) ||
