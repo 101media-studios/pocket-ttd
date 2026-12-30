@@ -17,7 +17,7 @@ export const PRIMARY_INDUSTRIES: readonly IndustryDef[] = [
     primaryColor: 0x355e3b,
     accentColor: 0x8b5a2b,
     indestructible: true,
-    modelPath: 'models/Industry_Forest_3x3.glb',
+    modelPath: 'models/industries/Industry_Forest_3x3.glb',
     modelAuthoredTiles: 3
   },
   {
@@ -36,7 +36,7 @@ export const PRIMARY_INDUSTRIES: readonly IndustryDef[] = [
     primaryColor: 0x3a3d42,
     accentColor: 0x70482c,
     indestructible: true,
-    modelPath: 'models/Industry_Coal_Mine_2x3.glb',
+    modelPath: 'models/industries/Industry_Coal_Mine_2x3.glb',
     modelAuthoredWidth: 2,
     modelAuthoredDepth: 3
   }
