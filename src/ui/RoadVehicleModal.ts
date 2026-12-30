@@ -6,6 +6,7 @@ import {
   type RoadVehicle
 } from '../core/vehicles/RoadVehicleSystem';
 import { formatCurrency, t } from '../i18n';
+import { formatOrderActionLabel } from './TrainModal';
 
 export interface RoadVehicleModalState {
   vehicles: readonly RoadVehicle[];
@@ -79,12 +80,7 @@ export function renderRoadVehicleSheetHtml(state: RoadVehicleModalState): string
       : v.orders
           .map((ord, idx) => {
             const active = idx === v.currentOrderIndex ? 'active-order' : '';
-            const actLabel =
-              ord.action === 'full_load'
-                ? t('orders.actionFullLoad')
-                : ord.action === 'unload'
-                  ? t('orders.actionUnload')
-                  : t('orders.actionNormal');
+            const actLabel = formatOrderActionLabel(ord.action);
             return `
               <div class="order-row ${active}">
                 <span class="order-label">${idx + 1}. ${resolveStopLabel(ord.stopRefId, state.stations, state.stops)}</span>
