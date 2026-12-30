@@ -1,5 +1,6 @@
 import { oppositeEdge, stepTile, type EdgeDir } from '../rail/Pathfinder';
 import type { BridgeGrid } from '../world/BridgeGrid';
+import type { TerrainGrid } from '../world/TerrainGrid';
 import type { TunnelGrid } from '../world/TunnelGrid';
 import { ROAD_E, ROAD_N, ROAD_S, ROAD_W, type RoadGrid } from './RoadGrid';
 
@@ -81,24 +82,23 @@ interface BfsNode {
 }
 
 /**
- * Finds the best exit direction from (startTx, startTy) entering from `startEnter`
- * to reach (targetTx, targetTy) via shortest road path (BFS).
+ * Finds the shortest road exit from (startTx, startTy) to any surface road tile
+ * matching `isGoal` using breadth-first search (BFS).
  * Returns null if unreachable within MAX_BFS_STEPS.
  */
 export function findBestRoadExit(
   startTx: number,
   startTy: number,
-  startEnter: EdgeDir,
   initialExits: readonly EdgeDir[],
-  targetTx: number,
-  targetTy: number,
+  isGoal: (tx: number, ty: number) => boolean,
+  terrain: TerrainGrid,
   roadGrid: RoadGrid,
   bridgeGrid: BridgeGrid,
   tunnelGrid: TunnelGrid
 ): EdgeDir | null {
   if (initialExits.length <= 1) return initialExits[0] ?? null;
 
-  const width = roadGrid.width;
+  const width = terrain.width;
   const visited = new Set<number>();
   const queue: BfsNode[] = [];
   let head = 0;
@@ -108,11 +108,13 @@ export function findBestRoadExit(
 
   for (const exit of initialExits) {
     const [nx, ny] = stepTile(startTx, startTy, exit);
-    const nextEnter = oppositeEdge(exit);
-    if (nx === targetTx && ny === targetTy) return exit;
+    if (!terrain.isValidTile(nx, ny)) continue;
 
+    const nextEnter = oppositeEdge(exit);
     const portal = tunnelGrid.getPortalAt(nx, ny, 'road');
     const tid = portal && nextEnter === portal.outerEdge ? portal.tunnel.id : null;
+    if (tid === null && isGoal(nx, ny)) return exit;
+
     const key = makeKey(nx, ny, nextEnter, tid);
     if (!visited.has(key)) {
       visited.add(key);
@@ -128,9 +130,17 @@ export function findBestRoadExit(
     let nextExits: EdgeDir[];
     if (cur.tunnelId !== null) {
       const curPortal = tunnelGrid.getPortalAt(cur.tx, cur.ty, 'road');
-      if (curPortal && curPortal.tunnel.id === cur.tunnelId && cur.enterEdge === curPortal.outerEdge) {
+      if (
+        curPortal &&
+        curPortal.tunnel.id === cur.tunnelId &&
+        cur.enterEdge === curPortal.outerEdge
+      ) {
         nextExits = [curPortal.innerEdge];
-      } else if (curPortal && curPortal.tunnel.id === cur.tunnelId && cur.enterEdge === curPortal.innerEdge) {
+      } else if (
+        curPortal &&
+        curPortal.tunnel.id === cur.tunnelId &&
+        cur.enterEdge === curPortal.innerEdge
+      ) {
         nextExits = [curPortal.outerEdge];
       } else {
         nextExits = [oppositeEdge(cur.enterEdge)];
@@ -148,15 +158,17 @@ export function findBestRoadExit(
 
     for (const exit of nextExits) {
       const [nx, ny] = stepTile(cur.tx, cur.ty, exit);
-      const nextEnter = oppositeEdge(exit);
-      if (nx === targetTx && ny === targetTy) {
-        return cur.firstExit;
-      }
+      if (!terrain.isValidTile(nx, ny)) continue;
 
+      const nextEnter = oppositeEdge(exit);
       let nextTid = cur.tunnelId;
       if (nextTid !== null) {
         const curPortal = tunnelGrid.getPortalAt(cur.tx, cur.ty, 'road');
-        if (curPortal && curPortal.tunnel.id === nextTid && exit === curPortal.outerEdge) {
+        if (
+          curPortal &&
+          curPortal.tunnel.id === nextTid &&
+          exit === curPortal.outerEdge
+        ) {
           nextTid = null;
         }
       } else {
@@ -164,6 +176,10 @@ export function findBestRoadExit(
         if (enteringPortal && nextEnter === enteringPortal.outerEdge) {
           nextTid = enteringPortal.tunnel.id;
         }
+      }
+
+      if (nextTid === null && isGoal(nx, ny)) {
+        return cur.firstExit;
       }
 
       const key = makeKey(nx, ny, nextEnter, nextTid);
