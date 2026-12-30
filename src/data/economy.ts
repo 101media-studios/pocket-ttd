@@ -108,26 +108,18 @@ export const ECONOMY = {
     road_bus_1930: { cost: 420, runningCostPerYear: 60 },
     road_timber_1930: { cost: 480, runningCostPerYear: 68 },
     road_coal_1930: { cost: 500, runningCostPerYear: 72 },
-    road_goods_1930: { cost: 490, runningCostPerYear: 70 },
-
+    road_goods_1930: { cost: 490, runningCostPerYear: 70 }
   } satisfies Record<string, VehiclePriceSpec>,
 
   /** Train slope physics, cargo mass, stall thresholds & dynamic running costs */
   trainOperation: {
-    /** Required hp per ton on flat ground to maintain full top speed */
     flatPowerPerTon: 3.1,
-    /** Required hp per ton on a full uphill slope (higher = hills feel heavier) */
     uphillPowerPerTon: 4.2,
-    /** If (powerHp / requiredUphillHp) drops below this, the train stalls on the hill */
     uphillStallRatio: 0.65,
-    /** Minimum crawl speed ratio just above the stall threshold */
     minUphillSpeedRatio: 0.18,
-    /** Speed boost multiplier when coasting downhill (1.18 = +18%) */
     downhillSpeedBonus: 1.18,
-    /** Base acceleration / deceleration rates in tiles/sec^2 */
     accelRate: 1.35,
     decelRate: 2.6,
-    /** Running cost multipliers relative to base annual running cost */
     costMultiplierFlat: 1.0,
     cargoFlatCostBonus: 0.2,
     costMultiplierUphill: 1.85,
@@ -135,7 +127,6 @@ export const ECONOMY = {
     costMultiplierDownhill: 0.45,
     costMultiplierIdle: 0.35,
     costMultiplierStalled: 1.1,
-    /** Pathfinder cost penalty for climbing uphill when choosing between branches */
     pathfinderUphillPenalty: 0.65
   },
 
@@ -171,10 +162,14 @@ export const ECONOMY = {
     fullLoadMaxWaitSeconds: 14
   },
 
-  /** Delivery revenue scaling */
+  /** Delivery & multimodal feeder transfer revenue scaling */
   payout: {
     distanceDivisor: 4,
-    minPayout: 45
+    minPayout: 45,
+    /** Share of leg value credited immediately to a feeder vehicle on Transfer unload */
+    feederLegCreditRatio: 0.65,
+    /** Minimum payout guaranteed to the final-leg carrier completing a feeder chain */
+    minFinalLegPayout: 15
   },
 
   /** Player-built town civic & entertainment buildings keyed by PlayerTownStructureDef.id */
