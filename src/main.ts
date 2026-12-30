@@ -115,6 +115,13 @@ function animate(now: number): void {
     (veh, tr) => {
       session.showRoadCrashToast(veh.name, tr.name);
       crashOccurredThisFrame = true;
+    },
+    session.roadStopGrid,
+    session.getCurrentDay(),
+    (revenue) => {
+      session.finance.recordDeliveryIncome(revenue, 'road');
+      session.showRevenueToast(revenue);
+      hud.render();
     }
   );
 
