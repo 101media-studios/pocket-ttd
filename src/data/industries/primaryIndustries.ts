@@ -16,7 +16,9 @@ export const PRIMARY_INDUSTRIES: readonly IndustryDef[] = [
     visualKind: 'forest_camp',
     primaryColor: 0x355e3b,
     accentColor: 0x8b5a2b,
-    indestructible: true
+    indestructible: true,
+    modelPath: 'models/Industry_Forest_3x3.glb',
+    modelAuthoredTiles: 3
   },
   {
     id: 'coal_mine',
