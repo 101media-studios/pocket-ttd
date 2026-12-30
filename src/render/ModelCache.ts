@@ -6,17 +6,11 @@ const templateCache = new Map<string, THREE.Group>();
 const pendingLoads = new Map<string, Promise<THREE.Group>>();
 
 export interface FitModelOptions {
-  /** Tuotantolaitoksen leveys ruutuina pelissä (esim. 3) */
   targetWidth?: number;
-  /** Tuotantolaitoksen syvyys ruutuina pelissä (esim. 3) */
   targetDepth?: number;
-  /** Kuinka monen ruudun kokoiseksi .glb on mallinnettu Blenderissä (3x3 -> 3) */
   authoredTiles?: number;
-  /** Hienosäätökerroin koolle (oletus 1) */
   scaleMultiplier?: number;
-  /** Keskittää mallin X/Z-suunnassa, jos Blenderin origo ei ole keskellä */
   autoCenterXZ?: boolean;
-  /** Nostaa mallin alareunan tasoon Y = 0, jos origo ei ole pohjassa */
   autoGroundY?: boolean;
 }
 
@@ -25,13 +19,11 @@ function resolveAssetUrl(relativePath: string): string {
   return `./${cleanPath}`;
 }
 
-/** Palauttaa kloonin heti synkronisesti, jos malli on jo ladattu muistiin */
 export function getCachedModelClone(relativePath: string): THREE.Group | null {
   const tpl = templateCache.get(relativePath);
   return tpl ? tpl.clone(true) : null;
 }
 
-/** Lataa .glb-mallin kerran välimuistiin ja palauttaa siitä uuden kloonin */
 export function loadModelClone(relativePath: string): Promise<THREE.Group> {
   const cached = templateCache.get(relativePath);
   if (cached) {
@@ -47,10 +39,10 @@ export function loadModelClone(relativePath: string): Promise<THREE.Group> {
         (gltf) => {
           const root = gltf.scene;
           root.traverse((obj) => {
-            if ((obj as THREE.Mesh).isMesh) {
-              const mesh = obj as THREE.Mesh;
-              mesh.castShadow = true;
-              mesh.receiveShadow = true;
+            if (obj instanceof THREE.Mesh) {
+              obj.castShadow = true;
+              obj.receiveShadow = true;
+              obj.userData.sharedAsset = true;
             }
           });
 
@@ -58,7 +50,7 @@ export function loadModelClone(relativePath: string): Promise<THREE.Group> {
           const size = new THREE.Vector3();
           box.getSize(size);
           console.info(
-            `[ModelCache] Ladattu ${relativePath} | koko=(${size.x.toFixed(2)}, ${size.y.toFixed(2)}, ${size.z.toFixed(2)}) minY=${box.min.y.toFixed(3)}`
+            `[ModelCache] Loaded ${relativePath} | size=(${size.x.toFixed(2)}, ${size.y.toFixed(2)}, ${size.z.toFixed(2)}) minY=${box.min.y.toFixed(3)}`
           );
 
           templateCache.set(relativePath, root);
@@ -68,7 +60,7 @@ export function loadModelClone(relativePath: string): Promise<THREE.Group> {
         undefined,
         (err) => {
           pendingLoads.delete(relativePath);
-          console.warn(`[ModelCache] Virhe ladattaessa ${url}:`, err);
+          console.warn(`[ModelCache] Failed to load ${url}:`, err);
           reject(err);
         }
       );
@@ -79,7 +71,6 @@ export function loadModelClone(relativePath: string): Promise<THREE.Group> {
   return promise.then((tpl) => tpl.clone(true));
 }
 
-/** Sovittaa kloonatun mallin tontin kokoon (esim. 3x3 tai 2x2) */
 export function fitModelToFootprint(model: THREE.Group, opts: FitModelOptions = {}): THREE.Group {
   const wrapper = new THREE.Group();
   wrapper.add(model);
