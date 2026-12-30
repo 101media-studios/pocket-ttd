@@ -102,7 +102,6 @@ export function handleMapTap(
   if (s.toolMode === 'road') {
     if (!s.terrainGrid.isValidTile(tx, ty)) return;
 
-    // Snap door-to-door taps on road depots / freight bays to the tile right outside the door
     let roadTx = tx;
     let roadTy = ty;
     const tappedRoadDepot = s.roadDepotGrid.getDepotAt(tx, ty);
@@ -240,6 +239,7 @@ export function handleMapTap(
   s.selectedTile = { tx, ty };
   const tappedDepot = s.stationGrid.getDepotAt(tx, ty) ?? null;
   const tappedRoadDepot = s.roadDepotGrid.getDepotAt(tx, ty) ?? null;
+  const tappedRoadStop = s.roadStopGrid.getStopAt(tx, ty) ?? null;
   const tappedStation = s.stationGrid.getStationAt(tx, ty) ?? null;
   const tappedIndustry = s.industrySystem.getIndustryAt(tx, ty) ?? null;
   const tappedHouse = s.townSystem.getHouseAt(tx, ty);
@@ -258,6 +258,10 @@ export function handleMapTap(
   } else if (tappedRoadDepot) {
     clearPendingAll(s);
     s.selectedRoadDepot = tappedRoadDepot;
+  } else if (tappedRoadStop) {
+    clearPendingAll(s);
+    s.selectedRoadStop = tappedRoadStop;
+    s.lastStationWaiting = -1;
   } else if (tappedStation) {
     clearPendingAll(s);
     s.selectedStation = tappedStation;
@@ -271,6 +275,7 @@ export function handleMapTap(
   } else {
     s.selectedDepot = null;
     s.selectedRoadDepot = null;
+    s.selectedRoadStop = null;
     s.selectedStation = null;
     s.selectedIndustry = null;
     s.selectedTown = null;
