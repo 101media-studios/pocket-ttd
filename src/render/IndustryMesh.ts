@@ -70,8 +70,11 @@ export class IndustryMesh {
       const fitOpts = {
         targetWidth: ind.width,
         targetDepth: ind.height,
-        authoredTiles: def.modelAuthoredTiles ?? 3,
+        authoredTiles: def.modelAuthoredTiles,
+        authoredWidth: def.modelAuthoredWidth,
+        authoredDepth: def.modelAuthoredDepth,
         scaleMultiplier: def.modelScale ?? 1,
+        rotationDeg: def.modelRotationDeg ?? 0,
         autoCenterXZ: false,
         autoGroundY: false
       };
@@ -119,7 +122,6 @@ export class IndustryMesh {
 
     switch (def.visualKind) {
       case 'forest_camp': {
-        // Forester cabin + stacked log piles + perimeter pines
         const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.42, 0.7), accentMat);
         cabin.position.set(-0.7, 0.25, -0.6);
         visual.add(cabin);
@@ -150,7 +152,6 @@ export class IndustryMesh {
       }
 
       case 'sawmill': {
-        // Main wooden mill hall + pitched roof + tall brick chimney + lumber stacks
         const hall = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.55, 1.15), primaryMat);
         hall.position.set(-0.45, 0.32, 0);
         visual.add(hall);
@@ -176,7 +177,6 @@ export class IndustryMesh {
       }
 
       case 'coal_mine': {
-        // Headframe tower + hoist house + dark coal heap
         const hoist = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.52, 0.95), accentMat);
         hoist.position.set(-0.7, 0.3, 0);
         visual.add(hoist);
@@ -192,7 +192,6 @@ export class IndustryMesh {
       }
 
       case 'power_plant': {
-        // Red-brick turbine hall + twin smokestacks + coal bunker
         const hall = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.78, 1.5), primaryMat);
         hall.position.set(-0.35, 0.43, -0.2);
         visual.add(hall);
