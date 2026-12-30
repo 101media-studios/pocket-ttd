@@ -25,6 +25,11 @@ import type {
 import type { RoadDepot } from '../core/road/RoadDepotGrid';
 import type { RoadGrid } from '../core/road/RoadGrid';
 import type { RoadPlan } from '../core/road/RoadPlanner';
+import type {
+  RoadStop,
+  RoadStopGrid,
+  RoadStopKind
+} from '../core/road/RoadStopGrid';
 import type { RoadVehicleSystem } from '../core/vehicles/RoadVehicleSystem';
 import type { TrainSystem } from '../core/vehicles/TrainSystem';
 import type { DemolishPlan } from '../core/world/DemolishSystem';
@@ -41,6 +46,7 @@ import {
 import { renderFinanceSheetHtml } from './FinanceModal';
 import { renderFleetSheetHtml } from './FleetModal';
 import { renderRoadDepotSheetHtml } from './RoadDepotModal';
+import { renderRoadVehicleSheetHtml } from './RoadVehicleModal';
 import { renderTrainSheetHtml } from './TrainModal';
 
 export type ToolMode =
@@ -52,6 +58,7 @@ export type ToolMode =
   | 'tunnel'
   | 'road'
   | 'road_depot'
+  | 'road_stop'
   | 'road_tunnel'
   | 'crossing_light'
   | 'town_build'
@@ -68,6 +75,7 @@ export interface HudRenderContext {
   gridActive: boolean;
   buildAxis: BuildingAxis;
   depotDir: DepotDir;
+  roadStopKind: RoadStopKind;
   signalModeIndex: number;
   stationLength: number;
   railMenuOpen: boolean;
@@ -81,6 +89,7 @@ export interface HudRenderContext {
   treeSystem: TreeSystem;
   railGrid: RailGrid;
   roadGrid: RoadGrid;
+  roadStopGrid: RoadStopGrid;
   tunnelGrid: TunnelGrid;
   stationGrid: StationGrid;
   signalGrid: SignalGrid;
@@ -99,6 +108,9 @@ export interface HudRenderContext {
   selectedTrainId: number | null;
   orderPickMode: boolean;
   trainNotice: string | null;
+  roadVehicleModalOpen: boolean;
+  selectedRoadVehicleId: number | null;
+  roadOrderPickMode: boolean;
   financeModalOpen: boolean;
   selectedIndustry: IndustryInstance | null;
   selectedStation: Station | null;
@@ -119,6 +131,7 @@ export interface HudRenderContext {
   pendingStationPlan: StationPlan | null;
   pendingDepotValid: boolean;
   pendingRoadDepotValid: boolean;
+  pendingRoadStopValid: boolean;
   pendingSignalPlan: SignalPlan | null;
   pendingTunnelPlan: TunnelPlan | null;
   pendingCrossingLight: {
@@ -132,6 +145,7 @@ export interface HudRenderContext {
   pendingSignalDemolish: Signal | null;
   pendingTunnelDemolish: TunnelSpan | null;
   pendingRoadDepotDemolish: RoadDepot | null;
+  pendingRoadStopDemolish: RoadStop | null;
   pendingCrossingLightDemolish: { tx: number; ty: number } | null;
   pendingRoadDemolish: { tx: number; ty: number } | null;
 }
@@ -164,7 +178,10 @@ export function buildHudHtml(c: HudRenderContext): string {
   let canConfirm = false;
   let confirmLabel = `✓ ${t('hud.build')}`;
 
-  if (c.trainModalOpen && c.orderPickMode) {
+  if (
+    (c.trainModalOpen && c.orderPickMode) ||
+    (c.roadVehicleModalOpen && c.roadOrderPickMode)
+  ) {
     badgeClass = 'tile-badge cost';
     badgeText = `🎯 ${t('orders.pickingHint')}`;
   } else if (c.toolMode === 'town_build' && c.pendingTownStructPlan) {
@@ -226,6 +243,20 @@ export function buildHudHtml(c: HudRenderContext): string {
       canConfirm = true;
       badgeClass = 'tile-badge cost';
       badgeText = `🏭 ${t('roads.depot')} (${c.depotDir}) · ${formatCurrency(ECONOMY.road.depot)}`;
+    }
+  } else if (c.toolMode === 'road_stop' && c.pendingBuildTile) {
+    showConfirmBar = true;
+    const stopLabel = c.roadStopKind === 'bus_stop' ? '🚌' : '📦';
+    if (!c.pendingRoadStopValid) {
+      badgeClass = 'tile-badge error';
+      badgeText = t('hud.blockedFlat');
+    } else if (!c.finance.canAfford(ECONOMY.road.stationTile)) {
+      badgeClass = 'tile-badge error';
+      badgeText = `${formatCurrency(ECONOMY.road.stationTile)} · ${t('hud.notEnoughCash')}`;
+    } else {
+      canConfirm = true;
+      badgeClass = 'tile-badge cost';
+      badgeText = `🚏 ${stopLabel} ${t('tools.station')} · ${formatCurrency(ECONOMY.road.stationTile)}`;
     }
   } else if (c.toolMode === 'crossing_light') {
     if (c.pendingCrossingLight) {
@@ -345,6 +376,17 @@ export function buildHudHtml(c: HudRenderContext): string {
       canConfirm = true;
       badgeClass = 'tile-badge cost';
       badgeText = `💣 ${t('signals.demolishSignal')} · ${formatCurrency(ECONOMY.demolish.signal)}`;
+    }
+  } else if (c.toolMode === 'demolish' && c.pendingRoadStopDemolish) {
+    showConfirmBar = true;
+    confirmLabel = `💣 ${t('hud.demolish')}`;
+    if (!c.finance.canAfford(ECONOMY.demolish.station)) {
+      badgeClass = 'tile-badge error';
+      badgeText = `${formatCurrency(ECONOMY.demolish.station)} · ${t('hud.notEnoughCash')}`;
+    } else {
+      canConfirm = true;
+      badgeClass = 'tile-badge cost';
+      badgeText = `💣 ${c.pendingRoadStopDemolish.name} · ${formatCurrency(ECONOMY.demolish.station)}`;
     }
   } else if (c.toolMode === 'demolish' && c.pendingRoadDepotDemolish) {
     showConfirmBar = true;
@@ -475,6 +517,7 @@ export function buildHudHtml(c: HudRenderContext): string {
     !c.selectedRoadDepot &&
     !c.fleetModalOpen &&
     !c.trainModalOpen &&
+    !c.roadVehicleModalOpen &&
     !c.financeModalOpen &&
     !c.selectedIndustry &&
     !c.selectedStation &&
@@ -485,6 +528,7 @@ export function buildHudHtml(c: HudRenderContext): string {
     const { tx, ty } = c.selectedTile;
     const inspectedPortal = c.tunnelGrid.getPortalAt(tx, ty);
     const inspectedSignal = c.signalGrid.getSignalAt(tx, ty);
+    const inspectedStop = c.roadStopGrid.getStopAt(tx, ty);
     if (inspectedPortal) {
       const len = c.tunnelGrid.getSpanLength(inspectedPortal.tunnel);
       const key =
@@ -493,6 +537,9 @@ export function buildHudHtml(c: HudRenderContext): string {
           : 'tunnels.inspectInfo';
       badgeClass = 'tile-badge';
       badgeText = `🚇 ${t(key, { len, h: inspectedPortal.tunnel.elevation })}`;
+    } else if (inspectedStop) {
+      badgeClass = 'tile-badge';
+      badgeText = `🚏 ${inspectedStop.name}`;
     } else if (c.roadGrid.isLevelCrossing(tx, ty, c.railGrid)) {
       const lightsText = c.roadGrid.hasCrossingLight(tx, ty)
         ? t('roads.lightsInstalled')
@@ -535,23 +582,35 @@ export function buildHudHtml(c: HudRenderContext): string {
     c.toolMode === 'station' ||
     c.toolMode === 'depot' ||
     c.toolMode === 'road_depot' ||
+    c.toolMode === 'road_stop' ||
     c.toolMode === 'signal';
   const showLenBtn = c.toolMode === 'station';
   const axisLabel =
     c.toolMode === 'depot' || c.toolMode === 'road_depot'
       ? c.depotDir
-      : c.toolMode === 'signal'
-        ? formatSignalModeButtonLabel(
-            SIGNAL_MODES[c.signalModeIndex],
-            c.pendingSignalPlan
-          )
-        : c.buildAxis.toUpperCase();
+      : c.toolMode === 'road_stop'
+        ? c.roadStopKind === 'bus_stop'
+          ? '🚌'
+          : '📦'
+        : c.toolMode === 'signal'
+          ? formatSignalModeButtonLabel(
+              SIGNAL_MODES[c.signalModeIndex],
+              c.pendingSignalPlan
+            )
+          : c.buildAxis.toUpperCase();
 
   const activeSelectedTrain =
     (c.selectedTrainId !== null
       ? c.trainSystem.getTrainById(c.selectedTrainId)
       : undefined) ??
     allTrains[0] ??
+    null;
+
+  const activeSelectedRoadVehicle =
+    (c.selectedRoadVehicleId !== null
+      ? c.roadVehicleSystem.getVehicleById(c.selectedRoadVehicleId)
+      : undefined) ??
+    allRoadVehicles[0] ??
     null;
 
   const depotSheetHtml =
@@ -599,6 +658,17 @@ export function buildHudHtml(c: HudRenderContext): string {
         })
       : '';
 
+  const roadVehicleSheetHtml =
+    c.toolMode === 'inspect' && c.roadVehicleModalOpen
+      ? renderRoadVehicleSheetHtml({
+          vehicles: allRoadVehicles,
+          selectedVehicle: activeSelectedRoadVehicle,
+          stations: c.stationGrid.getAllStations(),
+          stops: c.roadStopGrid.getAllStops(),
+          orderPickMode: c.roadOrderPickMode
+        })
+      : '';
+
   const financeSheetHtml =
     c.toolMode === 'inspect' && c.financeModalOpen
       ? renderFinanceSheetHtml(c.finance)
@@ -630,7 +700,7 @@ export function buildHudHtml(c: HudRenderContext): string {
         <span>${formatGameDate(c.currentYear, c.currentMonth)}</span>
         <button id="btn-speed" class="hud-btn" style="min-height:32px;padding:0 10px;">${speedLabel}</button>
       </div>
-      <button id="btn-fleet" class="hud-btn ${c.fleetModalOpen || c.trainModalOpen ? 'active' : ''}">🚦 ${totalFleetCount}</button>
+      <button id="btn-fleet" class="hud-btn ${c.fleetModalOpen || c.trainModalOpen || c.roadVehicleModalOpen ? 'active' : ''}">🚦 ${totalFleetCount}</button>
       <button id="btn-lang" class="hud-btn">${locale.toUpperCase()}</button>
     </div>
 
@@ -646,6 +716,7 @@ export function buildHudHtml(c: HudRenderContext): string {
       ${roadDepotSheetHtml}
       ${fleetSheetHtml}
       ${trainSheetHtml}
+      ${roadVehicleSheetHtml}
       ${financeSheetHtml}
       ${entitySheetHtml}
       <div class="${badgeClass}">${badgeText}</div>
@@ -678,6 +749,7 @@ export function buildHudHtml(c: HudRenderContext): string {
         c.roadMenuOpen
           ? `<div class="hud-row">
               <button id="btn-road" class="hud-btn ${c.toolMode === 'road' ? 'active' : ''}">🛣 ${t('tools.road')}</button>
+              <button id="btn-road-stop" class="hud-btn ${c.toolMode === 'road_stop' ? 'active' : ''}">🚏 ${t('tools.station')}</button>
               <button id="btn-road-depot" class="hud-btn ${c.toolMode === 'road_depot' ? 'active' : ''}">🏭 ${t('tools.depot')}</button>
               <button id="btn-road-tunnel" class="hud-btn ${c.toolMode === 'road_tunnel' ? 'active' : ''}">🚇 ${t('tools.tunnel')}</button>
               <button id="btn-crossing-light" class="hud-btn ${c.toolMode === 'crossing_light' ? 'active' : ''}">🚨 ${t('tools.crossingLight')}</button>
