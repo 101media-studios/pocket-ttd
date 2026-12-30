@@ -3,20 +3,40 @@ import {
   getTownStructureEconomy
 } from '../../data/economy';
 import {
-  getHouseTierDef,
+  getEligibleHouseDefs,
+  getHouseDef,
   getPlayerTownStructureDef,
-  TOWN_NAMES
+  TOWN_NAMES,
+  type HouseZone,
+  type TownHouseDef
 } from '../../data/towns';
 import { getMapScaleBalance, WORLD_GEN } from '../../data/worldGen';
+import {
+  ROAD_E,
+  ROAD_N,
+  ROAD_S,
+  ROAD_W,
+  type RoadGrid
+} from '../road/RoadGrid';
 import { TerrainGrid } from '../world/TerrainGrid';
 import { TreeSystem } from '../world/TreeSystem';
+
+export type HouseFacing = 0 | 1 | 2 | 3;
 
 export interface TownHouse {
   id: number;
   townId: number;
+  defId: string;
   tx: number;
   ty: number;
+  /** Placed footprint width along X */
+  width: number;
+  /** Placed footprint height along Y */
+  height: number;
+  /** Quarter-turn orientation (0 = South/+Z, 1 = East/+X, 2 = North/-Z, 3 = West/-X) */
+  facing: HouseFacing;
   elevation: number;
+  /** Legacy numeric tier kept for compatibility (1..3) */
   tier: number;
 }
 
@@ -52,6 +72,11 @@ export interface TownStructurePlan {
   cost: number;
 }
 
+interface TownStreetPlan {
+  xs: Set<number>;
+  ys: Set<number>;
+}
+
 function hashRand(seed: number, step: number): number {
   let n = Math.imul(seed ^ 0x517cc1b7, 2246822519) + Math.imul(step, 3266489917);
   n = (n ^ (n >>> 15)) | 0;
@@ -59,10 +84,60 @@ function hashRand(seed: number, step: number): number {
   return ((n ^ (n >>> 13)) >>> 0) / 4294967296;
 }
 
+function pickWeightedDef(defs: readonly TownHouseDef[], roll: number): TownHouseDef {
+  let total = 0;
+  for (const d of defs) total += d.weight;
+  let target = roll * total;
+  for (const d of defs) {
+    target -= d.weight;
+    if (target <= 0) return d;
+  }
+  return defs[defs.length - 1];
+}
+
+/**
+ * Generates deterministic per-town street coordinates along X and Y relative to (centerX, centerY).
+ * One axis allows block spans of 1..3 tiles (never two 1s in a row) while the perpendicular axis
+ * uses spans of 2..3 tiles, guaranteeing every city block is between 1x2 (min) and 3x3 (max).
+ */
+function buildTownStreetPlan(townId: number, seed: number, maxExtent: number): TownStreetPlan {
+  const xs = new Set<number>([0]);
+  const ys = new Set<number>([0]);
+
+  const fillAxis = (target: Set<number>, allowNarrow: boolean, axisSeed: number): void => {
+    let step = 1;
+    for (const sign of [1, -1] as const) {
+      let pos = 0;
+      let prevWasOne = false;
+      while (Math.abs(pos) <= maxExtent) {
+        const roll = hashRand(axisSeed, step++);
+        let span: number;
+        if (allowNarrow && !prevWasOne) {
+          span = roll < 0.22 ? 1 : roll < 0.68 ? 2 : 3;
+        } else {
+          span = roll < 0.58 ? 2 : 3;
+        }
+        prevWasOne = span === 1;
+        pos += sign * (span + 1);
+        if (Math.abs(pos) <= maxExtent + 2) {
+          target.add(pos);
+        }
+      }
+    }
+  };
+
+  const narrowOnX = hashRand(seed + townId * 97, 1) < 0.5;
+  fillAxis(xs, narrowOnX, seed + townId * 131 + 17);
+  fillAxis(ys, !narrowOnX, seed + townId * 193 + 53);
+
+  return { xs, ys };
+}
+
 export class TownSystem {
   public readonly width: number;
   public readonly height: number;
   private readonly towns = new Map<number, Town>();
+  private readonly streetPlans = new Map<number, TownStreetPlan>();
   private readonly houses = new Map<number, TownHouse>();
   private readonly playerStructures = new Map<number, PlacedTownStructure>();
   private readonly tileToHouse: Int32Array;
@@ -144,7 +219,8 @@ export class TownSystem {
     trees: TreeSystem,
     seed: number,
     year: number,
-    isBlockedTile?: (tx: number, ty: number) => boolean
+    isBlockedTile?: (tx: number, ty: number) => boolean,
+    roadGrid?: RoadGrid
   ): void {
     this.clear();
 
@@ -159,7 +235,7 @@ export class TownSystem {
       const cx = cfg.borderMargin + Math.floor(hashRand(seed, step++) * spanX);
       const cy = cfg.borderMargin + Math.floor(hashRand(seed, step++) * spanY);
 
-      if (!this.canPlaceBuildingTile(cx, cy, terrain, isBlockedTile)) continue;
+      if (!this.canPlaceBuildingTile(cx, cy, terrain, isBlockedTile, roadGrid)) continue;
       const elev = terrain.getTileMinHeight(cx, cy);
       if (elev < cfg.minCenterElevation || elev > cfg.maxCenterElevation) continue;
 
@@ -189,41 +265,142 @@ export class TownSystem {
       };
       this.towns.set(id, town);
 
-      // Pick town size tier (first town is always a larger regional hub)
+      const streetPlan = buildTownStreetPlan(id, seed, cfg.maxGrowthRadius);
+      this.streetPlans.set(id, streetPlan);
+
       const sizeRoll = id === 1 ? 0 : hashRand(seed, step++);
-      const range =
-        sizeRoll < cfg.largeCityChance
-          ? cfg.largeCityHouses
-          : sizeRoll < cfg.largeCityChance + cfg.mediumTownChance
-            ? cfg.mediumTownHouses
-            : cfg.smallTownHouses;
+      const isLarge = sizeRoll < cfg.largeCityChance;
+      const isMedium = !isLarge && sizeRoll < cfg.largeCityChance + cfg.mediumTownChance;
+      const range = isLarge
+        ? cfg.largeCityHouses
+        : isMedium
+          ? cfg.mediumTownHouses
+          : cfg.smallTownHouses;
 
       const houseTarget =
         range.min + Math.floor(hashRand(seed, step++) * (range.max - range.min + 1));
 
-      this.placeHouse(id, cx, cy, year >= 1930 ? 2 : 1, terrain, trees);
+      // 1. Build initial variable-block TTD street network (blocks 1x2 .. 3x3)
+      const gridRadius = isLarge ? 6 : isMedium ? 5 : 4;
+      if (roadGrid) {
+        this.generateInitialRoadGrid(
+          cx,
+          cy,
+          gridRadius,
+          streetPlan,
+          terrain,
+          trees,
+          roadGrid,
+          isBlockedTile
+        );
+      }
 
-      let placed = 1;
+      // 2. Place a central landmark next to the center intersection
+      const landmarks = getEligibleHouseDefs(year, 'landmark');
+      let placed = 0;
+      if (landmarks.length > 0) {
+        const primaryLandmark = pickWeightedDef(landmarks, hashRand(seed, step++));
+        for (const [ox, oy] of [
+          [1, 1],
+          [-1, 1],
+          [1, -1],
+          [-1, -1],
+          [0, 0]
+        ]) {
+          if (
+            this.tryPlaceHouseNearTile(
+              id,
+              cx + ox,
+              cy + oy,
+              primaryLandmark,
+              false,
+              hashRand(seed, step++),
+              terrain,
+              trees,
+              roadGrid,
+              isBlockedTile
+            )
+          ) {
+            placed++;
+            break;
+          }
+        }
+      }
+
+      // 3. Populate buildings along streets from downtown core outward
       for (let r = 1; r <= cfg.initialSpreadRadius && placed < houseTarget; r++) {
         for (let dy = -r; dy <= r && placed < houseTarget; dy++) {
           for (let dx = -r; dx <= r && placed < houseTarget; dx++) {
             if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
-            // Denser core, organic outer outskirts
-            const fillChance = r <= 2 ? 0.78 : r <= 4 ? 0.52 : 0.32;
-            if (hashRand(seed, step++) > fillChance) continue;
 
             const hx = cx + dx;
             const hy = cy + dy;
-            if (this.canPlaceBuildingTile(hx, hy, terrain, isBlockedTile)) {
-              const isDowntown = r <= 2;
-              const tier =
-                year >= 1930 &&
-                isDowntown &&
-                hashRand(seed, step++) < cfg.downtownTier2Chance
-                  ? 2
-                  : 1;
-              this.placeHouse(id, hx, hy, tier, terrain, trees);
+            if (roadGrid && !this.isAdjacentToRoad(hx, hy, roadGrid)) continue;
+            if (!this.canPlaceBuildingTile(hx, hy, terrain, isBlockedTile, roadGrid)) continue;
+
+            const fillChance = r <= 2 ? 0.85 : r <= 4 ? 0.65 : 0.45;
+            if (hashRand(seed, step++) > fillChance) continue;
+
+            const zone: HouseZone = r <= 2 ? 'core' : r <= 4 ? 'mid' : 'outer';
+            const defs = getEligibleHouseDefs(year, zone);
+            if (defs.length === 0) continue;
+
+            const chosen = pickWeightedDef(defs, hashRand(seed, step++));
+            const rotate = hashRand(seed, step++) < 0.5;
+            const facingRoll = hashRand(seed, step++);
+
+            const didPlace =
+              this.tryPlaceHouseNearTile(
+                id,
+                hx,
+                hy,
+                chosen,
+                rotate,
+                facingRoll,
+                terrain,
+                trees,
+                roadGrid,
+                isBlockedTile
+              ) ||
+              (chosen.width !== chosen.height &&
+                this.tryPlaceHouseNearTile(
+                  id,
+                  hx,
+                  hy,
+                  chosen,
+                  !rotate,
+                  facingRoll,
+                  terrain,
+                  trees,
+                  roadGrid,
+                  isBlockedTile
+                ));
+
+            if (didPlace) {
               placed++;
+            } else if (chosen.width > 1 || chosen.height > 1) {
+              const fallback1x1 = getEligibleHouseDefs(year, r <= 3 ? 'mid' : 'outer').filter(
+                (d) => d.width === 1 && d.height === 1
+              );
+              if (fallback1x1.length > 0) {
+                const small = pickWeightedDef(fallback1x1, hashRand(seed, step++));
+                if (
+                  this.tryPlaceHouseDef(
+                    id,
+                    hx,
+                    hy,
+                    small,
+                    false,
+                    hashRand(seed, step++),
+                    terrain,
+                    trees,
+                    roadGrid,
+                    isBlockedTile
+                  )
+                ) {
+                  placed++;
+                }
+              }
             }
           }
         }
@@ -313,8 +490,14 @@ export class TownSystem {
     const house = this.houses.get(houseId);
     if (!house) return false;
     this.houses.delete(houseId);
-    if (this.isValid(house.tx, house.ty)) {
-      this.tileToHouse[house.ty * this.width + house.tx] = 0;
+    for (let dy = 0; dy < house.height; dy++) {
+      for (let dx = 0; dx < house.width; dx++) {
+        const tx = house.tx + dx;
+        const ty = house.ty + dy;
+        if (this.isValid(tx, ty)) {
+          this.tileToHouse[ty * this.width + tx] = 0;
+        }
+      }
     }
     this.recomputeTownStats(house.townId);
     return true;
@@ -336,7 +519,9 @@ export class TownSystem {
     seed: number,
     terrain: TerrainGrid,
     trees: TreeSystem,
-    isBlockedTile?: (tx: number, ty: number) => boolean
+    isBlockedTile?: (tx: number, ty: number) => boolean,
+    roadGrid?: RoadGrid,
+    isRoadStopAt?: (tx: number, ty: number) => boolean
   ): boolean {
     let geometryChanged = false;
     let step = 1;
@@ -352,7 +537,18 @@ export class TownSystem {
       const chance = Math.min(0.75, (ECONOMY.towns.baseMonthlyPopGrowth + bonusGrowth) * 0.045);
 
       if (growthRoll < chance) {
-        if (this.tryExpandTown(town, year, seed + step, terrain, trees, isBlockedTile)) {
+        if (
+          this.tryExpandTown(
+            town,
+            year,
+            seed + step,
+            terrain,
+            trees,
+            isBlockedTile,
+            roadGrid,
+            isRoadStopAt
+          )
+        ) {
           geometryChanged = true;
         }
       }
@@ -372,6 +568,7 @@ export class TownSystem {
 
   public clear(): void {
     this.towns.clear();
+    this.streetPlans.clear();
     this.houses.clear();
     this.playerStructures.clear();
     this.tileToHouse.fill(0);
@@ -381,40 +578,336 @@ export class TownSystem {
     this.nextStructId = 1;
   }
 
+  private isOnStreetPlan(town: Town, tx: number, ty: number): boolean {
+    const plan = this.streetPlans.get(town.id);
+    const dx = tx - town.centerX;
+    const dy = ty - town.centerY;
+    if (!plan) {
+      return Math.abs(dx) % 3 === 0 || Math.abs(dy) % 3 === 0;
+    }
+    return plan.xs.has(dx) || plan.ys.has(dy);
+  }
+
+  private generateInitialRoadGrid(
+    cx: number,
+    cy: number,
+    radius: number,
+    streetPlan: TownStreetPlan,
+    terrain: TerrainGrid,
+    trees: TreeSystem,
+    roadGrid: RoadGrid,
+    isBlockedTile?: (tx: number, ty: number) => boolean
+  ): void {
+    const canRoad = (tx: number, ty: number): boolean => {
+      if (!terrain.isValidTile(tx, ty)) return false;
+      if (terrain.isWaterTile(tx, ty)) return false;
+      if (terrain.getSlopeMask(tx, ty) !== 0) return false;
+      if (this.hasTownBuildingAt(tx, ty)) return false;
+      if (isBlockedTile?.(tx, ty)) return false;
+      return true;
+    };
+
+    const candidateSet = new Set<number>();
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        if (!streetPlan.xs.has(dx) && !streetPlan.ys.has(dy)) continue;
+
+        const tx = cx + dx;
+        const ty = cy + dy;
+        if (!canRoad(tx, ty)) continue;
+        candidateSet.add(ty * this.width + tx);
+      }
+    }
+
+    // BFS from center (cx, cy) so slopes/rivers never leave disconnected street islands
+    const startKey = cy * this.width + cx;
+    if (!candidateSet.has(startKey)) return;
+
+    const connected = new Set<number>([startKey]);
+    const queue: Array<[number, number]> = [[cx, cy]];
+    let head = 0;
+    while (head < queue.length) {
+      const [x, y] = queue[head++];
+      for (const [ox, oy] of [
+        [0, -1],
+        [1, 0],
+        [0, 1],
+        [-1, 0]
+      ]) {
+        const nx = x + ox;
+        const ny = y + oy;
+        if (!this.isValid(nx, ny)) continue;
+        const nKey = ny * this.width + nx;
+        if (candidateSet.has(nKey) && !connected.has(nKey)) {
+          connected.add(nKey);
+          queue.push([nx, ny]);
+        }
+      }
+    }
+
+    if (connected.size <= 1) return;
+
+    for (const [tx, ty] of queue) {
+      let mask = 0;
+      if (ty > 0 && connected.has((ty - 1) * this.width + tx)) mask |= ROAD_N;
+      if (ty + 1 < this.height && connected.has((ty + 1) * this.width + tx)) mask |= ROAD_S;
+      if (tx + 1 < this.width && connected.has(ty * this.width + (tx + 1))) mask |= ROAD_E;
+      if (tx > 0 && connected.has(ty * this.width + (tx - 1))) mask |= ROAD_W;
+      if (mask === 0) continue;
+
+      roadGrid.addRoad(tx, ty, mask);
+      trees.clearTile(tx, ty);
+    }
+  }
+
+  private tryExtendTownRoad(
+    town: Town,
+    seed: number,
+    terrain: TerrainGrid,
+    trees: TreeSystem,
+    roadGrid: RoadGrid,
+    isBlockedTile?: (tx: number, ty: number) => boolean,
+    isRoadStopAt?: (tx: number, ty: number) => boolean
+  ): boolean {
+    const maxR = WORLD_GEN.towns.maxGrowthRadius - 1;
+    const dirs: ReadonlyArray<[number, number, number, number]> = [
+      [0, -1, ROAD_N, ROAD_S],
+      [1, 0, ROAD_E, ROAD_W],
+      [0, 1, ROAD_S, ROAD_N],
+      [-1, 0, ROAD_W, ROAD_E]
+    ];
+
+    for (let attempt = 0; attempt < 32; attempt++) {
+      const dx = Math.floor(hashRand(seed, attempt * 3 + 1) * (maxR * 2 + 1)) - maxR;
+      const dy = Math.floor(hashRand(seed, attempt * 3 + 2) * (maxR * 2 + 1)) - maxR;
+      const tx = town.centerX + dx;
+      const ty = town.centerY + dy;
+      if (!roadGrid.hasRoad(tx, ty)) continue;
+      if (isRoadStopAt?.(tx, ty)) continue;
+
+      const [ox, oy, bitOut, bitIn] = dirs[Math.floor(hashRand(seed, attempt * 3 + 3) * 4)];
+      const nx = tx + ox;
+      const ny = ty + oy;
+      if (
+        Math.abs(nx - town.centerX) > maxR ||
+        Math.abs(ny - town.centerY) > maxR
+      ) {
+        continue;
+      }
+      if (!this.isOnStreetPlan(town, nx, ny)) continue;
+
+      if (!terrain.isValidTile(nx, ny) || terrain.isWaterTile(nx, ny)) continue;
+      if (terrain.getSlopeMask(nx, ny) !== 0) continue;
+      if (roadGrid.hasRoad(nx, ny) || this.hasTownBuildingAt(nx, ny)) continue;
+      if (isBlockedTile?.(nx, ny)) continue;
+
+      roadGrid.addRoad(tx, ty, bitOut);
+      let newMask = bitIn;
+
+      // Connect cleanly to any other adjacent planned town road tile to close blocks
+      for (const [cx, cy, nOut, nIn] of dirs) {
+        const ax = nx + cx;
+        const ay = ny + cy;
+        if (ax === tx && ay === ty) continue;
+        if (!roadGrid.hasRoad(ax, ay)) continue;
+        if (isRoadStopAt?.(ax, ay)) continue;
+        if (!this.isOnStreetPlan(town, ax, ay)) continue;
+        if (!terrain.isValidTile(ax, ay) || terrain.getSlopeMask(ax, ay) !== 0) continue;
+        roadGrid.addRoad(ax, ay, nIn);
+        newMask |= nOut;
+      }
+
+      roadGrid.addRoad(nx, ny, newMask);
+      trees.clearTile(nx, ny);
+      return true;
+    }
+
+    return false;
+  }
+
+  private isAdjacentToRoad(tx: number, ty: number, roadGrid: RoadGrid): boolean {
+    return (
+      roadGrid.hasRoad(tx - 1, ty) ||
+      roadGrid.hasRoad(tx + 1, ty) ||
+      roadGrid.hasRoad(tx, ty - 1) ||
+      roadGrid.hasRoad(tx, ty + 1)
+    );
+  }
+
+  private computeHouseFacing(
+    tx: number,
+    ty: number,
+    w: number,
+    h: number,
+    def: TownHouseDef,
+    roadGrid: RoadGrid | undefined,
+    fallbackRoll: number
+  ): HouseFacing {
+    const countSouth = (): number => {
+      if (!roadGrid) return 0;
+      let c = 0;
+      for (let dx = 0; dx < w; dx++) if (roadGrid.hasRoad(tx + dx, ty + h)) c++;
+      return c;
+    };
+    const countNorth = (): number => {
+      if (!roadGrid) return 0;
+      let c = 0;
+      for (let dx = 0; dx < w; dx++) if (roadGrid.hasRoad(tx + dx, ty - 1)) c++;
+      return c;
+    };
+    const countEast = (): number => {
+      if (!roadGrid) return 0;
+      let c = 0;
+      for (let dy = 0; dy < h; dy++) if (roadGrid.hasRoad(tx + w, ty + dy)) c++;
+      return c;
+    };
+    const countWest = (): number => {
+      if (!roadGrid) return 0;
+      let c = 0;
+      for (let dy = 0; dy < h; dy++) if (roadGrid.hasRoad(tx - 1, ty + dy)) c++;
+      return c;
+    };
+
+    const isSquare = def.width === def.height;
+    if (isSquare) {
+      const scores: ReadonlyArray<[HouseFacing, number]> = [
+        [0, countSouth()],
+        [1, countEast()],
+        [2, countNorth()],
+        [3, countWest()]
+      ];
+      let bestScore = 0;
+      for (const [, sc] of scores) if (sc > bestScore) bestScore = sc;
+      if (bestScore === 0) {
+        return (Math.floor(fallbackRoll * 4) % 4) as HouseFacing;
+      }
+      const best = scores.filter(([, sc]) => sc === bestScore);
+      return best[Math.floor(fallbackRoll * best.length) % best.length][0];
+    }
+
+    const rotated = w === def.height && h === def.width;
+    if (!rotated) {
+      const s = countSouth();
+      const n = countNorth();
+      if (s > n) return 0;
+      if (n > s) return 2;
+      return fallbackRoll < 0.5 ? 0 : 2;
+    }
+
+    const e = countEast();
+    const we = countWest();
+    if (e > we) return 1;
+    if (we > e) return 3;
+    return fallbackRoll < 0.5 ? 1 : 3;
+  }
+
   private canPlaceBuildingTile(
     tx: number,
     ty: number,
     terrain: TerrainGrid,
-    isBlockedTile?: (tx: number, ty: number) => boolean
+    isBlockedTile?: (tx: number, ty: number) => boolean,
+    roadGrid?: RoadGrid
   ): boolean {
     if (!terrain.isValidTile(tx, ty)) return false;
     if (terrain.isWaterTile(tx, ty)) return false;
     if (terrain.getSlopeMask(tx, ty) !== 0) return false;
     if (this.hasTownBuildingAt(tx, ty)) return false;
+    if (roadGrid?.hasRoad(tx, ty)) return false;
     if (isBlockedTile?.(tx, ty)) return false;
     return true;
   }
 
-  private placeHouse(
+  private tryPlaceHouseNearTile(
     townId: number,
     tx: number,
     ty: number,
-    tier: number,
+    def: TownHouseDef,
+    rotate: boolean,
+    facingRoll: number,
     terrain: TerrainGrid,
-    trees: TreeSystem
-  ): TownHouse {
+    trees: TreeSystem,
+    roadGrid?: RoadGrid,
+    isBlockedTile?: (tx: number, ty: number) => boolean
+  ): TownHouse | null {
+    const w = rotate ? def.height : def.width;
+    const h = rotate ? def.width : def.height;
+    const offsets: Array<[number, number]> = [[0, 0]];
+    if (w > 1) offsets.push([-(w - 1), 0]);
+    if (h > 1) offsets.push([0, -(h - 1)]);
+    if (w > 1 && h > 1) offsets.push([-(w - 1), -(h - 1)]);
+
+    for (const [ox, oy] of offsets) {
+      const placed = this.tryPlaceHouseDef(
+        townId,
+        tx + ox,
+        ty + oy,
+        def,
+        rotate,
+        facingRoll,
+        terrain,
+        trees,
+        roadGrid,
+        isBlockedTile
+      );
+      if (placed) return placed;
+    }
+    return null;
+  }
+
+  private tryPlaceHouseDef(
+    townId: number,
+    tx: number,
+    ty: number,
+    def: TownHouseDef,
+    rotate: boolean,
+    facingRoll: number,
+    terrain: TerrainGrid,
+    trees: TreeSystem,
+    roadGrid?: RoadGrid,
+    isBlockedTile?: (tx: number, ty: number) => boolean
+  ): TownHouse | null {
+    const w = rotate ? def.height : def.width;
+    const h = rotate ? def.width : def.height;
+    const baseElev = terrain.isValidTile(tx, ty) ? terrain.getTileMinHeight(tx, ty) : -1;
+    if (baseElev < 0) return null;
+
+    for (let dy = 0; dy < h; dy++) {
+      for (let dx = 0; dx < w; dx++) {
+        const cx = tx + dx;
+        const cy = ty + dy;
+        if (!this.canPlaceBuildingTile(cx, cy, terrain, isBlockedTile, roadGrid)) {
+          return null;
+        }
+        if (terrain.getTileMinHeight(cx, cy) !== baseElev) {
+          return null;
+        }
+      }
+    }
+
+    const facing = this.computeHouseFacing(tx, ty, w, h, def, roadGrid, facingRoll);
     const id = this.nextHouseId++;
     const house: TownHouse = {
       id,
       townId,
+      defId: def.id,
       tx,
       ty,
-      elevation: terrain.getTileMinHeight(tx, ty),
-      tier
+      width: w,
+      height: h,
+      facing,
+      elevation: baseElev,
+      tier: Math.min(3, Math.max(1, def.stories))
     };
+
     this.houses.set(id, house);
-    this.tileToHouse[ty * this.width + tx] = id;
-    trees.clearTile(tx, ty);
+    for (let dy = 0; dy < h; dy++) {
+      for (let dx = 0; dx < w; dx++) {
+        const cx = tx + dx;
+        const cy = ty + dy;
+        this.tileToHouse[cy * this.width + cx] = id;
+        trees.clearTile(cx, cy);
+      }
+    }
     return house;
   }
 
@@ -424,20 +917,71 @@ export class TownSystem {
     seed: number,
     terrain: TerrainGrid,
     trees: TreeSystem,
-    isBlockedTile?: (tx: number, ty: number) => boolean
+    isBlockedTile?: (tx: number, ty: number) => boolean,
+    roadGrid?: RoadGrid,
+    isRoadStopAt?: (tx: number, ty: number) => boolean
   ): boolean {
     const maxR = WORLD_GEN.towns.maxGrowthRadius - 1;
-    for (let attempt = 0; attempt < 24; attempt++) {
-      const dx = Math.floor(hashRand(seed, attempt * 2 + 1) * (maxR * 2 + 1)) - maxR;
-      const dy = Math.floor(hashRand(seed, attempt * 2 + 2) * (maxR * 2 + 1)) - maxR;
+    for (let attempt = 0; attempt < 26; attempt++) {
+      const dx = Math.floor(hashRand(seed, attempt * 4 + 1) * (maxR * 2 + 1)) - maxR;
+      const dy = Math.floor(hashRand(seed, attempt * 4 + 2) * (maxR * 2 + 1)) - maxR;
       const tx = town.centerX + dx;
       const ty = town.centerY + dy;
 
-      if (this.canPlaceBuildingTile(tx, ty, terrain, isBlockedTile)) {
-        const tier = year >= 1975 ? 3 : year >= 1935 && Math.abs(dx) + Math.abs(dy) <= 3 ? 2 : 1;
-        this.placeHouse(town.id, tx, ty, tier, terrain, trees);
+      if (roadGrid && !this.isAdjacentToRoad(tx, ty, roadGrid)) continue;
+      if (!this.canPlaceBuildingTile(tx, ty, terrain, isBlockedTile, roadGrid)) continue;
+
+      const dist = Math.max(Math.abs(dx), Math.abs(dy));
+      const zone: HouseZone = dist <= 2 ? 'core' : dist <= 4 ? 'mid' : 'outer';
+      const defs = getEligibleHouseDefs(year, zone);
+      if (defs.length === 0) continue;
+
+      const chosen = pickWeightedDef(defs, hashRand(seed, attempt * 4 + 3));
+      const rotate = hashRand(seed, attempt * 4 + 4) < 0.5;
+      const facingRoll = hashRand(seed + 19, attempt * 4 + 1);
+
+      if (
+        this.tryPlaceHouseNearTile(
+          town.id,
+          tx,
+          ty,
+          chosen,
+          rotate,
+          facingRoll,
+          terrain,
+          trees,
+          roadGrid,
+          isBlockedTile
+        ) ||
+        (chosen.width !== chosen.height &&
+          this.tryPlaceHouseNearTile(
+            town.id,
+            tx,
+            ty,
+            chosen,
+            !rotate,
+            facingRoll,
+            terrain,
+            trees,
+            roadGrid,
+            isBlockedTile
+          ))
+      ) {
         return true;
       }
+    }
+
+    // If no roadside lot was free, extend a town street outward along the town's street plan
+    if (roadGrid) {
+      return this.tryExtendTownRoad(
+        town,
+        seed + 91,
+        terrain,
+        trees,
+        roadGrid,
+        isBlockedTile,
+        isRoadStopAt
+      );
     }
     return false;
   }
@@ -449,7 +993,7 @@ export class TownSystem {
     let pop = 0;
     for (const h of this.houses.values()) {
       if (h.townId === townId) {
-        pop += getHouseTierDef(h.tier).populationCapacity;
+        pop += getHouseDef(h.defId).populationCapacity;
       }
     }
 
