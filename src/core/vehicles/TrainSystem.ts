@@ -31,10 +31,16 @@ import {
 } from '../rail/RailGrid';
 import { SIGNAL_STOP_PROGRESS, type SignalGrid } from '../rail/SignalGrid';
 import { StationGrid, type Depot } from '../rail/StationGrid';
+import type { RoadStopGrid } from '../road/RoadStopGrid';
 import { BridgeGrid } from '../world/BridgeGrid';
 import { TerrainGrid } from '../world/TerrainGrid';
 import type { TunnelGrid } from '../world/TunnelGrid';
-import { nextOrderAction, type OrderAction, type TrainOrder } from './Orders';
+import {
+  nextOrderAction,
+  type CargoLot,
+  type OrderAction,
+  type TrainOrder
+} from './Orders';
 
 export type { EdgeDir };
 export type TrainSlope = -1 | 0 | 1;
@@ -66,8 +72,7 @@ export interface TrainWagon {
   cargoType: CargoId;
   cargoAmount: number;
   capacity: number;
-  originStationId: number | null;
-  loadedDay: number;
+  lots: CargoLot[];
 }
 
 export interface Train {
@@ -129,10 +134,15 @@ function getDwellSeconds(action: OrderAction): number {
     case 'full_load':
       return ECONOMY.stationCargo.fullLoadMaxWaitSeconds;
     case 'unload_only':
+    case 'transfer':
       return 1.4;
     case 'normal':
       return 2.0;
   }
+}
+
+function allowsStationLoading(action: OrderAction): boolean {
+  return action !== 'unload_only' && action !== 'transfer';
 }
 
 function resolveActiveTunnelElev(
@@ -352,7 +362,6 @@ function areCarsOnCollidingTrack(
   const infoA = resolveCarBlockAndSide(carA, signalGrid, tunnelGrid);
   const infoB = resolveCarBlockAndSide(carB, signalGrid, tunnelGrid);
 
-  // Underground cars only collide with cars inside the exact same tunnel
   if (infoA.tunnelId !== infoB.tunnelId) {
     return false;
   }
@@ -408,10 +417,6 @@ export class TrainSystem {
     return this.trains.filter((tr) => !tr.inDepot && !tr.crashed && tr.homeDepotId === depotId);
   }
 
-  /**
-   * Returns true if any active train (locomotive or trailing wagon) is currently
-   * on either portal or inside the underground bore of `tunnelId`.
-   */
   public isTunnelOccupied(tunnelId: number, tunnelGrid: TunnelGrid): boolean {
     const span = tunnelGrid.getTunnelById(tunnelId);
     if (!span) return false;
@@ -549,8 +554,7 @@ export class TrainSystem {
       cargoType: def.cargoType,
       cargoAmount: 0,
       capacity: def.capacity ?? 20,
-      originStationId: null,
-      loadedDay: 0
+      lots: []
     };
     train.wagons.push(wagon);
     train.maxSpeed = computeConsistMaxSpeed(train.locoId, train.wagons);
@@ -646,8 +650,9 @@ export class TrainSystem {
         train.lastStationId = null;
       }
       for (const w of train.wagons) {
-        if (w.originStationId === stationId) {
-          w.originStationId = null;
+        for (const lot of w.lots) {
+          if (lot.originPoolId === stationId) lot.originPoolId = 0;
+          if (lot.boardedPoolId === stationId) lot.boardedPoolId = 0;
         }
       }
     }
@@ -889,7 +894,8 @@ export class TrainSystem {
     townSystem: TownSystem,
     onDeliveryRevenue?: (amount: number, trainId: number) => void,
     onTrainCrash?: (trainA: Train, trainB: Train, tx: number, ty: number) => void,
-    tunnelGrid?: TunnelGrid
+    tunnelGrid?: TunnelGrid,
+    roadStopGrid?: RoadStopGrid
   ): void {
     if (dt <= 0) return;
 
@@ -910,7 +916,8 @@ export class TrainSystem {
         townSystem,
         onDeliveryRevenue,
         onTrainCrash,
-        tunnelGrid
+        tunnelGrid,
+        roadStopGrid
       );
     }
   }
@@ -935,7 +942,8 @@ export class TrainSystem {
     townSystem: TownSystem,
     onDeliveryRevenue?: (amount: number, trainId: number) => void,
     onTrainCrash?: (trainA: Train, trainB: Train, tx: number, ty: number) => void,
-    tunnelGrid?: TunnelGrid
+    tunnelGrid?: TunnelGrid,
+    roadStopGrid?: RoadStopGrid
   ): void {
     for (let i = this.trains.length - 1; i >= 0; i--) {
       const tr = this.trains[i];
@@ -986,8 +994,15 @@ export class TrainSystem {
         const curSt = stationGrid.getStationAt(train.tx, train.ty);
 
         let isFull = true;
-        if (curSt && train.activeLoadAction !== 'unload_only') {
-          const loadRes = stationCargo.loadTrainAtStation(train, curSt, true, currentDay);
+        if (curSt && allowsStationLoading(train.activeLoadAction)) {
+          const loadRes = stationCargo.loadTrainAtStation(
+            train,
+            curSt,
+            true,
+            currentDay,
+            stationGrid,
+            roadStopGrid
+          );
           isFull = loadRes.isFull;
         }
 
@@ -1283,7 +1298,9 @@ export class TrainSystem {
           const delivery = stationCargo.unloadTrainAtStation(
             train,
             curStation,
+            train.activeLoadAction,
             stationGrid,
+            roadStopGrid,
             industrySystem,
             townSystem,
             currentDay
@@ -1293,8 +1310,15 @@ export class TrainSystem {
             onDeliveryRevenue?.(delivery.revenue, train.id);
           }
 
-          if (train.activeLoadAction !== 'unload_only') {
-            stationCargo.loadTrainAtStation(train, curStation, true, currentDay);
+          if (allowsStationLoading(train.activeLoadAction)) {
+            stationCargo.loadTrainAtStation(
+              train,
+              curStation,
+              true,
+              currentDay,
+              stationGrid,
+              roadStopGrid
+            );
           }
 
           if (activeOrder && train.orders.length > 0) {
@@ -1310,7 +1334,6 @@ export class TrainSystem {
           const [nextTx, nextTy] = stepTile(train.tx, train.ty, train.exitEdge);
           const nextEnter = oppositeEdge(train.exitEdge);
 
-          // Case A: Locomotive is currently in a tunnel (either entering bore or exiting portal)
           if (train.activeTunnelId !== null && tunnelGrid) {
             const activeSpan = tunnelGrid.getTunnelById(train.activeTunnelId);
             const curPortal = tunnelGrid.getPortalAt(train.tx, train.ty);
@@ -1320,7 +1343,6 @@ export class TrainSystem {
                 train.exitEdge === curPortal.outerEdge);
 
             if (!leavingTunnel) {
-              // Advance straight underground (into interior tile or opposite exit portal)
               const straightExit = oppositeEdge(nextEnter);
               train.tx = nextTx;
               train.ty = nextTy;
@@ -1328,11 +1350,9 @@ export class TrainSystem {
               train.exitEdge = straightExit;
               continue;
             }
-            // Stepped out of the exit portal onto normal surface track
             train.activeTunnelId = null;
           }
 
-          // Case B: Entering a tunnel portal from surface track
           const enteringPortal = tunnelGrid?.getPortalAt(nextTx, nextTy);
           if (enteringPortal && nextEnter === enteringPortal.outerEdge) {
             train.activeTunnelId = enteringPortal.tunnel.id;
@@ -1548,7 +1568,7 @@ export class TrainSystem {
 
     for (const w of train.wagons) {
       w.cargoAmount = 0;
-      w.originStationId = null;
+      w.lots = [];
     }
 
     if (!alreadyCrashed) {
