@@ -267,19 +267,22 @@ export class GameSession {
       this.terrainGrid,
       this.treeSystem,
       this.mapSeed,
-      this.currentYear
+      this.currentYear,
+      undefined,
+      this.roadGrid
     );
     this.industrySystem.populateInitialIndustries(
       this.terrainGrid,
       this.treeSystem,
       this.mapSeed,
       this.currentYear,
-      (tx, ty) => this.townSystem.hasTownBuildingAt(tx, ty)
+      (tx, ty) => this.townSystem.hasTownBuildingAt(tx, ty) || this.roadGrid.hasRoad(tx, ty)
     );
     this.refreshNamesAndCatchments();
 
     this.terrainMesh = new TerrainMesh(this.terrainGrid);
     this.treeMesh = new TreeMesh(this.terrainGrid, this.treeSystem);
+    this.roadMesh.rebuild(this.terrainGrid, this.roadGrid, this.bridgeGrid);
     this.industryMesh.rebuild(this.industrySystem);
     this.townMesh.rebuild(this.townSystem);
     this.treeMesh.rebuild(this.terrainGrid, this.treeSystem);
@@ -522,11 +525,14 @@ export class GameSession {
         tickSeed,
         this.terrainGrid,
         this.treeSystem,
-        this.isBlockedForWorldGrowth
+        this.isBlockedForWorldGrowth,
+        this.roadGrid,
+        (tx, ty) => this.roadStopGrid.hasStopAt(tx, ty)
       )
     ) {
       this.townMesh.rebuild(this.townSystem);
       this.treeMesh.rebuild(this.terrainGrid, this.treeSystem);
+      this.roadMesh.rebuild(this.terrainGrid, this.roadGrid, this.bridgeGrid);
     }
 
     this.stationCargo.tickMonthly(
@@ -578,14 +584,16 @@ export class GameSession {
       this.terrainGrid,
       this.treeSystem,
       this.mapSeed,
-      this.currentYear
+      this.currentYear,
+      undefined,
+      this.roadGrid
     );
     this.industrySystem.populateInitialIndustries(
       this.terrainGrid,
       this.treeSystem,
       this.mapSeed,
       this.currentYear,
-      (tx, ty) => this.townSystem.hasTownBuildingAt(tx, ty)
+      (tx, ty) => this.townSystem.hasTownBuildingAt(tx, ty) || this.roadGrid.hasRoad(tx, ty)
     );
     this.refreshNamesAndCatchments();
 
