@@ -607,11 +607,21 @@ export class HudController {
     document.getElementById('btn-raise')?.addEventListener('click', () => this.setTool('raise'));
     document.getElementById('btn-lower')?.addEventListener('click', () => this.setTool('lower'));
 
+    document.getElementById('btn-stop-kind')?.addEventListener('click', () => {
+      s.roadStopKind = s.roadStopKind === 'bus_stop' ? 'freight_bay' : 'bus_stop';
+      if (s.pendingBuildTile) {
+        previewBuilding(s, s.pendingBuildTile.tx, s.pendingBuildTile.ty);
+      }
+      this.render();
+    });
+
     document.getElementById('btn-axis')?.addEventListener('click', () => {
-      if (s.toolMode === 'depot' || s.toolMode === 'road_depot') {
+      if (
+        s.toolMode === 'depot' ||
+        s.toolMode === 'road_depot' ||
+        s.toolMode === 'road_stop'
+      ) {
         s.depotDirIndex = (s.depotDirIndex + 1) % DEPOT_DIRS.length;
-      } else if (s.toolMode === 'road_stop') {
-        s.roadStopKind = s.roadStopKind === 'bus_stop' ? 'freight_bay' : 'bus_stop';
       } else if (s.toolMode === 'signal') {
         s.signalModeIndex = (s.signalModeIndex + 1) % SIGNAL_MODES.length;
       } else {
