@@ -598,4 +598,25 @@ export class GameSession {
     this.terrainMesh = new TerrainMesh(this.terrainGrid);
     this.terrainMesh.setGridVisible(keepGridVisible);
     this.treeMesh = new TreeMesh(this.terrainGrid, this.treeSystem);
-    this.railMesh.rebuild(this.terrainGrid, this.railGrid, this.bridg
+    this.railMesh.rebuild(this.terrainGrid, this.railGrid, this.bridgeGrid);
+    this.roadMesh.rebuild(this.terrainGrid, this.roadGrid, this.bridgeGrid);
+    this.roadStopMesh.rebuild(this.roadStopGrid);
+    this.roadVehicleMesh.rebuildDepots(this.roadDepotGrid);
+    this.tunnelMesh.rebuild(this.tunnelGrid);
+    this.stationMesh.rebuild(this.stationGrid);
+    this.signalMesh.rebuild(
+      this.terrainGrid,
+      this.signalGrid,
+      this.terrainMesh.terrainSurface
+    );
+    this.industryMesh.rebuild(this.industrySystem);
+    this.townMesh.rebuild(this.townSystem);
+    this.scene.add(this.terrainMesh.group, this.treeMesh.group);
+
+    this.isoCamera.setMapBounds(sz, sz);
+    this.selectedTile = null;
+    this.selectedTrainId = null;
+    this.selectedRoadVehicleId = null;
+    onBeforeHud();
+  }
+}
