@@ -1,9 +1,76 @@
 import { ECONOMY } from '../data/economy';
+import { stepTile, type EdgeDir } from '../core/rail/Pathfinder';
 import { applyRailPlan } from '../core/rail/RailPlanner';
 import { SIGNAL_MODES } from '../core/rail/SignalGrid';
+import { ROAD_E, ROAD_N, ROAD_S, ROAD_W } from '../core/road/RoadGrid';
 import { applyRoadPlan } from '../core/road/RoadPlanner';
 import { applyDemolishPlan } from '../core/world/DemolishSystem';
 import { DEPOT_DIRS, type GameSession } from './GameSession';
+
+function oppositeRoadBit(dir: EdgeDir): number {
+  switch (dir) {
+    case 'N':
+      return ROAD_S;
+    case 'E':
+      return ROAD_W;
+    case 'S':
+      return ROAD_N;
+    case 'W':
+      return ROAD_E;
+  }
+}
+
+function sharedEdgeMatchesElevation(
+  s: GameSession,
+  nx: number,
+  ny: number,
+  dirFromBuilding: EdgeDir,
+  buildingElev: number
+): boolean {
+  if (!s.terrainGrid.isValidTile(nx, ny)) return false;
+  const c = s.terrainGrid.getTileCorners(nx, ny);
+  switch (dirFromBuilding) {
+    case 'N':
+      return c.sw === buildingElev && c.se === buildingElev;
+    case 'S':
+      return c.nw === buildingElev && c.ne === buildingElev;
+    case 'E':
+      return c.nw === buildingElev && c.sw === buildingElev;
+    case 'W':
+      return c.ne === buildingElev && c.se === buildingElev;
+  }
+}
+
+function connectDoorToFrontRoad(
+  s: GameSession,
+  bx: number,
+  by: number,
+  dir: EdgeDir,
+  elevation: number
+): void {
+  const [nx, ny] = stepTile(bx, by, dir);
+  if (!s.terrainGrid.isValidTile(nx, ny)) return;
+  if (!s.roadGrid.hasRoad(nx, ny)) return;
+  if (s.bridgeGrid.hasBridgeAt(nx, ny) || s.tunnelGrid.hasPortalAt(nx, ny)) return;
+  if (!sharedEdgeMatchesElevation(s, nx, ny, dir, elevation)) return;
+
+  const axisMask = dir === 'N' || dir === 'S' ? ROAD_N | ROAD_S : ROAD_E | ROAD_W;
+  if (s.railGrid.hasTrack(nx, ny) && (s.roadGrid.getBits(nx, ny) & ~axisMask) !== 0) {
+    return;
+  }
+
+  s.roadGrid.addRoad(nx, ny, oppositeRoadBit(dir));
+}
+
+function syncRoadConnections(s: GameSession): void {
+  for (const dep of s.roadDepotGrid.getAllDepots()) {
+    connectDoorToFrontRoad(s, dep.tx, dep.ty, dep.dir, dep.elevation);
+  }
+  for (const stop of s.roadStopGrid.getAllStops()) {
+    if (stop.kind !== 'freight_bay') continue;
+    connectDoorToFrontRoad(s, stop.tx, stop.ty, stop.dir, stop.elevation);
+  }
+}
 
 export function clearPendingAll(s: GameSession): void {
   s.pendingCorner = null;
@@ -106,7 +173,7 @@ export function previewBuilding(s: GameSession, tx: number, ty: number): void {
       s.bridgeGrid,
       s.stationGrid,
       s.tunnelGrid,
-      s.isExternalBuildingAt
+      (x, y) => s.isExternalBuildingAt(x, y) || s.roadStopGrid.hasStopAt(x, y)
     );
     s.roadVehicleMesh.setGhostDepot(
       s.terrainGrid,
@@ -165,7 +232,7 @@ export function previewBuilding(s: GameSession, tx: number, ty: number): void {
       s.bridgeGrid,
       s.stationGrid,
       (sx, sy) => s.signalGrid.hasSignalAt(sx, sy),
-      s.isExternalBuildingAt,
+      s.isBlockingBuildingAt,
       mode,
       s.roadGrid
     );
@@ -239,6 +306,7 @@ export function commitBuilding(s: GameSession, renderHud: () => void): void {
       s.roadGrid,
       s.treeSystem
     );
+    syncRoadConnections(s);
     s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
     s.roadVehicleMesh.rebuildDepots(s.roadDepotGrid);
     s.roadVehicleMesh.clearGhost();
@@ -258,6 +326,7 @@ export function commitBuilding(s: GameSession, renderHud: () => void): void {
       s.roadGrid,
       s.treeSystem
     );
+    syncRoadConnections(s);
     s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
     s.roadStopMesh.rebuild(s.roadStopGrid);
     s.roadStopMesh.clearGhost();
@@ -419,6 +488,7 @@ export function commitRoad(s: GameSession, renderHud: () => void): void {
   if (!s.finance.recordConstruction(s.pendingRoadPlan.totalCost)) return;
 
   applyRoadPlan(s.pendingRoadPlan, s.roadGrid, s.bridgeGrid, s.treeSystem);
+  syncRoadConnections(s);
   s.treeMesh.rebuild(s.terrainGrid, s.treeSystem);
   s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
 
