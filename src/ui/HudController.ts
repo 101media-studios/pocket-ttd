@@ -57,6 +57,7 @@ export class HudController {
     s.selectedRoadDepot = null;
     s.selectedIndustry = null;
     s.selectedStation = null;
+    s.selectedRoadStop = null;
     s.selectedTown = null;
     s.financeModalOpen = false;
     s.fleetModalOpen = false;
@@ -83,6 +84,7 @@ export class HudController {
     s.selectedRoadDepot = null;
     s.selectedIndustry = null;
     s.selectedStation = null;
+    s.selectedRoadStop = null;
     s.selectedTown = null;
     s.financeModalOpen = false;
     s.fleetModalOpen = false;
@@ -198,6 +200,7 @@ export class HudController {
       financeModalOpen: s.financeModalOpen,
       selectedIndustry: s.selectedIndustry,
       selectedStation: s.selectedStation,
+      selectedRoadStop: s.selectedRoadStop,
       selectedTown: s.selectedTown,
       crashToastText: s.crashToastText,
       revenueToastText: s.revenueToastText,
@@ -248,8 +251,11 @@ export class HudController {
       this.render();
     }
 
-    if (s.selectedStation && s.toolMode === 'inspect') {
-      const pool = s.stationCargo.getPool(s.selectedStation.id);
+    if ((s.selectedStation || s.selectedRoadStop) && s.toolMode === 'inspect') {
+      const refId = s.selectedStation
+        ? s.selectedStation.id
+        : -(s.selectedRoadStop?.id ?? 0);
+      const pool = s.stationCargo.getPool(refId);
       const waitingTotal = Object.values(pool.waiting).reduce(
         (sum, v) => sum + (v ?? 0),
         0
@@ -280,11 +286,24 @@ export class HudController {
     } else if (s.roadVehicleModalOpen && s.selectedRoadVehicleId !== null) {
       const v = s.roadVehicleSystem.getVehicleById(s.selectedRoadVehicleId);
       if (v) {
-        this.uiStatusTimer += dt;
-        if (this.uiStatusTimer >= 0.25) {
-          this.uiStatusTimer = 0;
-          const statusEl = document.getElementById('road-live-status');
-          if (statusEl) statusEl.textContent = formatRoadVehicleLiveStatus(v);
+        if (
+          v.currentOrderIndex !== s.lastObservedOrderIdx ||
+          v.inDepot !== s.lastObservedInDepot ||
+          v.cargoAmount !== s.lastObservedCargoTotal ||
+          v.crashed !== s.lastObservedCrashed
+        ) {
+          s.lastObservedOrderIdx = v.currentOrderIndex;
+          s.lastObservedInDepot = v.inDepot;
+          s.lastObservedCargoTotal = v.cargoAmount;
+          s.lastObservedCrashed = v.crashed;
+          this.render();
+        } else {
+          this.uiStatusTimer += dt;
+          if (this.uiStatusTimer >= 0.25) {
+            this.uiStatusTimer = 0;
+            const statusEl = document.getElementById('road-live-status');
+            if (statusEl) statusEl.textContent = formatRoadVehicleLiveStatus(v);
+          }
         }
       }
     } else if (s.trainModalOpen && s.selectedTrainId !== null) {
@@ -455,6 +474,7 @@ export class HudController {
       () => {
         s.selectedIndustry = null;
         s.selectedStation = null;
+        s.selectedRoadStop = null;
         s.selectedTown = null;
         s.lastStationWaiting = -1;
       },
