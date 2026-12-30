@@ -18,15 +18,16 @@ import type { RoadStopGrid } from '../road/RoadStopGrid';
 import type { BridgeGrid } from '../world/BridgeGrid';
 import type { TerrainGrid } from '../world/TerrainGrid';
 import type { TunnelGrid } from '../world/TunnelGrid';
+import { nextOrderAction, type CargoLot, type OrderAction } from './Orders';
 import type { Train } from './TrainSystem';
 
 export type RoadVehicleKind = 'bus' | 'timber_truck' | 'coal_truck' | 'goods_truck';
-export type RoadOrderAction = 'normal' | 'full_load' | 'unload';
+export type RoadOrderAction = OrderAction;
 
 export interface RoadOrder {
   /** Positive = Station ID, negative = -RoadStop ID */
   stopRefId: number;
-  action: RoadOrderAction;
+  action: OrderAction;
 }
 
 export interface RoadVehicleSpec {
@@ -95,10 +96,7 @@ export interface RoadVehicle {
   cargoType: CargoId;
   capacity: number;
   cargoAmount: number;
-  originStopRefId: number | null;
-  originTx: number;
-  originTy: number;
-  loadedDay: number;
+  lots: CargoLot[];
   homeDepotId: number;
   inDepot: boolean;
   stopped: boolean;
@@ -135,6 +133,10 @@ const CROSSING_STOP_PROGRESS = 0.86;
 const TRAIN_HIT_RADIUS_SQ = 0.44 * 0.44;
 const STOP_SERVICE_SECONDS = 1.6;
 const FULL_LOAD_POLL_SECONDS = 0.8;
+
+function allowsStopLoading(action: OrderAction): boolean {
+  return action !== 'unload_only' && action !== 'transfer';
+}
 
 function isTileAdjacentToStation(
   tx: number,
@@ -277,10 +279,7 @@ export class RoadVehicleSystem {
       cargoType: spec.cargoType,
       capacity: spec.capacity,
       cargoAmount: 0,
-      originStopRefId: null,
-      originTx: depot.tx,
-      originTy: depot.ty,
-      loadedDay: 0,
+      lots: [],
       homeDepotId: depot.id,
       inDepot: true,
       stopped: false,
@@ -428,12 +427,7 @@ export class RoadVehicleSystem {
     const v = this.getVehicleById(vehicleId);
     const ord = v?.orders[orderIdx];
     if (!ord) return;
-    ord.action =
-      ord.action === 'normal'
-        ? 'full_load'
-        : ord.action === 'full_load'
-          ? 'unload'
-          : 'normal';
+    ord.action = nextOrderAction(ord.action);
   }
 
   public onStopRemoved(stopRefId: number): void {
@@ -553,13 +547,13 @@ export class RoadVehicleSystem {
 
         if (v.loadingTimer <= 0 && v.servicingStopRefId !== null) {
           const activeOrder = v.orders[v.currentOrderIndex];
-          const action: RoadOrderAction =
+          const action: OrderAction =
             activeOrder?.stopRefId === v.servicingStopRefId
               ? activeOrder.action
               : 'normal';
 
           let isFull = v.cargoAmount >= v.capacity;
-          if (stationCargo && stationGrid && stopGrid && action !== 'unload') {
+          if (stationCargo && stationGrid && stopGrid && allowsStopLoading(action)) {
             const loadRes = stationCargo.loadRoadVehicleAtStop(
               v,
               v.servicingStopRefId,
@@ -745,7 +739,7 @@ export class RoadVehicleSystem {
                 : null;
 
           if (targetRefId !== null) {
-            const action: RoadOrderAction = activeOrder?.action ?? 'normal';
+            const action: OrderAction = activeOrder?.action ?? 'normal';
             this.beginStopService(
               v,
               targetRefId,
@@ -810,6 +804,8 @@ export class RoadVehicleSystem {
             v.speed = 0;
             v.waitingAtCrossing = false;
             v.servicingStopRefId = null;
+            v.cargoAmount = 0;
+            v.lots = [];
             v.yaw += 0.65;
             onRoadCrash?.(v, tr);
             break;
@@ -822,7 +818,7 @@ export class RoadVehicleSystem {
   private beginStopService(
     v: RoadVehicle,
     stopRefId: number,
-    action: RoadOrderAction,
+    action: OrderAction,
     currentDay: number,
     stationGrid?: StationGrid,
     stopGrid?: RoadStopGrid,
@@ -835,16 +831,19 @@ export class RoadVehicleSystem {
       const unloadRes = stationCargo.unloadRoadVehicleAtStop(
         v,
         stopRefId,
+        action,
         stationGrid,
         stopGrid,
         industrySystem,
         townSystem,
         currentDay
       );
-      if (unloadRes.deliveredUnits > 0) {
+      if (unloadRes.revenue > 0) {
         v.incomeThisYear += unloadRes.revenue;
-        v.totalCargoDelivered += unloadRes.deliveredUnits;
         onDelivery?.(unloadRes.revenue);
+      }
+      if (unloadRes.deliveredUnits > 0 || unloadRes.transferredUnits > 0) {
+        v.totalCargoDelivered += unloadRes.deliveredUnits + unloadRes.transferredUnits;
       }
 
       stationCargo.loadRoadVehicleAtStop(
@@ -852,7 +851,7 @@ export class RoadVehicleSystem {
         stopRefId,
         stationGrid,
         stopGrid,
-        action !== 'unload',
+        allowsStopLoading(action),
         currentDay
       );
     }
