@@ -33,6 +33,11 @@ import {
 import { RoadDepotGrid, type RoadDepot } from '../core/road/RoadDepotGrid';
 import { RoadGrid } from '../core/road/RoadGrid';
 import type { RoadPlan } from '../core/road/RoadPlanner';
+import {
+  RoadStopGrid,
+  type RoadStop,
+  type RoadStopKind
+} from '../core/road/RoadStopGrid';
 import { RoadVehicleSystem } from '../core/vehicles/RoadVehicleSystem';
 import { TrainSystem } from '../core/vehicles/TrainSystem';
 import { BridgeGrid } from '../core/world/BridgeGrid';
@@ -51,6 +56,7 @@ import { IndustryMesh } from '../render/IndustryMesh';
 import { IsoCamera } from '../render/IsoCamera';
 import { RailMesh } from '../render/RailMesh';
 import { RoadMesh } from '../render/RoadMesh';
+import { RoadStopMesh } from '../render/RoadStopMesh';
 import { RoadVehicleMesh } from '../render/RoadVehicleMesh';
 import { SignalMesh } from '../render/SignalMesh';
 import { StationMesh } from '../render/StationMesh';
@@ -125,6 +131,7 @@ export class GameSession {
   public railGrid: RailGrid;
   public roadGrid: RoadGrid;
   public roadDepotGrid: RoadDepotGrid;
+  public roadStopGrid: RoadStopGrid;
   public bridgeGrid: BridgeGrid;
   public tunnelGrid: TunnelGrid;
   public stationGrid: StationGrid;
@@ -139,6 +146,7 @@ export class GameSession {
   public treeMesh: TreeMesh;
   public readonly railMesh = new RailMesh();
   public readonly roadMesh = new RoadMesh();
+  public readonly roadStopMesh = new RoadStopMesh();
   public readonly roadVehicleMesh = new RoadVehicleMesh();
   public readonly tunnelMesh = new TunnelMesh();
   public readonly stationMesh = new StationMesh();
@@ -152,6 +160,7 @@ export class GameSession {
   public toolMode: ToolMode = 'inspect';
   public buildAxis: BuildingAxis = 'x';
   public depotDirIndex = 1;
+  public roadStopKind: RoadStopKind = 'bus_stop';
   public signalModeIndex = 0;
   public railMenuOpen = false;
   public roadMenuOpen = false;
@@ -171,6 +180,11 @@ export class GameSession {
   public selectedTrainId: number | null = null;
   public orderPickMode = false;
   public trainNotice: string | null = null;
+
+  public roadVehicleModalOpen = false;
+  public selectedRoadVehicleId: number | null = null;
+  public roadOrderPickMode = false;
+
   public financeModalOpen = false;
 
   public selectedIndustry: IndustryInstance | null = null;
@@ -209,6 +223,7 @@ export class GameSession {
   public pendingStationPlan: StationPlan | null = null;
   public pendingDepotValid = false;
   public pendingRoadDepotValid = false;
+  public pendingRoadStopValid = false;
   public pendingSignalPlan: SignalPlan | null = null;
   public pendingTunnelPlan: TunnelPlan | null = null;
   public pendingCrossingLight: {
@@ -223,6 +238,7 @@ export class GameSession {
   public pendingSignalDemolish: Signal | null = null;
   public pendingTunnelDemolish: TunnelSpan | null = null;
   public pendingRoadDepotDemolish: RoadDepot | null = null;
+  public pendingRoadStopDemolish: RoadStop | null = null;
   public pendingCrossingLightDemolish: { tx: number; ty: number } | null = null;
   public pendingRoadDemolish: { tx: number; ty: number } | null = null;
 
@@ -237,6 +253,7 @@ export class GameSession {
     this.railGrid = new RailGrid(sz, sz);
     this.roadGrid = new RoadGrid(sz, sz);
     this.roadDepotGrid = new RoadDepotGrid(sz, sz);
+    this.roadStopGrid = new RoadStopGrid(sz, sz);
     this.bridgeGrid = new BridgeGrid(sz, sz);
     this.tunnelGrid = new TunnelGrid(sz, sz);
     this.stationGrid = new StationGrid(sz, sz);
@@ -270,6 +287,7 @@ export class GameSession {
       this.treeMesh.group,
       this.railMesh.group,
       this.roadMesh.group,
+      this.roadStopMesh.group,
       this.roadVehicleMesh.group,
       this.tunnelMesh.group,
       this.stationMesh.group,
@@ -295,7 +313,8 @@ export class GameSession {
       this.isExternalBuildingAt(tx, ty) ||
       this.tunnelGrid.hasPortalAt(tx, ty) ||
       this.roadGrid.hasRoad(tx, ty) ||
-      this.roadDepotGrid.hasDepotAt(tx, ty)
+      this.roadDepotGrid.hasDepotAt(tx, ty) ||
+      this.roadStopGrid.hasStopAt(tx, ty)
     );
   };
 
@@ -304,6 +323,7 @@ export class GameSession {
       this.railGrid.hasTrack(tx, ty) ||
       this.roadGrid.hasRoad(tx, ty) ||
       this.roadDepotGrid.hasDepotAt(tx, ty) ||
+      this.roadStopGrid.hasStopAt(tx, ty) ||
       this.bridgeGrid.hasBridgeAt(tx, ty) ||
       this.tunnelGrid.hasPortalAt(tx, ty) ||
       this.stationGrid.hasStructureAt(tx, ty) ||
@@ -446,6 +466,7 @@ export class GameSession {
       this.currentYear++;
       this.finance.onNewYear(this.currentYear);
       this.trainSystem.onNewYear();
+      this.roadVehicleSystem.onNewYear();
     }
 
     this.industrySystem.tickMonthly();
@@ -499,6 +520,7 @@ export class GameSession {
     this.railGrid = new RailGrid(sz, sz);
     this.roadGrid = new RoadGrid(sz, sz);
     this.roadDepotGrid = new RoadDepotGrid(sz, sz);
+    this.roadStopGrid = new RoadStopGrid(sz, sz);
     this.bridgeGrid = new BridgeGrid(sz, sz);
     this.tunnelGrid = new TunnelGrid(sz, sz);
     this.stationGrid = new StationGrid(sz, sz);
@@ -533,6 +555,7 @@ export class GameSession {
     this.treeMesh = new TreeMesh(this.terrainGrid, this.treeSystem);
     this.railMesh.rebuild(this.terrainGrid, this.railGrid, this.bridgeGrid);
     this.roadMesh.rebuild(this.terrainGrid, this.roadGrid, this.bridgeGrid);
+    this.roadStopMesh.rebuild(this.roadStopGrid);
     this.roadVehicleMesh.rebuildDepots(this.roadDepotGrid);
     this.tunnelMesh.rebuild(this.tunnelGrid);
     this.stationMesh.rebuild(this.stationGrid);
@@ -548,6 +571,7 @@ export class GameSession {
     this.isoCamera.setMapBounds(sz, sz);
     this.selectedTile = null;
     this.selectedTrainId = null;
+    this.selectedRoadVehicleId = null;
     onBeforeHud();
   }
 }

@@ -1,3 +1,4 @@
+import { CARGOS } from '../data/cargos';
 import { getVehicleDef } from '../data/vehicles';
 import {
   TRANSPORT_CATEGORIES,
@@ -32,6 +33,9 @@ export function formatRoadVehicleLiveStatus(v: RoadVehicle): string {
   }
   if (v.inDepot) {
     return `🏠 ${t('fleet.roadInDepot', { id: v.homeDepotId })}`;
+  }
+  if (v.stopped) {
+    return `⏸ ${t('orders.statusStopped')}`;
   }
   if (v.waitingAtCrossing) {
     return `🚨 ${t('fleet.roadWaitingCrossing')}`;
@@ -124,16 +128,27 @@ export function renderFleetSheetHtml(state: FleetModalState): string {
         .map((v) => {
           const spec = getRoadVehicleSpec(v.specId);
           const name = spec ? t(spec.nameKey) : v.specId;
+          const cargo = CARGOS[v.cargoType];
+          const profitThisYear = v.incomeThisYear - v.runningCostThisYear;
+          const profitLastYear = v.incomeLastYear - v.runningCostLastYear;
+          const profitCls =
+            profitThisYear > 0 ? 'fin-pos' : profitThisYear < 0 ? 'fin-neg' : 'fin-zero';
           const icon = v.crashed ? '💥' : v.kind === 'bus' ? '🚌' : '🚚';
+
           return `
-            <div class="fleet-card ${v.crashed ? 'stalled' : ''}">
+            <button class="fleet-card ${v.crashed ? 'stalled' : ''}" data-open-fleet-road="${v.id}">
               <div class="fleet-card-top">
                 <strong>${icon} ${v.name} · ${name}</strong>
+                <span class="${profitCls}">${formatSignedMoney(profitThisYear)}</span>
               </div>
               <div class="fleet-card-status" data-fleet-road-status="${v.id}">
                 ${formatRoadVehicleLiveStatus(v)}
               </div>
-            </div>
+              <div class="fleet-card-meta">
+                <span>${cargo.icon} ${v.cargoAmount}/${v.capacity} · 📦 ${v.totalCargoDelivered}</span>
+                <span>${t('orders.lastYear')}: ${formatSignedMoney(profitLastYear)}</span>
+              </div>
+            </button>
           `;
         })
         .join('');

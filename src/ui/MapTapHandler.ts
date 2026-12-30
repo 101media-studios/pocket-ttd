@@ -43,6 +43,7 @@ export function handleMapTap(
     s.toolMode === 'station' ||
     s.toolMode === 'depot' ||
     s.toolMode === 'road_depot' ||
+    s.toolMode === 'road_stop' ||
     s.toolMode === 'tunnel' ||
     s.toolMode === 'road_tunnel' ||
     s.toolMode === 'crossing_light' ||
@@ -59,10 +60,12 @@ export function handleMapTap(
     s.terrainMesh.highlightTile(tx, ty);
     const existingPortal = s.tunnelGrid.getPortalAt(tx, ty);
     const existingSignal = s.signalGrid.getSignalAt(tx, ty);
+    const existingRoadStop = s.roadStopGrid.getStopAt(tx, ty);
     const existingRoadDepot = s.roadDepotGrid.getDepotAt(tx, ty);
 
     s.pendingTunnelDemolish = null;
     s.pendingSignalDemolish = null;
+    s.pendingRoadStopDemolish = null;
     s.pendingRoadDepotDemolish = null;
     s.pendingCrossingLightDemolish = null;
     s.pendingRoadDemolish = null;
@@ -72,6 +75,8 @@ export function handleMapTap(
       s.pendingTunnelDemolish = existingPortal.tunnel;
     } else if (existingSignal) {
       s.pendingSignalDemolish = existingSignal;
+    } else if (existingRoadStop) {
+      s.pendingRoadStopDemolish = existingRoadStop;
     } else if (existingRoadDepot) {
       s.pendingRoadDepotDemolish = existingRoadDepot;
     } else if (s.roadGrid.hasCrossingLight(tx, ty)) {
@@ -178,9 +183,35 @@ export function handleMapTap(
     return;
   }
 
+  if (s.roadVehicleModalOpen && s.roadOrderPickMode && s.selectedRoadVehicleId !== null) {
+    const tappedStop = s.roadStopGrid.getStopAt(tx, ty);
+    const tappedStation = s.stationGrid.getStationAt(tx, ty);
+    if (tappedStop) {
+      s.roadVehicleSystem.addOrder(s.selectedRoadVehicleId, -tappedStop.id);
+      s.terrainMesh.highlightTile(tx, ty);
+      hud.render();
+    } else if (tappedStation) {
+      s.roadVehicleSystem.addOrder(s.selectedRoadVehicleId, tappedStation.id);
+      s.terrainMesh.highlightTile(tx, ty);
+      hud.render();
+    }
+    return;
+  }
+
   const hitTrain = s.trainSystem.findTrainNearWorldPoint(wx, wz, 0.8, s.tunnelGrid);
   if (hitTrain) {
     hud.openTrainModal(hitTrain.id);
+    return;
+  }
+
+  const hitRoadVeh = s.roadVehicleSystem.findVehicleNearWorldPoint(
+    wx,
+    wz,
+    0.75,
+    s.tunnelGrid
+  );
+  if (hitRoadVeh) {
+    hud.openRoadVehicleModal(hitRoadVeh.id);
     return;
   }
 

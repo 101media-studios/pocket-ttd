@@ -25,6 +25,7 @@ import {
   wireEntityAndFinanceModals,
   wireFleetModal,
   wireRoadDepotModal,
+  wireRoadVehicleModal,
   wireTrainModal
 } from './ModalWiring';
 import {
@@ -59,6 +60,8 @@ export class HudController {
     s.selectedTown = null;
     s.financeModalOpen = false;
     s.fleetModalOpen = false;
+    s.roadVehicleModalOpen = false;
+    s.roadOrderPickMode = false;
     s.lastStationWaiting = -1;
     s.trainModalOpen = true;
     s.orderPickMode = false;
@@ -69,6 +72,34 @@ export class HudController {
       s.selectedTrainId = trainId;
     } else if (s.selectedTrainId === null || !s.trainSystem.getTrainById(s.selectedTrainId)) {
       s.selectedTrainId = all[0]?.id ?? null;
+    }
+    this.render();
+  };
+
+  public readonly openRoadVehicleModal = (vehicleId?: number): void => {
+    const s = this.s;
+    s.selectedDepot = null;
+    s.selectedDepotTrainId = null;
+    s.selectedRoadDepot = null;
+    s.selectedIndustry = null;
+    s.selectedStation = null;
+    s.selectedTown = null;
+    s.financeModalOpen = false;
+    s.fleetModalOpen = false;
+    s.trainModalOpen = false;
+    s.orderPickMode = false;
+    s.lastStationWaiting = -1;
+    s.roadVehicleModalOpen = true;
+    s.roadOrderPickMode = false;
+
+    const all = s.roadVehicleSystem.getAllVehicles();
+    if (vehicleId !== undefined && s.roadVehicleSystem.getVehicleById(vehicleId)) {
+      s.selectedRoadVehicleId = vehicleId;
+    } else if (
+      s.selectedRoadVehicleId === null ||
+      !s.roadVehicleSystem.getVehicleById(s.selectedRoadVehicleId)
+    ) {
+      s.selectedRoadVehicleId = all[0]?.id ?? null;
     }
     this.render();
   };
@@ -88,6 +119,7 @@ export class HudController {
     if (
       s.toolMode !== 'road' &&
       s.toolMode !== 'road_depot' &&
+      s.toolMode !== 'road_stop' &&
       s.toolMode !== 'road_tunnel' &&
       s.toolMode !== 'crossing_light'
     ) {
@@ -112,6 +144,14 @@ export class HudController {
       if (s.selectedTrainId === null) s.orderPickMode = false;
     }
 
+    if (
+      s.selectedRoadVehicleId !== null &&
+      !s.roadVehicleSystem.getVehicleById(s.selectedRoadVehicleId)
+    ) {
+      s.selectedRoadVehicleId = allRoadVehicles[0]?.id ?? null;
+      if (s.selectedRoadVehicleId === null) s.roadOrderPickMode = false;
+    }
+
     this.uiRoot.innerHTML = buildHudHtml({
       toolMode: s.toolMode,
       currentYear: s.currentYear,
@@ -121,6 +161,7 @@ export class HudController {
       gridActive: s.terrainMesh.isGridVisible(),
       buildAxis: s.buildAxis,
       depotDir: DEPOT_DIRS[s.depotDirIndex],
+      roadStopKind: s.roadStopKind,
       signalModeIndex: s.signalModeIndex,
       stationLength: s.stationLength,
       railMenuOpen: s.railMenuOpen,
@@ -133,6 +174,7 @@ export class HudController {
       treeSystem: s.treeSystem,
       railGrid: s.railGrid,
       roadGrid: s.roadGrid,
+      roadStopGrid: s.roadStopGrid,
       tunnelGrid: s.tunnelGrid,
       stationGrid: s.stationGrid,
       signalGrid: s.signalGrid,
@@ -150,6 +192,9 @@ export class HudController {
       selectedTrainId: s.selectedTrainId,
       orderPickMode: s.orderPickMode,
       trainNotice: s.trainNotice,
+      roadVehicleModalOpen: s.roadVehicleModalOpen,
+      selectedRoadVehicleId: s.selectedRoadVehicleId,
+      roadOrderPickMode: s.roadOrderPickMode,
       financeModalOpen: s.financeModalOpen,
       selectedIndustry: s.selectedIndustry,
       selectedStation: s.selectedStation,
@@ -168,6 +213,7 @@ export class HudController {
       pendingStationPlan: s.pendingStationPlan,
       pendingDepotValid: s.pendingDepotValid,
       pendingRoadDepotValid: s.pendingRoadDepotValid,
+      pendingRoadStopValid: s.pendingRoadStopValid,
       pendingSignalPlan: s.pendingSignalPlan,
       pendingTunnelPlan: s.pendingTunnelPlan,
       pendingCrossingLight: s.pendingCrossingLight,
@@ -176,6 +222,7 @@ export class HudController {
       pendingSignalDemolish: s.pendingSignalDemolish,
       pendingTunnelDemolish: s.pendingTunnelDemolish,
       pendingRoadDepotDemolish: s.pendingRoadDepotDemolish,
+      pendingRoadStopDemolish: s.pendingRoadStopDemolish,
       pendingCrossingLightDemolish: s.pendingCrossingLightDemolish,
       pendingRoadDemolish: s.pendingRoadDemolish
     });
@@ -228,6 +275,16 @@ export class HudController {
             `[data-fleet-road-status="${v.id}"]`
           );
           if (el) el.textContent = formatRoadVehicleLiveStatus(v);
+        }
+      }
+    } else if (s.roadVehicleModalOpen && s.selectedRoadVehicleId !== null) {
+      const v = s.roadVehicleSystem.getVehicleById(s.selectedRoadVehicleId);
+      if (v) {
+        this.uiStatusTimer += dt;
+        if (this.uiStatusTimer >= 0.25) {
+          this.uiStatusTimer = 0;
+          const statusEl = document.getElementById('road-live-status');
+          if (statusEl) statusEl.textContent = formatRoadVehicleLiveStatus(v);
         }
       }
     } else if (s.trainModalOpen && s.selectedTrainId !== null) {
@@ -322,8 +379,36 @@ export class HudController {
         s.fleetTab = tab;
       },
       this.openTrainModal,
+      this.openRoadVehicleModal,
       this.render
     );
+
+    wireRoadVehicleModal({
+      uiRoot: this.uiRoot,
+      isOpen: s.roadVehicleModalOpen,
+      selectedRoadVehicleId: s.selectedRoadVehicleId,
+      roadVehicleSystem: s.roadVehicleSystem,
+      roadDepotGrid: s.roadDepotGrid,
+      backToFleet: () => {
+        s.roadVehicleModalOpen = false;
+        s.roadOrderPickMode = false;
+        s.fleetModalOpen = true;
+        s.fleetTab = 'road';
+      },
+      closeModal: () => {
+        s.roadVehicleModalOpen = false;
+        s.roadOrderPickMode = false;
+      },
+      openRoadDepotFromVehicle: (dep) => {
+        s.roadVehicleModalOpen = false;
+        s.roadOrderPickMode = false;
+        s.selectedRoadDepot = dep;
+      },
+      toggleOrderPickMode: () => {
+        s.roadOrderPickMode = !s.roadOrderPickMode;
+      },
+      renderHud: this.render
+    });
 
     wireTrainModal({
       uiRoot: this.uiRoot,
@@ -458,6 +543,7 @@ export class HudController {
         !s.roadMenuOpen &&
         (s.toolMode === 'road' ||
           s.toolMode === 'road_depot' ||
+          s.toolMode === 'road_stop' ||
           s.toolMode === 'road_tunnel' ||
           s.toolMode === 'crossing_light')
       ) {
@@ -504,6 +590,9 @@ export class HudController {
     document.getElementById('btn-signal')?.addEventListener('click', () => this.setTool('signal'));
     document.getElementById('btn-road')?.addEventListener('click', () => this.setTool('road'));
     document
+      .getElementById('btn-road-stop')
+      ?.addEventListener('click', () => this.setTool('road_stop'));
+    document
       .getElementById('btn-road-depot')
       ?.addEventListener('click', () => this.setTool('road_depot'));
     document
@@ -521,6 +610,8 @@ export class HudController {
     document.getElementById('btn-axis')?.addEventListener('click', () => {
       if (s.toolMode === 'depot' || s.toolMode === 'road_depot') {
         s.depotDirIndex = (s.depotDirIndex + 1) % DEPOT_DIRS.length;
+      } else if (s.toolMode === 'road_stop') {
+        s.roadStopKind = s.roadStopKind === 'bus_stop' ? 'freight_bay' : 'bus_stop';
       } else if (s.toolMode === 'signal') {
         s.signalModeIndex = (s.signalModeIndex + 1) % SIGNAL_MODES.length;
       } else {
@@ -546,6 +637,7 @@ export class HudController {
         s.toolMode === 'station' ||
         s.toolMode === 'depot' ||
         s.toolMode === 'road_depot' ||
+        s.toolMode === 'road_stop' ||
         s.toolMode === 'signal' ||
         s.toolMode === 'tunnel' ||
         s.toolMode === 'road_tunnel' ||
