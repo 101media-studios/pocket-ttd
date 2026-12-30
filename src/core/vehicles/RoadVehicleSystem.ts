@@ -570,14 +570,22 @@ export class RoadVehicleSystem {
           continue;
         }
 
-        const exits = getRoadExits(
-          nextTx,
-          nextTy,
-          nextEnter,
-          roadGrid,
-          bridgeGrid,
-          tunnelGrid
-        );
+        const targetStop = stopGrid?.getStopAt(nextTx, nextTy);
+        const enteringFreightBay =
+          targetStop !== undefined &&
+          targetStop.kind === 'freight_bay' &&
+          nextEnter === targetStop.dir;
+
+        const exits = enteringFreightBay
+          ? [nextEnter]
+          : getRoadExits(
+              nextTx,
+              nextTy,
+              nextEnter,
+              roadGrid,
+              bridgeGrid,
+              tunnelGrid
+            );
 
         if (exits.length === 0) {
           const oldEnter = v.enterEdge;
@@ -598,7 +606,7 @@ export class RoadVehicleSystem {
         v.enterEdge = nextEnter;
         v.exitEdge = chosen;
 
-        // Check if we arrived at a road stop
+        // Check if we arrived at a road stop (bus stop on road or separate freight bay)
         const stop = stopGrid?.getStopAt(v.tx, v.ty);
         if (stop) {
           const stopRefId = -stop.id;
@@ -607,7 +615,15 @@ export class RoadVehicleSystem {
             v.orders.length === 0 || activeOrder?.stopRefId === stopRefId;
 
           if (shouldStop) {
-            this.serviceAtStop(v, stopRefId, stop.tx, stop.ty, currentDay, activeOrder?.action ?? 'normal', onDelivery);
+            this.serviceAtStop(
+              v,
+              stopRefId,
+              stop.tx,
+              stop.ty,
+              currentDay,
+              activeOrder?.action ?? 'normal',
+              onDelivery
+            );
             if (v.orders.length > 0) {
               v.currentOrderIndex = (v.currentOrderIndex + 1) % v.orders.length;
             }
@@ -677,7 +693,6 @@ export class RoadVehicleSystem {
     action: RoadOrderAction,
     onDelivery?: (revenue: number) => void
   ): void {
-    // 1. Unload if carrying cargo from a different stop
     if (v.cargoAmount > 0 && v.originStopRefId !== stopRefId) {
       const dist = Math.max(2, Math.abs(tx - v.originTx) + Math.abs(ty - v.originTy));
       const cargoEcon = getCargoEconomy(v.cargoType);
@@ -702,7 +717,6 @@ export class RoadVehicleSystem {
       onDelivery?.(revenue);
     }
 
-    // 2. Load cargo unless order is unload-only
     if (action !== 'unload' && v.cargoAmount < v.capacity) {
       v.cargoAmount = v.capacity;
       v.originStopRefId = stopRefId;
