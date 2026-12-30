@@ -119,20 +119,23 @@ export function previewBuilding(s: GameSession, tx: number, ty: number): void {
     s.pendingRoadStopValid = s.roadStopGrid.canPlaceStop(
       tx,
       ty,
+      s.roadStopKind,
       s.terrainGrid,
+      s.railGrid,
       s.roadGrid,
+      s.roadDepotGrid,
       s.bridgeGrid,
+      s.stationGrid,
       s.tunnelGrid,
-      (x, y) =>
-        s.railGrid.hasTrack(x, y) ||
-        s.roadDepotGrid.hasDepotAt(x, y) ||
-        s.stationGrid.hasStructureAt(x, y)
+      s.isExternalBuildingAt
     );
     s.terrainMesh.highlightTile(tx, ty);
     s.roadStopMesh.setGhostStop(
       s.terrainGrid,
       tx,
       ty,
+      s.roadStopKind,
+      DEPOT_DIRS[s.depotDirIndex],
       s.pendingRoadStopValid && s.finance.canAfford(ECONOMY.road.stationTile)
     );
   } else if (s.toolMode === 'signal') {
@@ -250,10 +253,12 @@ export function commitBuilding(s: GameSession, renderHud: () => void): void {
       s.pendingBuildTile.tx,
       s.pendingBuildTile.ty,
       s.roadStopKind,
+      DEPOT_DIRS[s.depotDirIndex],
       s.terrainGrid,
       s.roadGrid,
       s.treeSystem
     );
+    s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
     s.roadStopMesh.rebuild(s.roadStopGrid);
     s.roadStopMesh.clearGhost();
     s.terrainMesh.clearTileHighlight();
@@ -462,13 +467,15 @@ export function commitDemolish(s: GameSession, renderHud: () => void): void {
     if (!s.finance.recordConstruction(ECONOMY.demolish.station)) return;
     const removed = s.roadStopGrid.removeStopAt(
       s.pendingRoadStopDemolish.tx,
-      s.pendingRoadStopDemolish.ty
+      s.pendingRoadStopDemolish.ty,
+      s.roadGrid
     );
     if (removed) {
       s.roadVehicleSystem.onStopRemoved(-removed.id);
     }
     s.pendingRoadStopDemolish = null;
     s.roadStopMesh.rebuild(s.roadStopGrid);
+    s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
     s.terrainMesh.clearTileHighlight();
     renderHud();
     return;
