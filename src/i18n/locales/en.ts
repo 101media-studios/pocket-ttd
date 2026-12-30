@@ -136,7 +136,8 @@ export const en = {
   },
   stations: {
     waiting: 'Waiting Cargo',
-    noWaiting: 'No cargo waiting yet. Cargo arrives monthly from nearby towns and industries.'
+    noWaiting: 'No cargo waiting yet. Cargo arrives monthly from nearby towns and industries.',
+    transferredCount: '{n} transfer'
   },
   towns: {
     park: 'City Park',
@@ -219,6 +220,7 @@ export const en = {
     actionNormal: 'Load & Unload',
     actionFullLoad: 'Full Load',
     actionUnload: 'Unload Only',
+    actionTransfer: 'Transfer',
     skipOrder: 'Skip',
     noDepotFound: 'No reachable depot on this track'
   },
