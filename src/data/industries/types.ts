@@ -26,5 +26,8 @@ export interface IndustryDef {
   indestructible: true;
   modelPath?: string;
   modelAuthoredTiles?: number;
+  modelAuthoredWidth?: number;
+  modelAuthoredDepth?: number;
   modelScale?: number;
+  modelRotationDeg?: number;
 }
