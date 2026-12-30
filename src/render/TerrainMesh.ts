@@ -113,12 +113,13 @@ export class TerrainMesh {
     const colors = new Float32Array(tileCount * 6 * 3);
 
     const grassLow = new THREE.Color('#6ba347');
-    const grassMid = new THREE.Color('#5a923b');
+    const grassMid = new THREE.Color('#5c943c');
     const grassHigh = new THREE.Color('#497b32');
     const cliffBrown = new THREE.Color('#7c5a3f');
     const alpineRock = new THREE.Color('#757068');
     const snowPeak = new THREE.Color('#d8e2e6');
-    const sandBed = new THREE.Color('#b5a278');
+    const deepBed = new THREE.Color('#234c66');
+    const shallowBed = new THREE.Color('#346a82');
     const tmp = new THREE.Color();
 
     let pIdx = 0;
@@ -148,10 +149,13 @@ export class TerrainMesh {
         const maxH = Math.max(nw, ne, se, sw);
         const avgH = (nw + ne + se + sw) * 0.25;
         const diff = maxH - minH;
-        const checker = (tx + ty) % 2 === 0 ? 0.015 : -0.015;
+        const checker = (tx + ty) % 2 === 0 ? 0.014 : -0.014;
 
         if (maxH <= WATER_LEVEL) {
-          tmp.copy(sandBed);
+          tmp.copy(minH === 0 ? deepBed : shallowBed);
+        } else if (minH <= WATER_LEVEL) {
+          // Green grassy riverbank rising cleanly out of the water
+          tmp.copy(grassMid);
         } else if (avgH >= 9.5) {
           tmp.copy(snowPeak);
         } else if (avgH >= 7.5) {
@@ -159,9 +163,11 @@ export class TerrainMesh {
         } else if (diff >= 2) {
           tmp.copy(maxH >= 6 ? alpineRock : cliffBrown);
         } else if (diff === 1) {
-          tmp.copy(avgH >= 5 ? grassHigh : grassMid).lerp(cliffBrown, 0.2);
+          tmp.copy(avgH >= 5 ? grassHigh : grassMid).lerp(cliffBrown, 0.12);
         } else if (minH >= 5) {
           tmp.copy(grassHigh);
+        } else if (minH >= 3) {
+          tmp.copy(grassMid);
         } else {
           tmp.copy(grassLow);
         }
@@ -242,14 +248,20 @@ export class TerrainMesh {
     geometry.rotateX(-Math.PI / 2);
     const material = new THREE.MeshStandardMaterial({
       color: 0x3b8ec2,
-      roughness: 0.25,
+      roughness: 0.24,
       metalness: 0.1,
       transparent: true,
       opacity: 0.84
     });
 
     const water = new THREE.Mesh(geometry, material);
-    water.position.set(grid.width * 0.5, WATER_LEVEL * HEIGHT_SCALE - 0.14, grid.height * 0.5);
+    // Placed above WATER_LEVEL (0.55) so all h <= 1 tiles are cleanly submerged,
+    // while dry land at h = 2 (1.10) sits cleanly above the shoreline.
+    water.position.set(
+      grid.width * 0.5,
+      WATER_LEVEL * HEIGHT_SCALE + 0.14,
+      grid.height * 0.5
+    );
     return water;
   }
 
