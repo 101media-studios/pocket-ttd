@@ -1,9 +1,8 @@
 import type { CargoId } from '../../data/cargos';
-import {
-  ECONOMY,
-  getCargoEconomy,
-  getVehicleRunningCost
-} from '../../data/economy';
+import { ECONOMY, getVehicleRunningCost } from '../../data/economy';
+import type { IndustrySystem } from '../economy/IndustrySystem';
+import type { StationCargoSystem } from '../economy/StationCargoSystem';
+import type { TownSystem } from '../economy/TownSystem';
 import {
   edgeToOffset,
   oppositeEdge,
@@ -108,6 +107,7 @@ export interface RoadVehicle {
   crashed: boolean;
   crashTimer: number;
   activeTunnelId: number | null;
+  servicingStopRefId: number | null;
   tx: number;
   ty: number;
   enterEdge: EdgeDir;
@@ -134,6 +134,7 @@ const LANE_RIGHT_OFFSET = 0.12;
 const CROSSING_STOP_PROGRESS = 0.86;
 const TRAIN_HIT_RADIUS_SQ = 0.44 * 0.44;
 const STOP_SERVICE_SECONDS = 1.6;
+const FULL_LOAD_POLL_SECONDS = 0.8;
 
 function isTileAdjacentToStation(
   tx: number,
@@ -173,7 +174,6 @@ function evaluateRoadPose(
   let fz: number;
 
   if (enterEdge === exitEdge) {
-    // Dead-end turnaround / freight bay pull-in and pull-out
     const inDx = 0.5 - u0;
     const inDz = 0.5 - v0;
     const inLen = Math.hypot(inDx, inDz) || 1;
@@ -289,6 +289,7 @@ export class RoadVehicleSystem {
       crashed: false,
       crashTimer: 0,
       activeTunnelId: null,
+      servicingStopRefId: null,
       tx: depot.tx,
       ty: depot.ty,
       enterEdge: oppositeEdge(depot.dir),
@@ -329,6 +330,7 @@ export class RoadVehicleSystem {
     v.exitEdge = depot.dir;
     v.progress = 0.5;
     v.activeTunnelId = null;
+    v.servicingStopRefId = null;
     v.inDepot = false;
     v.stopped = false;
     v.headingToDepot = false;
@@ -363,6 +365,7 @@ export class RoadVehicleSystem {
     v.waitingAtCrossing = false;
     v.loadingTimer = 0;
     v.activeTunnelId = null;
+    v.servicingStopRefId = null;
     v.speed = 0;
     v.tx = depot.tx;
     v.ty = depot.ty;
@@ -391,12 +394,17 @@ export class RoadVehicleSystem {
     v.exitEdge = oldEnter;
     v.progress = Math.max(0.05, Math.min(0.95, 1 - v.progress));
     v.loadingTimer = 0;
+    v.servicingStopRefId = null;
   }
 
   public sendToDepot(vehicleId: number): void {
     const v = this.getVehicleById(vehicleId);
     if (!v || v.inDepot || v.crashed) return;
     v.headingToDepot = !v.headingToDepot;
+    if (v.headingToDepot) {
+      v.loadingTimer = 0;
+      v.servicingStopRefId = null;
+    }
   }
 
   public addOrder(vehicleId: number, stopRefId: number): void {
@@ -412,6 +420,8 @@ export class RoadVehicleSystem {
     if (v.currentOrderIndex >= v.orders.length) {
       v.currentOrderIndex = 0;
     }
+    v.servicingStopRefId = null;
+    v.loadingTimer = 0;
   }
 
   public cycleOrderAction(vehicleId: number, orderIdx: number): void {
@@ -431,6 +441,10 @@ export class RoadVehicleSystem {
       v.orders = v.orders.filter((o) => o.stopRefId !== stopRefId);
       if (v.currentOrderIndex >= v.orders.length) {
         v.currentOrderIndex = 0;
+      }
+      if (v.servicingStopRefId === stopRefId) {
+        v.servicingStopRefId = null;
+        v.loadingTimer = 0;
       }
     }
   }
@@ -504,7 +518,10 @@ export class RoadVehicleSystem {
     currentDay = 0,
     onDelivery?: (revenue: number) => void,
     roadDepotGrid?: RoadDepotGrid,
-    stationGrid?: StationGrid
+    stationGrid?: StationGrid,
+    stationCargo?: StationCargoSystem,
+    industrySystem?: IndustrySystem,
+    townSystem?: TownSystem
   ): void {
     if (dt <= 0) return;
 
@@ -533,7 +550,39 @@ export class RoadVehicleSystem {
       if (v.loadingTimer > 0) {
         v.loadingTimer = Math.max(0, v.loadingTimer - dt);
         v.speed = 0;
-        continue;
+
+        if (v.loadingTimer <= 0 && v.servicingStopRefId !== null) {
+          const activeOrder = v.orders[v.currentOrderIndex];
+          const action: RoadOrderAction =
+            activeOrder?.stopRefId === v.servicingStopRefId
+              ? activeOrder.action
+              : 'normal';
+
+          let isFull = v.cargoAmount >= v.capacity;
+          if (stationCargo && stationGrid && stopGrid && action !== 'unload') {
+            const loadRes = stationCargo.loadRoadVehicleAtStop(
+              v,
+              v.servicingStopRefId,
+              stationGrid,
+              stopGrid,
+              true,
+              currentDay
+            );
+            isFull = loadRes.isFull;
+          }
+
+          if (action === 'full_load' && !isFull && !v.headingToDepot) {
+            v.loadingTimer = FULL_LOAD_POLL_SECONDS;
+            continue;
+          }
+
+          v.servicingStopRefId = null;
+          if (v.orders.length > 0) {
+            v.currentOrderIndex = (v.currentOrderIndex + 1) % v.orders.length;
+          }
+        } else {
+          continue;
+        }
       }
 
       const isUnderground =
@@ -566,7 +615,6 @@ export class RoadVehicleSystem {
         const [nextTx, nextTy] = stepTile(v.tx, v.ty, v.exitEdge);
         const nextEnter = oppositeEdge(v.exitEdge);
 
-        // Enter road depot when headingToDepot is active
         if (v.headingToDepot && roadDepotGrid) {
           const dep = roadDepotGrid.getDepotAt(nextTx, nextTy);
           if (dep && nextEnter === dep.dir) {
@@ -667,7 +715,6 @@ export class RoadVehicleSystem {
         v.enterEdge = nextEnter;
         v.exitEdge = chosen;
 
-        // Check arrival at a road stop or ordered adjacent rail station
         if (!v.headingToDepot) {
           const activeOrder = v.orders[v.currentOrderIndex];
           const stop = stopGrid?.getStopAt(v.tx, v.ty);
@@ -690,34 +737,28 @@ export class RoadVehicleSystem {
               stationGrid
             );
 
-          if (matchedRoadStop && stopRefId !== null) {
-            this.serviceAtStop(
+          const targetRefId =
+            matchedRoadStop && stopRefId !== null
+              ? stopRefId
+              : matchedRailStation && activeOrder
+                ? activeOrder.stopRefId
+                : null;
+
+          if (targetRefId !== null) {
+            const action: RoadOrderAction = activeOrder?.action ?? 'normal';
+            this.beginStopService(
               v,
-              stopRefId,
-              v.tx,
-              v.ty,
+              targetRefId,
+              action,
               currentDay,
-              activeOrder?.action ?? 'normal',
+              stationGrid,
+              stopGrid,
+              stationCargo,
+              industrySystem,
+              townSystem,
               onDelivery
             );
-            if (v.orders.length > 0) {
-              v.currentOrderIndex = (v.currentOrderIndex + 1) % v.orders.length;
-            }
-            v.loadingTimer = STOP_SERVICE_SECONDS;
-            v.progress = 0.5;
-            v.speed = 0;
-            break;
-          } else if (matchedRailStation && activeOrder) {
-            this.serviceAtStop(
-              v,
-              activeOrder.stopRefId,
-              v.tx,
-              v.ty,
-              currentDay,
-              activeOrder.action,
-              onDelivery
-            );
-            v.currentOrderIndex = (v.currentOrderIndex + 1) % v.orders.length;
+            v.servicingStopRefId = targetRefId;
             v.loadingTimer = STOP_SERVICE_SECONDS;
             v.progress = 0.5;
             v.speed = 0;
@@ -768,6 +809,7 @@ export class RoadVehicleSystem {
             v.crashTimer = ECONOMY.signals.crashClearSeconds;
             v.speed = 0;
             v.waitingAtCrossing = false;
+            v.servicingStopRefId = null;
             v.yaw += 0.65;
             onRoadCrash?.(v, tr);
             break;
@@ -777,45 +819,42 @@ export class RoadVehicleSystem {
     }
   }
 
-  private serviceAtStop(
+  private beginStopService(
     v: RoadVehicle,
     stopRefId: number,
-    tx: number,
-    ty: number,
-    currentDay: number,
     action: RoadOrderAction,
+    currentDay: number,
+    stationGrid?: StationGrid,
+    stopGrid?: RoadStopGrid,
+    stationCargo?: StationCargoSystem,
+    industrySystem?: IndustrySystem,
+    townSystem?: TownSystem,
     onDelivery?: (revenue: number) => void
   ): void {
-    if (v.cargoAmount > 0 && v.originStopRefId !== stopRefId) {
-      const dist = Math.max(2, Math.abs(tx - v.originTx) + Math.abs(ty - v.originTy));
-      const cargoEcon = getCargoEconomy(v.cargoType);
-      const days = Math.max(0, currentDay - v.loadedDay);
-      const decay = Math.max(
-        0.4,
-        1 - Math.max(0, days - cargoEcon.graceDays) * cargoEcon.decayPerDay
+    if (stationCargo && stationGrid && stopGrid && industrySystem && townSystem) {
+      const unloadRes = stationCargo.unloadRoadVehicleAtStop(
+        v,
+        stopRefId,
+        stationGrid,
+        stopGrid,
+        industrySystem,
+        townSystem,
+        currentDay
       );
-      const revenue = Math.max(
-        ECONOMY.payout.minPayout,
-        Math.round(
-          v.cargoAmount *
-            cargoEcon.baseRate *
-            (dist / ECONOMY.payout.distanceDivisor) *
-            decay
-        )
-      );
-      v.incomeThisYear += revenue;
-      v.totalCargoDelivered += v.cargoAmount;
-      v.cargoAmount = 0;
-      v.originStopRefId = null;
-      onDelivery?.(revenue);
-    }
+      if (unloadRes.deliveredUnits > 0) {
+        v.incomeThisYear += unloadRes.revenue;
+        v.totalCargoDelivered += unloadRes.deliveredUnits;
+        onDelivery?.(unloadRes.revenue);
+      }
 
-    if (action !== 'unload' && v.cargoAmount < v.capacity) {
-      v.cargoAmount = v.capacity;
-      v.originStopRefId = stopRefId;
-      v.originTx = tx;
-      v.originTy = ty;
-      v.loadedDay = currentDay;
+      stationCargo.loadRoadVehicleAtStop(
+        v,
+        stopRefId,
+        stationGrid,
+        stopGrid,
+        action !== 'unload',
+        currentDay
+      );
     }
   }
 
