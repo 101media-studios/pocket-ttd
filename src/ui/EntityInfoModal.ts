@@ -93,12 +93,14 @@ function renderCargoPoolBodyHtml(pool: StationCargoPool): string {
 
 export function renderStationSheetHtml(
   station: Station,
-  pool: StationCargoPool
+  pool: StationCargoPool,
+  isMultimodal = false
 ): string {
+  const badge = isMultimodal ? '🏛+🚏' : '🏛';
   return `
     <div class="depot-sheet">
       <div class="depot-header">
-        <strong>🏛 ${station.name} (${station.platforms}×${station.length})</strong>
+        <strong>${badge} ${station.name} (${station.platforms}×${station.length})</strong>
         <button id="btn-close-entity" class="hud-btn">✕</button>
       </div>
       ${renderCargoPoolBodyHtml(pool)}
@@ -108,9 +110,14 @@ export function renderStationSheetHtml(
 
 export function renderRoadStopSheetHtml(
   stop: RoadStop,
-  pool: StationCargoPool
+  pool: StationCargoPool,
+  isMultimodal = false
 ): string {
-  const icon = stop.kind === 'bus_stop' ? '🚌' : '📦';
+  const icon = isMultimodal
+    ? '🏛+🚏'
+    : stop.kind === 'bus_stop'
+      ? '🚌'
+      : '📦';
   return `
     <div class="depot-sheet">
       <div class="depot-header">
