@@ -65,11 +65,17 @@ function renderCargoPoolBodyHtml(pool: StationCargoPool): string {
       : `<div class="catalog-list">` +
         entries
           .map(([cargoId, amt]) => {
-            const cargo = CARGOS[cargoId as keyof typeof CARGOS];
+            const key = cargoId as keyof typeof CARGOS;
+            const cargo = CARGOS[key];
             if (!cargo) return '';
+            const transferred = pool.transferredWaiting[key] ?? 0;
+            const transferBadge =
+              transferred > 0
+                ? ` <small>(🔄 ${t('stations.transferredCount', { n: transferred })})</small>`
+                : '';
             return `
               <div class="catalog-row">
-                <span>${cargo.icon} ${t(cargo.nameKey)}</span>
+                <span>${cargo.icon} ${t(cargo.nameKey)}${transferBadge}</span>
                 <strong>${amt}</strong>
               </div>
             `;
