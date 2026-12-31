@@ -1,4 +1,5 @@
 import type { PlayerTownStructureDef } from './types';
+export { TOWN_NAMES } from './townNames';
 
 /**
  * Add new player-built civic, tourism, or entertainment town buildings here!
@@ -35,37 +36,4 @@ export const PLAYER_TOWN_STRUCTURES: readonly PlayerTownStructureDef[] = [
     primaryColor: 0xd6c3a5,
     accentColor: 0x2b4c65
   }
-];
-
-export const TOWN_NAMES: readonly string[] = [
-  'Harborvik',
-  'Mäntylä',
-  'Rautala',
-  'Koskela',
-  'Nordvik',
-  'Salo',
-  'Kallio',
-  'Vaara',
-  'Järvenpää',
-  'Laakso',
-  'Tervala',
-  'Korpilahti',
-  'Haapavesi',
-  'Siltakylä',
-  'Tammiharju',
-  'Vuorela',
-  'Pihlaja',
-  'Rantala',
-  'Honkajoki',
-  'Kiviniemi',
-  'Suvilahti',
-  'Länsikari',
-  'Kuusamo',
-  'Koivula',
-  ' Katajaharju',
-  'Savilahti',
-  'Peltola',
-  'Virkkala',
-  'Koskenranta',
-  'Harjula'
 ];

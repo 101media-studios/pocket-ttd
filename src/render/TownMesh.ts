@@ -193,6 +193,224 @@ export class TownMesh {
         break;
       }
 
+      case 'harbor_lighthouse': {
+        const base = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.32, 0.38, 0.14, 8),
+          this.getMat(0x7c858e)
+        );
+        base.position.set(0, 0.07, 0);
+        g.add(base);
+
+        const lowerTower = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.2, 0.27, 0.56, 8),
+          wallMat
+        );
+        lowerTower.position.set(0, 0.42, 0);
+        g.add(lowerTower);
+
+        const stripe = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.18, 0.21, 0.22, 8),
+          roofMat
+        );
+        stripe.position.set(0, 0.8, 0);
+        g.add(stripe);
+
+        const upperTower = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.16, 0.18, 0.2, 8),
+          wallMat
+        );
+        upperTower.position.set(0, 1.0, 0);
+        g.add(upperTower);
+
+        const lantern = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.14, 0.14, 0.18, 8),
+          accentMat
+        );
+        lantern.position.set(0, 1.18, 0);
+        g.add(lantern);
+
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.2, 8), roofMat);
+        cap.position.set(0, 1.36, 0);
+        g.add(cap);
+        break;
+      }
+
+      case 'mountain_chapel': {
+        const plinth = new THREE.Mesh(
+          new THREE.BoxGeometry(0.84, 0.08, 0.84),
+          this.getMat(0x6b7280)
+        );
+        plinth.position.set(0, 0.04, 0);
+        g.add(plinth);
+
+        const nave = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.42, 0.72), wallMat);
+        nave.position.set(0, 0.29, -0.02);
+        g.add(nave);
+
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(0.5, 0.36, 4), roofMat);
+        roof.rotation.y = Math.PI * 0.25;
+        roof.scale.set(0.9, 1, 1.12);
+        roof.position.set(0, 0.68, -0.02);
+        g.add(roof);
+
+        const belfry = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.34, 0.22), accentMat);
+        belfry.position.set(0, 0.86, 0.16);
+        g.add(belfry);
+
+        const spire = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.28, 4), roofMat);
+        spire.rotation.y = Math.PI * 0.25;
+        spire.position.set(0, 1.16, 0.16);
+        g.add(spire);
+        break;
+      }
+
+      case 'water_tower': {
+        const pad = new THREE.Mesh(
+          new THREE.BoxGeometry(0.82, 0.06, 0.82),
+          this.getMat(0x64748b)
+        );
+        pad.position.set(0, 0.03, 0);
+        g.add(pad);
+
+        const legMat = this.getMat(0x3b4252);
+        for (const [lx, lz] of [
+          [-0.2, -0.2],
+          [0.2, -0.2],
+          [-0.2, 0.2],
+          [0.2, 0.2]
+        ]) {
+          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.68, 0.08), legMat);
+          leg.position.set(lx, 0.4, lz);
+          g.add(leg);
+        }
+
+        const tank = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.32, 0.32, 0.38, 10),
+          wallMat
+        );
+        tank.position.set(0, 0.92, 0);
+        g.add(tank);
+
+        const band = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.335, 0.335, 0.06, 10),
+          accentMat
+        );
+        band.position.set(0, 0.92, 0);
+        g.add(band);
+
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.24, 10), roofMat);
+        cap.position.set(0, 1.23, 0);
+        g.add(cap);
+        break;
+      }
+
+      case 'alpine_chalet': {
+        const bw = spanX > 1 ? spanX - 0.34 : 0.64;
+        const bd = spanZ > 1 ? spanZ - 0.34 : 0.58;
+
+        const stoneBase = new THREE.Mesh(
+          new THREE.BoxGeometry(bw, 0.2, bd),
+          this.getMat(0x7c7b77)
+        );
+        stoneBase.position.set(0, 0.1, 0);
+        g.add(stoneBase);
+
+        const timberUpper = new THREE.Mesh(
+          new THREE.BoxGeometry(bw + 0.04, 0.26, bd + 0.04),
+          wallMat
+        );
+        timberUpper.position.set(0, 0.33, 0);
+        g.add(timberUpper);
+
+        const balcony = new THREE.Mesh(
+          new THREE.BoxGeometry(bw * 0.72, 0.07, 0.12),
+          accentMat
+        );
+        balcony.position.set(0, 0.25, bd * 0.5 + 0.05);
+        g.add(balcony);
+
+        const roof = new THREE.Mesh(
+          new THREE.ConeGeometry(Math.max(bw, bd) * 0.72, 0.36, 4),
+          roofMat
+        );
+        roof.rotation.y = Math.PI * 0.25;
+        roof.scale.set(bw >= bd ? 1.15 : 0.9, 1, bd > bw ? 1.15 : 0.9);
+        roof.position.set(0, 0.64, 0);
+        g.add(roof);
+        break;
+      }
+
+      case 'boathouse_row': {
+        const deck = new THREE.Mesh(
+          new THREE.BoxGeometry(spanX - 0.1, 0.06, spanZ - 0.14),
+          this.getMat(0x8a6d4b)
+        );
+        deck.position.set(0, 0.03, 0);
+        g.add(deck);
+
+        const units = Math.max(2, spanX + 1);
+        const unitW = (spanX - 0.24) / units;
+        const altMat = this.getMat(0x3b6998);
+        for (let i = 0; i < units; i++) {
+          const ux = -((spanX - 0.24) * 0.5) + unitW * (i + 0.5);
+          const h = i % 2 === 0 ? 0.38 : 0.32;
+          const bodyMat = i % 3 === 0 ? wallMat : i % 3 === 1 ? accentMat : altMat;
+          const body = new THREE.Mesh(
+            new THREE.BoxGeometry(unitW - 0.05, h, 0.58),
+            bodyMat
+          );
+          body.position.set(ux, 0.06 + h * 0.5, -0.04);
+          g.add(body);
+
+          const roof = new THREE.Mesh(
+            new THREE.ConeGeometry(unitW * 0.72, 0.22, 4),
+            roofMat
+          );
+          roof.rotation.y = Math.PI * 0.25;
+          roof.scale.set(1, 1, 1.25);
+          roof.position.set(ux, 0.06 + h + 0.11, -0.04);
+          g.add(roof);
+        }
+        break;
+      }
+
+      case 'brick_mill': {
+        const hall = new THREE.Mesh(
+          new THREE.BoxGeometry(spanX - 0.2, 0.56, spanZ - 0.24),
+          wallMat
+        );
+        hall.position.set(0, 0.28, 0);
+        g.add(hall);
+
+        const bays = 3;
+        const bayW = (spanX - 0.24) / bays;
+        for (let i = 0; i < bays; i++) {
+          const bx = -((spanX - 0.24) * 0.5) + bayW * (i + 0.5);
+          const sawRoof = new THREE.Mesh(
+            new THREE.BoxGeometry(bayW - 0.04, 0.14, spanZ - 0.22),
+            roofMat
+          );
+          sawRoof.rotation.z = 0.24;
+          sawRoof.position.set(bx, 0.62, 0);
+          g.add(sawRoof);
+        }
+
+        const trim = new THREE.Mesh(
+          new THREE.BoxGeometry(spanX - 0.18, 0.05, spanZ - 0.22),
+          accentMat
+        );
+        trim.position.set(0, 0.34, 0);
+        g.add(trim);
+
+        const chimney = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.08, 0.12, 1.15, 7),
+          this.getMat(0x5c2e24)
+        );
+        chimney.position.set((spanX - 0.44) * 0.5, 0.58, -(spanZ - 0.44) * 0.5);
+        g.add(chimney);
+        break;
+      }
+
       case 'cottage': {
         const body = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.3, 0.54), wallMat);
         body.position.set(0, 0.15, 0);

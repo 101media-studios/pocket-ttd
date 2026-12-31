@@ -3,6 +3,18 @@
 Kaikki **Pocket Transport Tycoon (`PocketTTD`)** -pelin merkittävät muutokset kirjataan tähän tiedostoon.
 Versiointi noudattaa [Semantic Versioning](https://semver.org/) -mallia (`PÄÄ.OMINAISUUS.KORJAUS`).
 
+## [0.3.0] - 2026-12-31
+
+### Lisätty
+- **5 rakenteellisesti ja visuaalisesti erilaista kaupunkityyppiä (`src/data/towns/archetypes.ts`):**
+  - ⚓ **Rantakaupunki (`coastal`):** Pitkänomainen rantaa myötäilevä katuverkko, majakka (`harbor_lighthouse`) ja värikkäät ranta-aitat (`boathouse_row`).
+  - ⛰️ **Vuorikaupunki (`mountain`):** Maaston ylängöille (`h = 4..7`) rakentuva orgaaninen harjannekatu sivupistoineen, alppimajat (`alpine_chalet`) ja kalliokappeli (`mountain_chapel`).
+  - 🏭 **Teollisuuskaupunki (`industrial`):** Tiivis punatiilinen kortteliruudukko, vesitorni (`water_tower`) ja sahakattoinen tehdasrakennus (`brick_mill`).
+  - 🏛️ **Kauppakaupunki (`market`):** Leveät keskusbulevardit ristimuodossa, kauppahallit, sisäpihakorttelit ja torimaamerkit.
+  - 🌲 **Metsäkylä (`woodland`):** Väljä haarautuva kylätieverkko vihreine taskuineen ja runsaasti puutaloja sekä huviloita.
+- **Laajennettu 180 kaupunginnimen lista (`src/data/towns/townNames.ts`):** 36 teemaan sopivaa nimeä jokaiselle viidelle kaupunkityypille (ei enää tuplanimiä edes tulevilla laajoilla `512×512`-kartoilla).
+- **Kaupunkityyppi näkyviin tietokorttiin:** Kaupunkia napauttaessa näkyy sen tyyppikuvake ja nimi kaikilla kielillä (`en`, `fi`, `fa`).
+
 ## [0.2.0] - 2026-12-31
 
 ### Lisätty

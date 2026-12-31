@@ -28,7 +28,7 @@ Pocket Transport Tycoon (`PocketTTD`) is a mobile-first isometric low-poly 3D tr
 - `cargos.ts`, `trees.ts`, `worldGen.ts`: Cargo metadata, biome tree bands, and map generation parameters.
 - `vehicles/`: Modular vehicle registry (`types.ts`, `railLocomotives.ts`, `railWagons.ts`, `roadVehicles.ts`, `index.ts`).
 - `industries/`: Modular industry registry (`types.ts`, `primaryIndustries.ts`, `processingIndustries.ts`, `index.ts`) with footprints, input/output cargos, and `.glb` model metadata.
-- `towns/`: Town building catalog (`types.ts`, `housingEras.ts`, `playerStructures.ts`, `index.ts`) separating autonomous zoned era housing from player-built civic/entertainment structures.
+- `towns/`: Modular town registry (`types.ts`, `archetypes.ts`, `townNames.ts`, `housingEras.ts`, `playerStructures.ts`, `index.ts`) defining 5 terrain-matched town archetypes (`coastal`, `mountain`, `industrial`, `market`, `woodland`), 180 regional town names, 21 zoned buildings, and player-built civic/entertainment structures.
 
 ### `src/core/` — Headless Simulation
 - **`world/`**
@@ -58,7 +58,7 @@ Pocket Transport Tycoon (`PocketTTD`) is a mobile-first isometric low-poly 3D tr
   - `TerminalRegistry.ts`: Mode-agnostic `TerminalFacility` & `TerminalProvider` abstraction (`'rail' | 'road' | 'water' | 'air'`) with built-in rail and road adapters plus `registerTerminalProvider` hook for future ships/aircraft.
   - `StationCargoSystem.ts`: Edge-touching multimodal hub clustering, FIFO `CargoLot` queues, universal `unloadCarrierSlotsAtTerminal` / `loadCarrierSlotsAtTerminal` slot handlers, feeder `Transfer` staging & leg credit accounting, and true origin-to-destination final payout settlement.
   - `IndustrySystem.ts`: Monthly primary output and input-to-output processing chains (`Forest -> Sawmill`, `Coal Mine -> Power Plant`).
-  - `TownSystem.ts`: Variable `1×2`–`3×3` block town street grids with BFS connectivity, bus-stop-safe road extension, zoned multi-tile road-facing housing eras, population growth, and player-built civic/entertainment structures.
+  - `TownSystem.ts`: Terrain-aware town archetype detection, 5 structural street-layout generators (`waterfront`, `terrace_spine`, `dense_grid`, `boulevard_cross`, `hamlet_branches`) with BFS connectivity, bus-stop-safe road extension, archetype-weighted road-facing housing, population growth, and player-built civic/entertainment structures.
   - `NamingSystem.ts`: Procedural town- and industry-aware naming for industries, rail stations, bus stops, and freight bays.
   - `FinanceSystem.ts`: Cash, loans, interest, and categorized rail/road ledger.
 
