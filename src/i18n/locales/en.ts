@@ -57,7 +57,10 @@ export const en = {
     inspectCrossing: 'Level Crossing · {lights}',
     lightsInstalled: 'Warning Lights',
     lightsNone: 'Unprotected (No Lights)',
-    crashToast: 'Crossing crash! Vehicle {v} hit by Train {t}!'
+    crashToast: 'Crossing crash! Vehicle {v} hit by Train {t}!',
+    placeOnStraightRoad: 'Place on a straight road tile',
+    busStopShort: 'Bus',
+    cargoStopShort: 'Cargo'
   },
   roadDepot: {
     title: 'Road Depot',

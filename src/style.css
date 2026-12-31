@@ -23,7 +23,7 @@ body {
   overflow: hidden;
   background-color: #1d322a;
   color: var(--text-primary);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: 'Vazirmatn', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Tahoma, sans-serif;
 }
 
 #game-canvas {
@@ -322,7 +322,7 @@ body {
 
 .consist-chip small {
   font-size: 11px;
-  margin-left: 3px;
+  margin-inline-start: 3px;
   color: #cbd5e1;
 }
 
@@ -400,13 +400,13 @@ body {
 .finance-table th,
 .finance-table td {
   padding: 5px 6px;
-  text-align: right;
+  text-align: end;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .finance-table th:first-child,
 .finance-table td:first-child {
-  text-align: left;
+  text-align: start;
   color: #cbd5e1;
 }
 
@@ -459,7 +459,7 @@ body {
 
 .fleet-card {
   width: 100%;
-  text-align: left;
+  text-align: start;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 12px;
@@ -532,7 +532,7 @@ body {
 }
 
 .finance-table tr.fin-subrow td:first-child {
-  padding-left: 16px;
+  padding-inline-start: 16px;
   color: #94a3b8;
 }
 .revenue-toast.hidden {

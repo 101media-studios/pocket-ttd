@@ -59,7 +59,10 @@ export const fi: TranslationDict = {
     inspectCrossing: 'Tasoristeys · {lights}',
     lightsInstalled: 'Varoitusvalot',
     lightsNone: 'Vartioimaton (ei valoja)',
-    crashToast: 'Tasoristeyskolari! Ajoneuvo {v} jäi junan {t} alle!'
+    crashToast: 'Tasoristeyskolari! Ajoneuvo {v} jäi junan {t} alle!',
+    placeOnStraightRoad: 'Aseta suoralle tieruudulle',
+    busStopShort: 'Bussi',
+    cargoStopShort: 'Rahti'
   },
   roadDepot: {
     title: 'Autovarikko',

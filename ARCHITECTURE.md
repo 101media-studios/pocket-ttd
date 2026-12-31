@@ -9,7 +9,7 @@ Pocket Transport Tycoon (`PocketTTD`) is a mobile-first isometric low-poly 3D tr
 3. **Plug-and-Play Entity Registries (`src/data/<domain>/`):** Vehicles, industries, town structures, cargos, and trees are defined declaratively in domain registries with barrel `index.ts` exports.
 4. **Extensible Multimodal Terminal & Feeder Architecture (`TerminalRegistry.ts` + `StationCargoSystem.ts`):** All transport modes (`'rail' | 'road' | 'water' | 'air'`) expose uniform `TerminalFacility` descriptors and use `CargoLot` packets so future docks, ships, and airports plug into multimodal hubs and `Transfer` chains without rewriting economy logic.
 5. **Thin Bootstrap (`src/main.ts`):** `main.ts` only initializes WebGL, `GameSession`, `HudController`, `TouchController`, and the `animate` loop.
-6. **Multilingual i18n (`src/i18n/`):** English (`en.ts`) is the primary dictionary and Finnish (`fi.ts`) mirrors every key.
+6. **Multilingual i18n (`src/i18n/`):** English (`en.ts`) is the primary dictionary; Finnish (`fi.ts`) and Persian (`fa.ts`, with full RTL layout) mirror every key.
 
 ---
 
@@ -73,4 +73,4 @@ Pocket Transport Tycoon (`PocketTTD`) is a mobile-first isometric low-poly 3D tr
 
 ### `src/i18n/` — Localization
 - `index.ts`: Typed `t(key, params)` helper, locale state, and formatters.
-- `locales/en.ts`, `locales/fi.ts`: Primary English and mirrored Finnish translation dictionaries.
+- `locales/en.ts`, `locales/fi.ts`, `locales/fa.ts`: Primary English, mirrored Finnish, and mirrored Persian (`fa`, RTL) translation dictionaries.
