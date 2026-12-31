@@ -23,7 +23,9 @@ export const WORLD_GEN = {
     borderMargin: 7,
     /** Allowed terrain elevation range for town centers */
     minCenterElevation: 2,
-    maxCenterElevation: 5,
+    maxCenterElevation: 7,
+    /** Placement attempts when populating towns across the map */
+    maxPlacementAttempts: 1200,
 
     /** Starter town size tiers (number of houses at map start) */
     smallTownHouses: { min: 9, max: 13 },

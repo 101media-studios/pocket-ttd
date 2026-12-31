@@ -1,20 +1,26 @@
+import { getTownArchetypeDef, TOWN_ARCHETYPES } from './archetypes';
 import {
   getEligibleHouseDefs,
   getHouseDef,
   getHouseTierDef,
   TOWN_HOUSE_CATALOG
 } from './housingEras';
-import { PLAYER_TOWN_STRUCTURES, TOWN_NAMES } from './playerStructures';
+import { PLAYER_TOWN_STRUCTURES } from './playerStructures';
+import { pickTownName, TOWN_NAMES, TOWN_NAMES_BY_ARCHETYPE } from './townNames';
 import type { PlayerTownStructureDef } from './types';
 
 export * from './types';
 export {
+  TOWN_ARCHETYPES,
   TOWN_HOUSE_CATALOG,
   PLAYER_TOWN_STRUCTURES,
   TOWN_NAMES,
+  TOWN_NAMES_BY_ARCHETYPE,
+  getTownArchetypeDef,
   getHouseDef,
   getEligibleHouseDefs,
-  getHouseTierDef
+  getHouseTierDef,
+  pickTownName
 };
 
 const STRUCT_BY_ID = new Map<string, PlayerTownStructureDef>(

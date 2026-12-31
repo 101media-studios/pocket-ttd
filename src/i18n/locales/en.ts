@@ -150,7 +150,12 @@ export const en = {
     mo: 'mo',
     builtServices: 'Player-Built Town Buildings',
     buildNewService: 'Build Entertainment & Civic',
-    noStructuresYet: 'None built yet. Add buildings below to boost passengers & growth.'
+    noStructuresYet: 'None built yet. Add buildings below to boost passengers & growth.',
+    archetypeCoastal: 'Coastal Town',
+    archetypeMountain: 'Mountain Town',
+    archetypeIndustrial: 'Industrial City',
+    archetypeMarket: 'Market City',
+    archetypeWoodland: 'Woodland Village'
   },
   depot: {
     title: 'Train Depot',

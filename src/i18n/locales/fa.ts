@@ -152,7 +152,12 @@ export const fa: TranslationDict = {
     mo: 'ماه',
     builtServices: 'ساختمان‌های ساخته شده شما',
     buildNewService: 'ساخت تفریحی و شهری',
-    noStructuresYet: 'هنوز ساختمانی نساخته‌اید. از پایین اضافه کنید تا مسافران و رشد شهر بیشتر شود.'
+    noStructuresYet: 'هنوز ساختمانی نساخته‌اید. از پایین اضافه کنید تا مسافران و رشد شهر بیشتر شود.',
+    archetypeCoastal: 'شهر ساحلی',
+    archetypeMountain: 'شهر کوهستانی',
+    archetypeIndustrial: 'شهر صنعتی',
+    archetypeMarket: 'شهر تجاری',
+    archetypeWoodland: 'روستای جنگلی'
   },
   depot: {
     title: 'گاراژ قطار',

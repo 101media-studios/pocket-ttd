@@ -1,7 +1,7 @@
 import { CARGOS } from '../data/cargos';
 import { getTownStructureEconomy } from '../data/economy';
 import { getIndustryDef } from '../data/industries';
-import { getAvailableTownStructures, getPlayerTownStructureDef } from '../data/towns';
+import { getAvailableTownStructures, getPlayerTownStructureDef, getTownArchetypeDef } from '../data/towns';
 import type { IndustryInstance } from '../core/economy/IndustrySystem';
 import type { StationCargoPool } from '../core/economy/StationCargoSystem';
 import type { PlacedTownStructure, Town } from '../core/economy/TownSystem';
@@ -142,6 +142,7 @@ export function renderTownSheetHtml(
   activeBuildDefId: string | null
 ): string {
   const available = getAvailableTownStructures(year);
+  const archDef = getTownArchetypeDef(town.archetype);
 
   const builtList =
     structures.length === 0
@@ -179,12 +180,12 @@ export function renderTownSheetHtml(
   return `
     <div class="depot-sheet">
       <div class="depot-header">
-        <strong>🏙 ${town.name} · ${t('towns.pop', { n: town.population })}</strong>
+        <strong>${archDef.icon} ${town.name} · ${t('towns.pop', { n: town.population })}</strong>
         <button id="btn-close-entity" class="hud-btn">✕</button>
       </div>
       <div class="depot-body">
         <div class="train-status-banner">
-          🧑 ${town.monthlyPassengerOutput}/${t('towns.mo')} (×${town.passengerMultiplier}) · ✉️ ${town.monthlyMailOutput}/${t('towns.mo')}
+          ${archDef.icon} ${t(archDef.nameKey)} · 🧑 ${town.monthlyPassengerOutput}/${t('towns.mo')} (×${town.passengerMultiplier}) · ✉️ ${town.monthlyMailOutput}/${t('towns.mo')}
         </div>
         <div class="depot-section-label">${t('towns.builtServices')}</div>
         ${builtList}

@@ -152,7 +152,12 @@ export const fi: TranslationDict = {
     mo: 'kk',
     builtServices: 'Rakennetut palvelut & viihde',
     buildNewService: 'Rakenna viihde- tai palvelurakennus',
-    noStructuresYet: 'Ei vielä omia rakennuksia. Lisää alta kasvattaaksesi matkustajia ja kaupunkia.'
+    noStructuresYet: 'Ei vielä omia rakennuksia. Lisää alta kasvattaaksesi matkustajia ja kaupunkia.',
+    archetypeCoastal: 'Rantakaupunki',
+    archetypeMountain: 'Vuorikaupunki',
+    archetypeIndustrial: 'Teollisuuskaupunki',
+    archetypeMarket: 'Kauppakaupunki',
+    archetypeWoodland: 'Metsäkylä'
   },
   depot: {
     title: 'Veturivarikko',

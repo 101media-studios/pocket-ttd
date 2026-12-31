@@ -1,7 +1,8 @@
-import type { HouseZone, TownHouseDef } from './types';
+import type { HouseZone, TownArchetype, TownHouseDef } from './types';
 
 /**
- * Modular town building catalog (1930s+ starter era: 12 distinct buildings).
+ * Modular town building catalog (1930s+ starter era: 20 distinct buildings,
+ * including coastal, mountain, industrial, market, and woodland architecture).
  * Tweak `populationCapacity`, `width`, `height`, `weight`, or colors freely here.
  */
 export const TOWN_HOUSE_CATALOG: readonly TownHouseDef[] = [
@@ -41,12 +42,57 @@ export const TOWN_HOUSE_CATALOG: readonly TownHouseDef[] = [
     height: 1,
     populationCapacity: 18,
     zone: 'landmark',
-    weight: 5,
+    weight: 6,
     visualKind: 'church',
     wallColor: 0xd6cfc2,
     roofColor: 0x4a5568,
     accentColor: 0xd97706,
     stories: 2
+  },
+  {
+    id: 'landmark_lighthouse_1x1',
+    eraStartYear: 1930,
+    width: 1,
+    height: 1,
+    populationCapacity: 10,
+    zone: 'landmark',
+    weight: 12,
+    visualKind: 'harbor_lighthouse',
+    wallColor: 0xf1f5f9,
+    roofColor: 0xb91c1c,
+    accentColor: 0xfef08a,
+    stories: 3,
+    archetypes: ['coastal']
+  },
+  {
+    id: 'landmark_chapel_1x1',
+    eraStartYear: 1930,
+    width: 1,
+    height: 1,
+    populationCapacity: 12,
+    zone: 'landmark',
+    weight: 11,
+    visualKind: 'mountain_chapel',
+    wallColor: 0x9ca3af,
+    roofColor: 0x334155,
+    accentColor: 0xd97706,
+    stories: 2,
+    archetypes: ['mountain', 'woodland']
+  },
+  {
+    id: 'landmark_watertower_1x1',
+    eraStartYear: 1930,
+    width: 1,
+    height: 1,
+    populationCapacity: 10,
+    zone: 'landmark',
+    weight: 12,
+    visualKind: 'water_tower',
+    wallColor: 0x8f4232,
+    roofColor: 0x2f3842,
+    accentColor: 0xcbd5e1,
+    stories: 3,
+    archetypes: ['industrial']
   },
 
   // --- Outer & Suburban (1x1, 2x1) ---
@@ -79,6 +125,21 @@ export const TOWN_HOUSE_CATALOG: readonly TownHouseDef[] = [
     stories: 1
   },
   {
+    id: 'house_chalet_1x1',
+    eraStartYear: 1930,
+    width: 1,
+    height: 1,
+    populationCapacity: 18,
+    zone: 'outer',
+    weight: 13,
+    visualKind: 'alpine_chalet',
+    wallColor: 0x8c5a34,
+    roofColor: 0x333a42,
+    accentColor: 0xd6d3cd,
+    stories: 2,
+    archetypes: ['mountain', 'woodland']
+  },
+  {
     id: 'house_villa_2x1',
     eraStartYear: 1930,
     width: 2,
@@ -91,6 +152,21 @@ export const TOWN_HOUSE_CATALOG: readonly TownHouseDef[] = [
     roofColor: 0x7c3a2d,
     accentColor: 0x4d9b58,
     stories: 2
+  },
+  {
+    id: 'house_boathouse_outer_2x1',
+    eraStartYear: 1930,
+    width: 2,
+    height: 1,
+    populationCapacity: 24,
+    zone: 'outer',
+    weight: 12,
+    visualKind: 'boathouse_row',
+    wallColor: 0xa63c2d,
+    roofColor: 0x334155,
+    accentColor: 0xd9a441,
+    stories: 1,
+    archetypes: ['coastal']
   },
 
   // --- Mid-Town Residential & Mixed (1x1, 2x1, 3x1) ---
@@ -107,6 +183,36 @@ export const TOWN_HOUSE_CATALOG: readonly TownHouseDef[] = [
     roofColor: 0x4b423b,
     accentColor: 0xb91c1c,
     stories: 2
+  },
+  {
+    id: 'house_chalet_mid_2x1',
+    eraStartYear: 1930,
+    width: 2,
+    height: 1,
+    populationCapacity: 36,
+    zone: 'mid',
+    weight: 11,
+    visualKind: 'alpine_chalet',
+    wallColor: 0x9c663b,
+    roofColor: 0x2d3748,
+    accentColor: 0xcbd5e1,
+    stories: 2,
+    archetypes: ['mountain', 'woodland']
+  },
+  {
+    id: 'house_boathouse_mid_2x1',
+    eraStartYear: 1930,
+    width: 2,
+    height: 1,
+    populationCapacity: 38,
+    zone: 'mid',
+    weight: 11,
+    visualKind: 'boathouse_row',
+    wallColor: 0x3b6998,
+    roofColor: 0x3b4252,
+    accentColor: 0xe6b85c,
+    stories: 2,
+    archetypes: ['coastal']
   },
   {
     id: 'house_row_2x1',
@@ -167,6 +273,21 @@ export const TOWN_HOUSE_CATALOG: readonly TownHouseDef[] = [
     stories: 2
   },
   {
+    id: 'house_brick_mill_2x1',
+    eraStartYear: 1930,
+    width: 2,
+    height: 1,
+    populationCapacity: 62,
+    zone: 'core',
+    weight: 10,
+    visualKind: 'brick_mill',
+    wallColor: 0x8c3b2e,
+    roofColor: 0x2f3640,
+    accentColor: 0xcbd5e1,
+    stories: 2,
+    archetypes: ['industrial']
+  },
+  {
     id: 'house_courtyard_2x2',
     eraStartYear: 1930,
     width: 2,
@@ -201,13 +322,20 @@ const HOUSE_BY_ID = new Map<string, TownHouseDef>(
 );
 
 export function getHouseDef(id: string): TownHouseDef {
-  return HOUSE_BY_ID.get(id) ?? TOWN_HOUSE_CATALOG[3];
+  return HOUSE_BY_ID.get(id) ?? TOWN_HOUSE_CATALOG[6];
 }
 
-export function getEligibleHouseDefs(year: number, zone: HouseZone): TownHouseDef[] {
-  return TOWN_HOUSE_CATALOG.filter(
-    (d) => d.zone === zone && d.eraStartYear <= year
-  );
+export function getEligibleHouseDefs(
+  year: number,
+  zone: HouseZone,
+  archetype?: TownArchetype
+): TownHouseDef[] {
+  return TOWN_HOUSE_CATALOG.filter((d) => {
+    if (d.zone !== zone || d.eraStartYear > year) return false;
+    if (d.archetypes && archetype && !d.archetypes.includes(archetype)) return false;
+    if (d.archetypes && !archetype) return false;
+    return true;
+  });
 }
 
 /** Legacy helper kept for compatibility if older code references numeric tiers. */

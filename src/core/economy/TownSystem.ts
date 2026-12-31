@@ -6,8 +6,10 @@ import {
   getEligibleHouseDefs,
   getHouseDef,
   getPlayerTownStructureDef,
-  TOWN_NAMES,
+  getTownArchetypeDef,
+  pickTownName,
   type HouseZone,
+  type TownArchetype,
   type TownHouseDef
 } from '../../data/towns';
 import { getMapScaleBalance, WORLD_GEN } from '../../data/worldGen';
@@ -52,6 +54,7 @@ export interface PlacedTownStructure {
 export interface Town {
   id: number;
   name: string;
+  archetype: TownArchetype;
   centerX: number;
   centerY: number;
   population: number;
@@ -75,6 +78,13 @@ export interface TownStructurePlan {
 interface TownStreetPlan {
   xs: Set<number>;
   ys: Set<number>;
+  /** Primary orientation axis ('x' = East-West, 'y' = North-South) */
+  primaryAxis: 'x' | 'y';
+  /** Allowed X/Y bounds for initial street layout & organic growth */
+  extentX: number;
+  extentY: number;
+  /** Optional explicit street mask for organic/branching layouts (relative "dx,dy") */
+  allowedStreetTiles?: Set<string>;
 }
 
 function hashRand(seed: number, step: number): number {
@@ -84,27 +94,150 @@ function hashRand(seed: number, step: number): number {
   return ((n ^ (n >>> 13)) >>> 0) / 4294967296;
 }
 
-function pickWeightedDef(defs: readonly TownHouseDef[], roll: number): TownHouseDef {
+function pickWeightedDef(
+  defs: readonly TownHouseDef[],
+  roll: number,
+  archetype?: TownArchetype
+): TownHouseDef {
+  const weights = archetype ? getTownArchetypeDef(archetype).visualWeights : undefined;
   let total = 0;
-  for (const d of defs) total += d.weight;
+  for (const d of defs) {
+    total += d.weight * (weights?.[d.visualKind] ?? 1);
+  }
   let target = roll * total;
   for (const d of defs) {
-    target -= d.weight;
+    target -= d.weight * (weights?.[d.visualKind] ?? 1);
     if (target <= 0) return d;
   }
   return defs[defs.length - 1];
 }
 
+interface TerrainSiteProfile {
+  archetype: TownArchetype;
+  primaryAxis: 'x' | 'y';
+}
+
 /**
- * Generates deterministic per-town street coordinates along X and Y relative to (centerX, centerY).
- * One axis allows block spans of 1..3 tiles (never two 1s in a row) while the perpendicular axis
- * uses spans of 2..3 tiles, guaranteeing every city block is between 1x2 (min) and 3x3 (max).
+ * Inspects local water proximity, elevation, slopes, and surrounding trees to assign
+ * a terrain-authentic town archetype and primary street orientation.
  */
-function buildTownStreetPlan(townId: number, seed: number, maxExtent: number): TownStreetPlan {
+function analyzeTownSite(
+  cx: number,
+  cy: number,
+  terrain: TerrainGrid,
+  trees: TreeSystem,
+  archetypeCounts: Record<TownArchetype, number>,
+  townIndex: number,
+  seed: number
+): TerrainSiteProfile {
+  const centerElev = terrain.getTileMinHeight(cx, cy);
+  let waterCount = 0;
+  let nearWater = false;
+  let waterVecX = 0;
+  let waterVecY = 0;
+  let slopeCount = 0;
+  let highTileCount = 0;
+  let treeCount = 0;
+  let flatAlongX = 0;
+  let flatAlongY = 0;
+
+  for (let dy = -6; dy <= 6; dy++) {
+    for (let dx = -6; dx <= 6; dx++) {
+      const tx = cx + dx;
+      const ty = cy + dy;
+      if (!terrain.isValidTile(tx, ty)) continue;
+
+      const dist = Math.abs(dx) + Math.abs(dy);
+      if (terrain.isWaterTile(tx, ty)) {
+        waterCount++;
+        if (dist <= 4) nearWater = true;
+        waterVecX += dx;
+        waterVecY += dy;
+        continue;
+      }
+
+      const slope = terrain.getSlopeMask(tx, ty);
+      const elev = terrain.getTileMinHeight(tx, ty);
+      if (slope !== 0) {
+        slopeCount++;
+      } else {
+        if (Math.abs(dy) <= 1 && Math.abs(dx) <= 6) flatAlongX++;
+        if (Math.abs(dx) <= 1 && Math.abs(dy) <= 6) flatAlongY++;
+      }
+      if (elev >= 5) highTileCount++;
+      if (Math.abs(dx) <= 5 && Math.abs(dy) <= 5 && trees.hasTrees(tx, ty)) {
+        treeCount++;
+      }
+    }
+  }
+
+  const defaultAxis: 'x' | 'y' =
+    flatAlongX > flatAlongY
+      ? 'x'
+      : flatAlongY > flatAlongX
+        ? 'y'
+        : hashRand(seed + townIndex * 43, 1) < 0.5
+          ? 'x'
+          : 'y';
+
+  // 1. Coastal Port Town when shoreline is nearby
+  if (nearWater || waterCount >= 6) {
+    // Orient main waterfront avenue parallel to the shoreline
+    const primaryAxis: 'x' | 'y' =
+      Math.abs(waterVecY) >= Math.abs(waterVecX) ? 'x' : 'y';
+    return { archetype: 'coastal', primaryAxis };
+  }
+
+  // 2. Mountain Town on highlands or sloped ridges
+  if (centerElev >= 4 || (centerElev >= 3 && slopeCount >= 16) || highTileCount >= 14) {
+    return { archetype: 'mountain', primaryAxis: defaultAxis };
+  }
+
+  // 3. Woodland Village in dense forest clearings
+  if (treeCount >= 18) {
+    return { archetype: 'woodland', primaryAxis: defaultAxis };
+  }
+
+  // 4. First inland city defaults to a grand Market City; subsequent plains towns diversify
+  if (townIndex === 1) {
+    return { archetype: 'market', primaryAxis: defaultAxis };
+  }
+
+  const roll = hashRand(seed + townIndex * 89, 7);
+  if (archetypeCounts.industrial <= archetypeCounts.market && roll < 0.52) {
+    return { archetype: 'industrial', primaryAxis: defaultAxis };
+  }
+  if (roll < 0.82) {
+    return { archetype: 'market', primaryAxis: defaultAxis };
+  }
+  return { archetype: 'woodland', primaryAxis: defaultAxis };
+}
+
+/**
+ * Generates structurally distinct per-town street layouts by archetype:
+ * - coastal (waterfront): elongated along shoreline with short inland cross-streets
+ * - mountain (terrace_spine): main ridge road + staggered irregular side spurs
+ * - industrial (dense_grid): compact 1x2..3x2 brick worker blocks
+ * - market (boulevard_cross): extended cross-boulevards framing a grand downtown core
+ * - woodland (hamlet_branches): airy branching country lanes with open green pockets
+ */
+function buildTownStreetPlan(
+  townId: number,
+  archetype: TownArchetype,
+  primaryAxis: 'x' | 'y',
+  baseRadius: number,
+  seed: number,
+  maxExtent: number
+): TownStreetPlan {
   const xs = new Set<number>([0]);
   const ys = new Set<number>([0]);
 
-  const fillAxis = (target: Set<number>, allowNarrow: boolean, axisSeed: number): void => {
+  const fillAxis = (
+    target: Set<number>,
+    allowNarrow: boolean,
+    preferCompact: boolean,
+    axisSeed: number
+  ): void => {
     let step = 1;
     for (const sign of [1, -1] as const) {
       let pos = 0;
@@ -113,9 +246,19 @@ function buildTownStreetPlan(townId: number, seed: number, maxExtent: number): T
         const roll = hashRand(axisSeed, step++);
         let span: number;
         if (allowNarrow && !prevWasOne) {
-          span = roll < 0.22 ? 1 : roll < 0.68 ? 2 : 3;
+          span = preferCompact
+            ? roll < 0.34
+              ? 1
+              : roll < 0.82
+                ? 2
+                : 3
+            : roll < 0.22
+              ? 1
+              : roll < 0.68
+                ? 2
+                : 3;
         } else {
-          span = roll < 0.58 ? 2 : 3;
+          span = preferCompact ? (roll < 0.72 ? 2 : 3) : roll < 0.58 ? 2 : 3;
         }
         prevWasOne = span === 1;
         pos += sign * (span + 1);
@@ -126,11 +269,128 @@ function buildTownStreetPlan(townId: number, seed: number, maxExtent: number): T
     }
   };
 
-  const narrowOnX = hashRand(seed + townId * 97, 1) < 0.5;
-  fillAxis(xs, narrowOnX, seed + townId * 131 + 17);
-  fillAxis(ys, !narrowOnX, seed + townId * 193 + 53);
+  const narrowOnX = primaryAxis === 'y';
+  const preferCompact = archetype === 'industrial';
+  fillAxis(xs, narrowOnX, preferCompact, seed + townId * 131 + 17);
+  fillAxis(ys, !narrowOnX, preferCompact, seed + townId * 193 + 53);
 
-  return { xs, ys };
+  const layout = getTownArchetypeDef(archetype).layoutStyle;
+
+  if (layout === 'waterfront') {
+    const along = Math.min(maxExtent, baseRadius + 2);
+    const across = Math.max(2, baseRadius - 1);
+    return {
+      xs,
+      ys,
+      primaryAxis,
+      extentX: primaryAxis === 'x' ? along : across,
+      extentY: primaryAxis === 'y' ? along : across
+    };
+  }
+
+  if (layout === 'boulevard_cross') {
+    const extent = Math.min(maxExtent, baseRadius + 1);
+    const allowed = new Set<string>();
+    const boulevardReach = Math.min(maxExtent, baseRadius + 2);
+    for (let d = -boulevardReach; d <= boulevardReach; d++) {
+      allowed.add(`${d},0`);
+      allowed.add(`0,${d}`);
+    }
+    // Diamond/chamfered grid around downtown core for a distinctive cross-avenue silhouette
+    for (let dy = -extent; dy <= extent; dy++) {
+      for (let dx = -extent; dx <= extent; dx++) {
+        if (!xs.has(dx) && !ys.has(dy)) continue;
+        if (Math.abs(dx) + Math.abs(dy) <= extent + 2) {
+          allowed.add(`${dx},${dy}`);
+        }
+      }
+    }
+    return {
+      xs,
+      ys,
+      primaryAxis,
+      extentX: boulevardReach,
+      extentY: boulevardReach,
+      allowedStreetTiles: allowed
+    };
+  }
+
+  if (layout === 'terrace_spine') {
+    const spineLen = Math.min(maxExtent, baseRadius + 2);
+    const maxSpur = Math.max(2, baseRadius - 1);
+    const allowed = new Set<string>();
+    // Main ridge road
+    for (let d = -spineLen; d <= spineLen; d++) {
+      allowed.add(primaryAxis === 'x' ? `${d},0` : `0,${d}`);
+    }
+    // Staggered side spurs branching off the ridge
+    const branchCoords = Array.from(primaryAxis === 'x' ? xs : ys);
+    let step = 1;
+    for (const c of branchCoords) {
+      if (Math.abs(c) > spineLen - 1) continue;
+      for (const side of [1, -1] as const) {
+        if (c !== 0 && hashRand(seed + townId * 211, step++) < 0.32) continue;
+        const spurLen =
+          1 + Math.floor(hashRand(seed + townId * 223, step++) * maxSpur);
+        for (let s = 1; s <= spurLen; s++) {
+          const offset = side * s;
+          allowed.add(primaryAxis === 'x' ? `${c},${offset}` : `${offset},${c}`);
+        }
+      }
+    }
+    return {
+      xs,
+      ys,
+      primaryAxis,
+      extentX: primaryAxis === 'x' ? spineLen : maxSpur,
+      extentY: primaryAxis === 'y' ? spineLen : maxSpur,
+      allowedStreetTiles: allowed
+    };
+  }
+
+  if (layout === 'hamlet_branches') {
+    const laneLen = Math.min(maxExtent, baseRadius + 1);
+    const branchMax = Math.max(2, baseRadius);
+    const allowed = new Set<string>();
+    // Central village road + cross-lane
+    for (let d = -laneLen; d <= laneLen; d++) {
+      allowed.add(primaryAxis === 'x' ? `${d},0` : `0,${d}`);
+    }
+    for (let d = -branchMax; d <= branchMax; d++) {
+      allowed.add(primaryAxis === 'x' ? `0,${d}` : `${d},0`);
+    }
+    // Asymmetric side branches without closing every outer block
+    const branchCoords = Array.from(primaryAxis === 'x' ? xs : ys);
+    let step = 1;
+    for (const c of branchCoords) {
+      if (c === 0 || Math.abs(c) > laneLen - 1) continue;
+      for (const side of [1, -1] as const) {
+        if (hashRand(seed + townId * 257, step++) < 0.42) continue;
+        const len = 2 + Math.floor(hashRand(seed + townId * 263, step++) * (branchMax - 1));
+        for (let s = 1; s <= len; s++) {
+          const offset = side * s;
+          allowed.add(primaryAxis === 'x' ? `${c},${offset}` : `${offset},${c}`);
+        }
+      }
+    }
+    return {
+      xs,
+      ys,
+      primaryAxis,
+      extentX: laneLen,
+      extentY: laneLen,
+      allowedStreetTiles: allowed
+    };
+  }
+
+  // dense_grid (industrial)
+  return {
+    xs,
+    ys,
+    primaryAxis,
+    extentX: baseRadius,
+    extentY: baseRadius
+  };
 }
 
 export class TownSystem {
@@ -227,9 +487,18 @@ export class TownSystem {
     const scale = getMapScaleBalance(this.width);
     const cfg = WORLD_GEN.towns;
     const targetTownCount = scale.townCount;
+    const usedNames = new Set<string>();
+    const archetypeCounts: Record<TownArchetype, number> = {
+      coastal: 0,
+      mountain: 0,
+      industrial: 0,
+      market: 0,
+      woodland: 0
+    };
 
     let step = 1;
-    for (let attempt = 0; attempt < 600 && this.towns.size < targetTownCount; attempt++) {
+    const maxAttempts = cfg.maxPlacementAttempts;
+    for (let attempt = 0; attempt < maxAttempts && this.towns.size < targetTownCount; attempt++) {
       const spanX = Math.max(1, this.width - cfg.borderMargin * 2);
       const spanY = Math.max(1, this.height - cfg.borderMargin * 2);
       const cx = cfg.borderMargin + Math.floor(hashRand(seed, step++) * spanX);
@@ -250,11 +519,24 @@ export class TownSystem {
       if (tooClose) continue;
 
       const id = this.nextTownId++;
-      const baseName = TOWN_NAMES[(id - 1) % TOWN_NAMES.length].trim();
-      const suffix = id > TOWN_NAMES.length ? ` ${Math.ceil(id / TOWN_NAMES.length)}` : '';
+      const site = analyzeTownSite(
+        cx,
+        cy,
+        terrain,
+        trees,
+        archetypeCounts,
+        id,
+        seed
+      );
+      const archetype = site.archetype;
+      archetypeCounts[archetype]++;
+      const archDef = getTownArchetypeDef(archetype);
+
+      const townName = pickTownName(archetype, usedNames, hashRand(seed, step++));
       const town: Town = {
         id,
-        name: `${baseName}${suffix}`,
+        name: townName,
+        archetype,
         centerX: cx,
         centerY: cy,
         population: 0,
@@ -265,11 +547,11 @@ export class TownSystem {
       };
       this.towns.set(id, town);
 
-      const streetPlan = buildTownStreetPlan(id, seed, cfg.maxGrowthRadius);
-      this.streetPlans.set(id, streetPlan);
-
       const sizeRoll = id === 1 ? 0 : hashRand(seed, step++);
-      const isLarge = sizeRoll < cfg.largeCityChance;
+      const isLarge =
+        archetype === 'mountain' || archetype === 'woodland'
+          ? sizeRoll < cfg.largeCityChance * 0.45
+          : sizeRoll < cfg.largeCityChance;
       const isMedium = !isLarge && sizeRoll < cfg.largeCityChance + cfg.mediumTownChance;
       const range = isLarge
         ? cfg.largeCityHouses
@@ -280,13 +562,22 @@ export class TownSystem {
       const houseTarget =
         range.min + Math.floor(hashRand(seed, step++) * (range.max - range.min + 1));
 
-      // 1. Build initial variable-block TTD street network (blocks 1x2 .. 3x3)
+      // 1. Build structurally distinct archetype street network
       const gridRadius = isLarge ? 6 : isMedium ? 5 : 4;
+      const streetPlan = buildTownStreetPlan(
+        id,
+        archetype,
+        site.primaryAxis,
+        gridRadius,
+        seed,
+        cfg.maxGrowthRadius
+      );
+      this.streetPlans.set(id, streetPlan);
+
       if (roadGrid) {
         this.generateInitialRoadGrid(
           cx,
           cy,
-          gridRadius,
           streetPlan,
           terrain,
           trees,
@@ -295,11 +586,15 @@ export class TownSystem {
         );
       }
 
-      // 2. Place a central landmark next to the center intersection
-      const landmarks = getEligibleHouseDefs(year, 'landmark');
+      // 2. Place an archetype-appropriate central landmark next to the center intersection
+      const landmarks = getEligibleHouseDefs(year, 'landmark', archetype);
       let placed = 0;
       if (landmarks.length > 0) {
-        const primaryLandmark = pickWeightedDef(landmarks, hashRand(seed, step++));
+        const primaryLandmark = pickWeightedDef(
+          landmarks,
+          hashRand(seed, step++),
+          archetype
+        );
         for (const [ox, oy] of [
           [1, 1],
           [-1, 1],
@@ -328,7 +623,12 @@ export class TownSystem {
       }
 
       // 3. Populate buildings along streets from downtown core outward
-      for (let r = 1; r <= cfg.initialSpreadRadius && placed < houseTarget; r++) {
+      const spreadRadius = Math.max(
+        cfg.initialSpreadRadius,
+        streetPlan.extentX,
+        streetPlan.extentY
+      );
+      for (let r = 1; r <= spreadRadius && placed < houseTarget; r++) {
         for (let dy = -r; dy <= r && placed < houseTarget; dy++) {
           for (let dx = -r; dx <= r && placed < houseTarget; dx++) {
             if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
@@ -338,14 +638,19 @@ export class TownSystem {
             if (roadGrid && !this.isAdjacentToRoad(hx, hy, roadGrid)) continue;
             if (!this.canPlaceBuildingTile(hx, hy, terrain, isBlockedTile, roadGrid)) continue;
 
-            const fillChance = r <= 2 ? 0.85 : r <= 4 ? 0.65 : 0.45;
+            const fillChance =
+              r <= 2
+                ? archDef.fillDensity[0]
+                : r <= 4
+                  ? archDef.fillDensity[1]
+                  : archDef.fillDensity[2];
             if (hashRand(seed, step++) > fillChance) continue;
 
             const zone: HouseZone = r <= 2 ? 'core' : r <= 4 ? 'mid' : 'outer';
-            const defs = getEligibleHouseDefs(year, zone);
+            const defs = getEligibleHouseDefs(year, zone, archetype);
             if (defs.length === 0) continue;
 
-            const chosen = pickWeightedDef(defs, hashRand(seed, step++));
+            const chosen = pickWeightedDef(defs, hashRand(seed, step++), archetype);
             const rotate = hashRand(seed, step++) < 0.5;
             const facingRoll = hashRand(seed, step++);
 
@@ -379,11 +684,17 @@ export class TownSystem {
             if (didPlace) {
               placed++;
             } else if (chosen.width > 1 || chosen.height > 1) {
-              const fallback1x1 = getEligibleHouseDefs(year, r <= 3 ? 'mid' : 'outer').filter(
-                (d) => d.width === 1 && d.height === 1
-              );
+              const fallback1x1 = getEligibleHouseDefs(
+                year,
+                r <= 3 ? 'mid' : 'outer',
+                archetype
+              ).filter((d) => d.width === 1 && d.height === 1);
               if (fallback1x1.length > 0) {
-                const small = pickWeightedDef(fallback1x1, hashRand(seed, step++));
+                const small = pickWeightedDef(
+                  fallback1x1,
+                  hashRand(seed, step++),
+                  archetype
+                );
                 if (
                   this.tryPlaceHouseDef(
                     id,
@@ -585,13 +896,20 @@ export class TownSystem {
     if (!plan) {
       return Math.abs(dx) % 3 === 0 || Math.abs(dy) % 3 === 0;
     }
+    if (plan.allowedStreetTiles) {
+      if (plan.allowedStreetTiles.has(`${dx},${dy}`)) return true;
+      // Allow future outward growth along the town's primary spine/avenues
+      if (town.archetype === 'mountain' || town.archetype === 'woodland') {
+        return plan.primaryAxis === 'x' ? dy === 0 : dx === 0;
+      }
+      return dx === 0 || dy === 0;
+    }
     return plan.xs.has(dx) || plan.ys.has(dy);
   }
 
   private generateInitialRoadGrid(
     cx: number,
     cy: number,
-    radius: number,
     streetPlan: TownStreetPlan,
     terrain: TerrainGrid,
     trees: TreeSystem,
@@ -608,9 +926,13 @@ export class TownSystem {
     };
 
     const candidateSet = new Set<number>();
-    for (let dy = -radius; dy <= radius; dy++) {
-      for (let dx = -radius; dx <= radius; dx++) {
-        if (!streetPlan.xs.has(dx) && !streetPlan.ys.has(dy)) continue;
+    for (let dy = -streetPlan.extentY; dy <= streetPlan.extentY; dy++) {
+      for (let dx = -streetPlan.extentX; dx <= streetPlan.extentX; dx++) {
+        if (streetPlan.allowedStreetTiles) {
+          if (!streetPlan.allowedStreetTiles.has(`${dx},${dy}`)) continue;
+        } else {
+          if (!streetPlan.xs.has(dx) && !streetPlan.ys.has(dy)) continue;
+        }
 
         const tx = cx + dx;
         const ty = cy + dy;
@@ -933,10 +1255,14 @@ export class TownSystem {
 
       const dist = Math.max(Math.abs(dx), Math.abs(dy));
       const zone: HouseZone = dist <= 2 ? 'core' : dist <= 4 ? 'mid' : 'outer';
-      const defs = getEligibleHouseDefs(year, zone);
+      const defs = getEligibleHouseDefs(year, zone, town.archetype);
       if (defs.length === 0) continue;
 
-      const chosen = pickWeightedDef(defs, hashRand(seed, attempt * 4 + 3));
+      const chosen = pickWeightedDef(
+        defs,
+        hashRand(seed, attempt * 4 + 3),
+        town.archetype
+      );
       const rotate = hashRand(seed, attempt * 4 + 4) < 0.5;
       const facingRoll = hashRand(seed + 19, attempt * 4 + 1);
 
