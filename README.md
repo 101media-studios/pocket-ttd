@@ -9,7 +9,7 @@
 - **Tieliikenne:** Tieverkoston rakentaminen, varikot, pysäkit ja maantieajoneuvot.
 - **Talous ja kaupungit:** Kaupunkien kasvu eri aikakausina, alkutuotanto- ja jalostusteollisuus, asemien rahtijärjestelmä ja talouden hallinta.
 - **Käyttöliittymä ja ohjaus:** Isometrinen kamera, HUD, ajoneuvo- ja talousmodaalit sekä tuki kosketusohjaukselle (`TouchController`, `MapTapHandler`).
-- **Kielituki:** Suomi (`fi`) ja englanti (`en`).
+- **Kielituki:** Suomi (`fi`), englanti (`en`) ja persia (`fa`, oikealta vasemmalle RTL-tuki).
 
 ## Teknologiat
 
@@ -38,7 +38,7 @@ npm run build
 *Pidä tämä osio ajan tasalla, jotta seuraavissa kehityssessioissa päästään heti kiinni nykytilaan.*
 
 - [x] Perusrunko: maailma, tiet, raiteet, ajoneuvot, talous, renderöinti ja UI
-- [x] Lokalisointi (FI / EN) ja GitHub Actions -julkaisuputki
+- [x] Lokalisointi (EN / FI / FA) ja GitHub Actions -julkaisuputki
 - [ ] *(Lisää tähän seuraavat ominaisuudet tai bugikorjaukset)*
 
 Katso tarkempi tekninen rakenne tiedostosta [`ARCHITECTURE.md`](./ARCHITECTURE.md).

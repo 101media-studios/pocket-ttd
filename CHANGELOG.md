@@ -3,6 +3,13 @@
 Kaikki **Pocket Transport Tycoon (`PocketTTD`)** -pelin merkittävät muutokset kirjataan tähän tiedostoon.
 Versiointi noudattaa [Semantic Versioning](https://semver.org/) -mallia (`PÄÄ.OMINAISUUS.KORJAUS`).
 
+## [0.2.0] - 2026-12-31
+
+### Lisätty
+- **Persian kieli (`fa` / فارسی) ja RTL-tuki:** Lisätty kattava ja selkeä persiankielinen käännös (`src/i18n/locales/fa.ts`) koko käyttöliittymään, valikoihin, ilmoituksiin ja asemien nimeämiseen.
+- **Kielenvaihto ja automaattitunnistus:** Yläpalkin kielinappi kiertää nyt `EN` → `FI` → `فا`, valinta tallentuu selaimeen ja ensikäynnistyksellä kieli tunnistetaan selaimen asetuksista.
+- **Oikealta vasemmalle (RTL) -asettelu ja typografia:** Automaattinen `dir="rtl"`-tila persialla, loogiset CSS-tasaukset talous- ja kalustonäkymissä, persialaiset numerot ja gregoriaanisen kalenterin kuukaudet persiaksi (`Vazirmatn`-fontti).
+
 ## [0.1.1] - 2026-12-31
 
 ### Korjattu

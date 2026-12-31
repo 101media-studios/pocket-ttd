@@ -17,7 +17,7 @@ import { SIGNAL_MODES } from '../core/rail/SignalGrid';
 import { MAX_STATION_LENGTH, MIN_STATION_LENGTH } from '../core/rail/StationGrid';
 import type { RoadVehicle } from '../core/vehicles/RoadVehicleSystem';
 import type { Train } from '../core/vehicles/TrainSystem';
-import { getLocale, setLocale } from '../i18n';
+import { getNextLocale, setLocale } from '../i18n';
 import { formatRoadVehicleLiveStatus } from './FleetModal';
 import { buildHudHtml, type ToolMode } from './HudView';
 import {
@@ -530,7 +530,7 @@ export class HudController {
     });
 
     document.getElementById('btn-lang')?.addEventListener('click', () => {
-      setLocale(getLocale() === 'en' ? 'fi' : 'en');
+      setLocale(getNextLocale());
     });
 
     document.getElementById('btn-rail-menu')?.addEventListener('click', () => {

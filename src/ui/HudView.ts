@@ -36,7 +36,7 @@ import type { DemolishPlan } from '../core/world/DemolishSystem';
 import type { TerraformPlan, TerrainGrid } from '../core/world/TerrainGrid';
 import type { TreeSystem } from '../core/world/TreeSystem';
 import type { TunnelGrid, TunnelPlan, TunnelSpan } from '../core/world/TunnelGrid';
-import { formatCurrency, formatGameDate, getLocale, t } from '../i18n';
+import { formatCurrency, formatGameDate, getLocale, getLocaleLabel, t } from '../i18n';
 import { renderDepotSheetHtml, type DepotCatalogTab } from './DepotModal';
 import {
   renderIndustrySheetHtml,
@@ -253,9 +253,7 @@ export function buildHudHtml(c: HudRenderContext): string {
       badgeClass = 'tile-badge error';
       badgeText = isFreight
         ? t('hud.blockedFlat')
-        : locale === 'fi'
-          ? 'Aseta suoralle tieruudulle'
-          : 'Place on a straight road tile';
+        : t('roads.placeOnStraightRoad');
     } else if (!c.finance.canAfford(ECONOMY.road.stationTile)) {
       badgeClass = 'tile-badge error';
       badgeText = `${formatCurrency(ECONOMY.road.stationTile)} · ${t('hud.notEnoughCash')}`;
@@ -609,12 +607,8 @@ export function buildHudHtml(c: HudRenderContext): string {
 
   const stopKindLabel =
     c.roadStopKind === 'bus_stop'
-      ? locale === 'fi'
-        ? '🚌 Bussi'
-        : '🚌 Bus'
-      : locale === 'fi'
-        ? '📦 Rahti'
-        : '📦 Cargo';
+      ? `🚌 ${t('roads.busStopShort')}`
+      : `📦 ${t('roads.cargoStopShort')}`;
 
   const activeSelectedTrain =
     (c.selectedTrainId !== null
@@ -726,7 +720,7 @@ export function buildHudHtml(c: HudRenderContext): string {
           <button id="btn-speed" class="hud-btn" style="min-height:32px;padding:0 10px;">${speedLabel}</button>
         </div>
         <button id="btn-fleet" class="hud-btn ${c.fleetModalOpen || c.trainModalOpen || c.roadVehicleModalOpen ? 'active' : ''}">🚦 ${totalFleetCount}</button>
-        <button id="btn-lang" class="hud-btn">${locale.toUpperCase()}</button>
+        <button id="btn-lang" class="hud-btn">${getLocaleLabel(locale)}</button>
       </div>
       <div class="version-badge">v${__APP_VERSION__}</div>
     </div>
