@@ -718,14 +718,17 @@ export function buildHudHtml(c: HudRenderContext): string {
   const townStructures = getAvailableTownStructures(c.currentYear);
 
   return `
-    <div class="hud-row">
-      <div class="hud-pill grow">
-        <button id="btn-finance" class="hud-cash-btn ${c.financeModalOpen ? 'active' : ''}">💰 ${formatCurrency(cash)}</button>
-        <span>${formatGameDate(c.currentYear, c.currentMonth)}</span>
-        <button id="btn-speed" class="hud-btn" style="min-height:32px;padding:0 10px;">${speedLabel}</button>
+    <div class="hud-top">
+      <div class="hud-row">
+        <div class="hud-pill grow">
+          <button id="btn-finance" class="hud-cash-btn ${c.financeModalOpen ? 'active' : ''}">💰 ${formatCurrency(cash)}</button>
+          <span>${formatGameDate(c.currentYear, c.currentMonth)}</span>
+          <button id="btn-speed" class="hud-btn" style="min-height:32px;padding:0 10px;">${speedLabel}</button>
+        </div>
+        <button id="btn-fleet" class="hud-btn ${c.fleetModalOpen || c.trainModalOpen || c.roadVehicleModalOpen ? 'active' : ''}">🚦 ${totalFleetCount}</button>
+        <button id="btn-lang" class="hud-btn">${locale.toUpperCase()}</button>
       </div>
-      <button id="btn-fleet" class="hud-btn ${c.fleetModalOpen || c.trainModalOpen || c.roadVehicleModalOpen ? 'active' : ''}">🚦 ${totalFleetCount}</button>
-      <button id="btn-lang" class="hud-btn">${locale.toUpperCase()}</button>
+      <div class="version-badge">v${__APP_VERSION__}</div>
     </div>
 
     <div id="crash-toast" class="crash-toast ${c.crashToastText ? '' : 'hidden'}">
