@@ -3,6 +3,11 @@
 Kaikki **Pocket Transport Tycoon (`PocketTTD`)** -pelin merkittävät muutokset kirjataan tähän tiedostoon.
 Versiointi noudattaa [Semantic Versioning](https://semver.org/) -mallia (`PÄÄ.OMINAISUUS.KORJAUS`).
 
+## [0.1.1] - 2026-12-31
+
+### Korjattu
+- **Puiden leviäminen rakennusten päälle:** Kuukausittainen puiden leviäminen (`TreeSystem.tickMonthlyGrowth`) tarkistaa nyt `isBlockedForWorldGrowth`-estot, eivätkä puut enää kasva tai leviä teollisuuslaitosten, kaupunkirakennusten, teiden, raiteiden, siltojen, tunnelien, asemien tai varikoiden päälle (eivätkä jyrkille kalliorinteille).
+
 ## [0.1.0] - 2026-12-31
 
 ### Lisätty

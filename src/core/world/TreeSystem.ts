@@ -105,13 +105,25 @@ export class TreeSystem {
     }
   }
 
-  public tickMonthlyGrowth(grid: TerrainGrid, tickSeed: number): boolean {
+  public tickMonthlyGrowth(
+    grid: TerrainGrid,
+    tickSeed: number,
+    isBlockedTile?: (tx: number, ty: number) => boolean
+  ): boolean {
     let changed = false;
     for (let ty = 0; ty < this.height; ty++) {
       for (let tx = 0; tx < this.width; tx++) {
         const idx = this.getIndex(tx, ty);
         const type = this.treeType[idx];
         if (type === 0) continue;
+
+        if (isBlockedTile?.(tx, ty)) {
+          this.treeType[idx] = 0;
+          this.growthStage[idx] = 0;
+          this.treeCount[idx] = 0;
+          changed = true;
+          continue;
+        }
 
         if (this.growthStage[idx] < 4 && hashTile(tx, ty, tickSeed) < 0.15) {
           this.growthStage[idx]++;
@@ -124,10 +136,13 @@ export class TreeSystem {
           if (
             grid.isValidTile(nx, ny) &&
             !this.hasTrees(nx, ny) &&
-            !grid.isWaterTile(nx, ny)
+            !grid.isWaterTile(nx, ny) &&
+            !isBlockedTile?.(nx, ny)
           ) {
-            const minH = grid.getTileMinHeight(nx, ny);
-            if (minH >= 2 && minH <= 6) {
+            const { nw, ne, se, sw } = grid.getTileCorners(nx, ny);
+            const minH = Math.min(nw, ne, se, sw);
+            const maxH = Math.max(nw, ne, se, sw);
+            if (maxH - minH < 2 && minH >= 2 && maxH <= 7) {
               const nIdx = this.getIndex(nx, ny);
               this.treeType[nIdx] = type;
               this.growthStage[nIdx] = 1;

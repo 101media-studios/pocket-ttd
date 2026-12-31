@@ -542,7 +542,13 @@ export class GameSession {
       this.roadStopGrid
     );
 
-    if (this.treeSystem.tickMonthlyGrowth(this.terrainGrid, tickSeed)) {
+    if (
+      this.treeSystem.tickMonthlyGrowth(
+        this.terrainGrid,
+        tickSeed,
+        this.isBlockedForWorldGrowth
+      )
+    ) {
       this.treeMesh.rebuild(this.terrainGrid, this.treeSystem);
     }
   }
