@@ -443,6 +443,9 @@ export class StationCargoSystem {
         }
         if (terminalSupportsCargo(desc.cargoProfile, 'goods')) {
           set.add('goods');
+          set.add('fish');
+          set.add('tuna');
+          set.add('whale');
         }
       }
     }
