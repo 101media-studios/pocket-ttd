@@ -92,6 +92,14 @@ export function buildHudToolbarsHtml(c: HudRenderContext, badge: HudBadgeState):
         : ''
     }
     ${
+      c.powerMenuOpen
+        ? `<div class="hud-row">
+            <button id="btn-power-line" class="hud-btn ${c.toolMode === 'power_line' ? 'active' : ''}">⚡ ${t('power.lineTool')}</button>
+            <button id="btn-substation" class="hud-btn ${c.toolMode === 'substation' ? 'active' : ''}">🔌 ${t('power.substationTool')}</button>
+          </div>`
+        : ''
+    }
+    ${
       c.townMenuOpen
         ? `<div class="hud-row">
             ${townStructures
@@ -106,6 +114,7 @@ export function buildHudToolbarsHtml(c: HudRenderContext, badge: HudBadgeState):
     <div class="toolbar-scroll">
       <button id="btn-rail-menu" class="hud-btn ${c.railMenuOpen ? 'active' : ''}">🛤 ${t('tools.rail')}</button>
       <button id="btn-road-menu" class="hud-btn ${c.roadMenuOpen ? 'active' : ''}">🛣 ${t('tools.road')}</button>
+      <button id="btn-power-menu" class="hud-btn ${c.powerMenuOpen ? 'active' : ''}">⚡ ${t('power.menu')}</button>
       <button id="btn-town-menu" class="hud-btn ${c.townMenuOpen ? 'active' : ''}">🏙 ${t('tools.town')}</button>
       <button id="btn-demolish" class="hud-btn ${c.toolMode === 'demolish' ? 'active' : ''}">💣</button>
       <button id="btn-raise" class="hud-btn ${c.toolMode === 'raise' ? 'active' : ''}">▲</button>
