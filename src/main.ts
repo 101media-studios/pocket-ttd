@@ -134,6 +134,7 @@ function animate(now: number): void {
     session.industrySystem,
     session.townSystem
   );
+
   session.shipSystem.tick(
     simDt,
     session.terrainGrid,
@@ -150,11 +151,12 @@ function animate(now: number): void {
       hud.render();
     }
   );
-  const currentShips = session.shipSystem.getAllShips();
-  session.shipMesh.sync(currentShips, simDt);
+
   const currentRoadVehicles = session.roadVehicleSystem.getAllVehicles();
+  const currentShips = session.shipSystem.getAllShips();
   session.trainMesh.sync(currentTrains, simDt, session.tunnelGrid);
   session.roadVehicleMesh.syncVehicles(currentRoadVehicles, session.tunnelGrid);
+  session.shipMesh.sync(currentShips, simDt);
   session.crashMesh.sync(
     currentTrains,
     simDt,
@@ -179,7 +181,13 @@ function animate(now: number): void {
   );
   session.signalMesh.sync(session.signalGrid, dt);
 
-  hud.updateLiveDom(dt, currentTrains, currentRoadVehicles, currentShips, signalAspectsChanged);
+  hud.updateLiveDom(
+    dt,
+    currentTrains,
+    currentRoadVehicles,
+    currentShips,
+    signalAspectsChanged
+  );
 
   session.isoCamera.update(dt);
   renderer.render(scene, session.isoCamera.camera);
