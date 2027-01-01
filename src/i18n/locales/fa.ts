@@ -165,7 +165,8 @@ export const fa: TranslationDict = {
     toastMineLow: 'ذخیره {name} رو به اتمام است!',
     toastMineDepleted: 'ذخیره {name} تمام شد و بسته شد!',
     toastFactoryWarn: 'هشدار {name}: بدون باررسانی تا {months} ماه دیگر بسته می‌شود!',
-    toastFactoryClosed: '{name} به دلیل نبود فعالیت تعطیل شد!'
+    toastFactoryClosed: '{name} به دلیل نبود فعالیت تعطیل شد!',
+    transportGraceActive: 'تعطیلی برای {months} ماه متوقف شد (ایستگاه نزدیک ساخته شد)',
   },
   stations: {
     waiting: 'بار در انتظار',
@@ -189,7 +190,13 @@ export const fa: TranslationDict = {
     treasuryLabel: 'خزانه شهر و توسعه صنایع',
     treasuryBalance: 'خزانه: {amount} / {goal}',
     donateBtn: 'کمک مالی +{amount}',
-    toastInvestedIndustry: 'شهر {town} یک {industry} جدید ساخت!'
+    toastInvestedIndustry: 'شهر {town} یک {industry} جدید ساخت!',
+    idleFactoryDrain: 'کارخانه‌های بیکار',
+    cashCrisisHint: 'بحران بودجه ($0): کارخانه‌های بیکار سریع‌تر تعطیل می‌شوند!',
+    councilSupportingHint: 'شورای شهر از {count} کارخانه بیکار حمایت مالی می‌کند',
+    toastCouncilSubsidized: 'شورای {town} از بودجه شهر به {industry} کمک مالی کرد',
+    toastCouncilCutLosses: 'شورای {town} حمایت از {industry} بیکار را متوقف کرد',
+    toastCouncilRescued: 'شورای {town} با بودجه شهر {industry} را نجات داد!',
   },
   depot: {
     title: 'گاراژ قطار',
