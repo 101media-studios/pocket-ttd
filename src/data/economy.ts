@@ -162,7 +162,8 @@ export const ECONOMY = {
       iron_ore: 1.0,
       crude_oil: 0.9,
       silver: 0.45,
-      gold: 0.3
+      gold: 0.3,
+      lithium: 0.5
     } satisfies Record<DepositKind, number>,
     /** Reserve ratio (25%) below which a mine warns & gradually tapers output */
     mineLowReserveRatio: 0.25,
@@ -297,4 +298,18 @@ export function getTownStructureEconomy(structureId: string): TownStructureEcono
 
 export function getSellRefund(purchaseCost: number): number {
   return Math.round(purchaseCost * ECONOMY.sellRefundRatio);
+}
+
+export function getEstimatedDepositReserves(kind: DepositKind): {
+  min: number;
+  max: number;
+  typical: number;
+} {
+  const cfg = ECONOMY.industryLifecycle;
+  const base = cfg.baseMineReserveUnits * getDepositReserveMultiplier(kind);
+  return {
+    min: Math.max(200, Math.round(base * cfg.reserveRandomMin)),
+    max: Math.max(200, Math.round(base * cfg.reserveRandomMax)),
+    typical: Math.max(200, Math.round(base))
+  };
 }
