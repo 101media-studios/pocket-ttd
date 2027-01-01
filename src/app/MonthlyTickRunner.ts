@@ -1,4 +1,5 @@
 import { getDepositDef } from '../data/deposits';
+import { ECONOMY } from '../data/economy';
 import { getIndustryDef } from '../data/industries';
 import type { CouncilEvent } from '../core/economy/TownCouncil';
 import { stepPowerMonthly } from '../core/power/PowerSimulation';
@@ -13,10 +14,10 @@ export function runMonthlySessionTick(s: GameSession): void {
   const roadMonthlyUpkeep = s.roadVehicleSystem.consumeMonthlyRunningCosts();
   const shipMonthlyUpkeep = s.shipSystem.consumeMonthlyRunningCosts();
   const waterInfraMonthlyUpkeep = Math.round(
-  (s.waterGrid.getAllDocks().length * ECONOMY.water.dockUpkeepPerYear +
-    s.waterGrid.getAllShipDepots().length * ECONOMY.water.depotUpkeepPerYear) /
-    12
-);
+    (s.waterGrid.getAllDocks().length * ECONOMY.water.dockUpkeepPerYear +
+      s.waterGrid.getAllShipDepots().length * ECONOMY.water.depotUpkeepPerYear) /
+      12
+  );
 
   const powerTick = stepPowerMonthly(
     s.powerGrid,
@@ -33,8 +34,8 @@ export function runMonthlySessionTick(s: GameSession): void {
     townMonthlyUpkeep +
       trainMonthlyUpkeep +
       roadMonthlyUpkeep +
-      shipMonthlyUpkeep + 
-      waterInfraMonthlyUpkeep + 
+      shipMonthlyUpkeep +
+      waterInfraMonthlyUpkeep +
       powerTick.monthlyUpkeep
   );
   s.finance.tickMonthlyInterest();
@@ -72,7 +73,6 @@ export function runMonthlySessionTick(s: GameSession): void {
     }
   }
 
-  // Run industry lifecycle with hidden Town Council idle-factory evaluation
   const councilEvents: CouncilEvent[] = [];
   const idleAdvisor = s.townTreasury.beginMonthlyCouncilCycle(
     s.townSystem,
