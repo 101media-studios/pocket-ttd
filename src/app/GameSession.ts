@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { ECONOMY } from '../data/economy';
 import { FinanceSystem, type TransportCategory } from '../core/economy/FinanceSystem';
 import { IndustrySystem, type IndustryInstance } from '../core/economy/IndustrySystem';
+import type { RoadDepotCatalogTab } from '../ui/RoadDepotModal';
+import { NotificationLog } from './NotificationLog';
 import {
   ResourceDepositSystem,
   type ResourceDeposit
@@ -162,6 +164,9 @@ export class GameSession {
   public selectedRoadVehicleId: number | null = null;
   public roadOrderPickMode = false;
 
+  public readonly notifications = new NotificationLog();
+  public roadDepotTab: RoadDepotCatalogTab = 'all';
+  public notificationsModalOpen = false;
   public financeModalOpen = false;
 
   public selectedIndustry: IndustryInstance | null = null;
@@ -480,7 +485,31 @@ export class GameSession {
     this.crashToastText = message;
     this.crashToastTimer = 5.2;
   }
+public showInfoToast(message: string): void {
+  this.revenueToastText = message;
+  this.revenueToastTimer = 4.2;
+  this.notifications.push(this.currentYear, this.currentMonth, 'info', message);
+}
 
+public showAlertToast(message: string): void {
+  this.crashToastText = message;
+  this.crashToastTimer = 5.2;
+  this.notifications.push(this.currentYear, this.currentMonth, 'critical', message);
+}
+
+public showCrashToast(nameA: string, nameB: string): void {
+  const msg = `💥 ${t('orders.crashToast', { a: nameA, b: nameB })}`;
+  this.crashToastText = msg;
+  this.crashToastTimer = 4.8;
+  this.notifications.push(this.currentYear, this.currentMonth, 'critical', msg);
+}
+
+public showRoadCrashToast(vehicleName: string, trainName: string): void {
+  const msg = `💥 ${t('roads.crashToast', { v: vehicleName, t: trainName })}`;
+  this.crashToastText = msg;
+  this.crashToastTimer = 4.8;
+  this.notifications.push(this.currentYear, this.currentMonth, 'critical', msg);
+}
   public showCrashToast(nameA: string, nameB: string): void {
     this.crashToastText = `💥 ${t('orders.crashToast', { a: nameA, b: nameB })}`;
     this.crashToastTimer = 4.8;
@@ -508,6 +537,8 @@ export class GameSession {
     this.monthTimer = 0;
     this.finance.reset(this.currentYear);
     this.townTreasury.clear();
+    this.notifications.clear();
+    this.notificationsModalOpen = false;
     this.revenueToastText = null;
     this.revenueToastTimer = 0;
     this.crashToastText = null;
