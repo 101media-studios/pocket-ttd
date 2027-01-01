@@ -1,13 +1,87 @@
 import { CARGOS } from '../data/cargos';
-import { getTownStructureEconomy } from '../data/economy';
+import { ECONOMY, getTownStructureEconomy } from '../data/economy';
 import { getIndustryDef } from '../data/industries';
-import { getAvailableTownStructures, getPlayerTownStructureDef, getTownArchetypeDef } from '../data/towns';
+import {
+  getAvailableTownStructures,
+  getPlayerTownStructureDef,
+  getTownArchetypeDef
+} from '../data/towns';
 import type { IndustryInstance } from '../core/economy/IndustrySystem';
 import type { StationCargoPool } from '../core/economy/StationCargoSystem';
 import type { PlacedTownStructure, Town } from '../core/economy/TownSystem';
 import type { Station } from '../core/rail/StationGrid';
 import type { RoadStop } from '../core/road/RoadStopGrid';
 import { formatCurrency, t } from '../i18n';
+
+function renderIndustryLifecycleHtml(ind: IndustryInstance): string {
+  const def = getIndustryDef(ind.defId);
+  if (!def) return '';
+  const cfg = ECONOMY.industryLifecycle;
+
+  if (ind.closed) {
+    return `
+      <div class="train-status-banner" style="border-color:#ef4444;color:#fecaca;">
+        🏚️ ${t('industries.statusClosed')}
+      </div>
+    `;
+  }
+
+  // Depletable mine reserves bar
+  if (ind.maxReserves !== null && ind.remainingReserves !== null) {
+    const pct = Math.max(
+      0,
+      Math.min(100, Math.round((ind.remainingReserves / Math.max(1, ind.maxReserves)) * 100))
+    );
+    const isLow = ind.remainingReserves / Math.max(1, ind.maxReserves) <= cfg.mineLowReserveRatio;
+    const barColor = isLow ? '#f59e0b' : '#38bdf8';
+    return `
+      <div class="depot-section-label">⛏️ ${t('industries.reservesLabel')}</div>
+      <div class="catalog-row" style="flex-direction:column;align-items:stretch;gap:6px;">
+        <div style="display:flex;justify-content:space-between;font-size:0.85rem;">
+          <span>${isLow ? '⚠️ ' : ''}${t('industries.reservesRemaining', {
+            rem: ind.remainingReserves,
+            max: ind.maxReserves
+          })}</span>
+          <strong>${pct}%</strong>
+        </div>
+        <div style="height:8px;background:rgba(255,255,255,0.12);border-radius:4px;overflow:hidden;">
+          <div style="width:${pct}%;height:100%;background:${barColor};"></div>
+        </div>
+      </div>
+    `;
+  }
+
+  // Processing factory idle status & emergency subsidy button
+  if (def.category === 'processing') {
+    if (ind.subsidyMonthsRemaining > 0) {
+      return `
+        <div class="train-status-banner">
+          🛡️ ${t('industries.subsidyActive', { months: ind.subsidyMonthsRemaining })}
+        </div>
+      `;
+    }
+    if (ind.idleMonths >= cfg.factoryIdleWarningMonths) {
+      const monthsLeft = Math.max(1, cfg.factoryIdleCloseMonths - ind.idleMonths);
+      return `
+        <div class="catalog-row" style="border-color:#f59e0b;">
+          <div class="catalog-info">
+            <strong style="color:#fde68a;">⚠️ ${t('industries.closingWarning', {
+              months: monthsLeft
+            })}</strong>
+            <span>${t('industries.subsidyHint', {
+              months: cfg.factorySubsidyExtendMonths
+            })}</span>
+          </div>
+          <button class="hud-btn build" data-subsidize-industry="${ind.id}">
+            ${formatCurrency(cfg.factorySubsidyCost)}
+          </button>
+        </div>
+      `;
+    }
+  }
+
+  return '';
+}
 
 export function renderIndustrySheetHtml(ind: IndustryInstance): string {
   const def = getIndustryDef(ind.defId);
@@ -48,6 +122,7 @@ export function renderIndustrySheetHtml(ind: IndustryInstance): string {
         <div class="train-status-banner">
           📥 ${t('industries.accepts')}: ${acceptsText}
         </div>
+        ${renderIndustryLifecycleHtml(ind)}
         <div class="depot-section-label">📤 ${t('industries.production')}</div>
         <div class="catalog-list">
           ${producesRows}
@@ -143,6 +218,12 @@ export function renderTownSheetHtml(
 ): string {
   const available = getAvailableTownStructures(year);
   const archDef = getTownArchetypeDef(town.archetype);
+  const tCfg = ECONOMY.townTreasury;
+  const treasury = town.treasury ?? tCfg.startingTreasury;
+  const investPct = Math.min(
+    100,
+    Math.round((treasury / Math.max(1, tCfg.autoInvestThreshold)) * 100)
+  );
 
   const builtList =
     structures.length === 0
@@ -186,6 +267,27 @@ export function renderTownSheetHtml(
       <div class="depot-body">
         <div class="train-status-banner">
           ${archDef.icon} ${t(archDef.nameKey)} · 🧑 ${town.monthlyPassengerOutput}/${t('towns.mo')} (×${town.passengerMultiplier}) · ✉️ ${town.monthlyMailOutput}/${t('towns.mo')}
+        </div>
+        <div class="depot-section-label">🏦 ${t('towns.treasuryLabel')}</div>
+        <div class="catalog-row" style="flex-direction:column;align-items:stretch;gap:8px;">
+          <div style="display:flex;justify-content:space-between;font-size:0.85rem;">
+            <span>${t('towns.treasuryBalance', {
+              amount: formatCurrency(treasury),
+              goal: formatCurrency(tCfg.autoInvestThreshold)
+            })}</span>
+            <strong>${investPct}%</strong>
+          </div>
+          <div style="height:7px;background:rgba(255,255,255,0.12);border-radius:4px;overflow:hidden;">
+            <div style="width:${investPct}%;height:100%;background:#34d399;"></div>
+          </div>
+          <div style="display:flex;gap:8px;justify-content:flex-end;">
+            <button class="hud-btn build" data-donate-town="${town.id}:${tCfg.donationSmall}">
+              ${t('towns.donateBtn', { amount: formatCurrency(tCfg.donationSmall) })}
+            </button>
+            <button class="hud-btn build" data-donate-town="${town.id}:${tCfg.donationLarge}">
+              ${t('towns.donateBtn', { amount: formatCurrency(tCfg.donationLarge) })}
+            </button>
+          </div>
         </div>
         <div class="depot-section-label">${t('towns.builtServices')}</div>
         ${builtList}
