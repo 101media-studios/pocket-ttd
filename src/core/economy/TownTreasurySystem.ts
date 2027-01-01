@@ -172,7 +172,8 @@ export class TownTreasurySystem {
     const deposit = depositSystem.findNearestDevelopableDeposit(
       town.centerX,
       town.centerY,
-      cfg.depositSearchRadius
+      cfg.depositSearchRadius,
+      year
     );
     if (deposit) {
       const depDef = getDepositDef(deposit.kind);
