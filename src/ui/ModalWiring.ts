@@ -6,23 +6,23 @@ import type { FinanceSystem } from '../core/economy/FinanceSystem';
 import type { Depot } from '../core/rail/StationGrid';
 import type { RoadDepot } from '../core/road/RoadDepotGrid';
 import type { RoadVehicleSystem } from '../core/vehicles/RoadVehicleSystem';
+import type { ShipSystem } from '../core/vehicles/ShipSystem';
 import type { TrainSystem } from '../core/vehicles/TrainSystem';
+import type { ShipDepot } from '../core/water/WaterStructureGrid';
 import type { BridgeGrid } from '../core/world/BridgeGrid';
 import type { TerrainGrid } from '../core/world/TerrainGrid';
 import type { DepotCatalogTab } from './DepotModal';
 import type { RoadDepotCatalogTab } from './RoadDepotModal';
-import type { ShipSystem } from '../core/vehicles/ShipSystem';
-import type { ShipDepot } from '../core/water/WaterStructureGrid';
 import type { ShipDepotCatalogTab } from './ShipDepotModal';
 
 export {
   wireFleetModal,
   wireRoadVehicleModal,
-  wireTrainModal,
   wireShipModal,
+  wireTrainModal,
   type RoadVehicleModalWiringDeps,
-  type TrainModalWiringDeps,
-  type ShipModalWiringDeps
+  type ShipModalWiringDeps,
+  type TrainModalWiringDeps
 } from './VehicleModalWiring';
 
 export interface DepotWiringDeps {
@@ -239,6 +239,7 @@ export function wireRoadDepotModal(d: RoadDepotWiringDeps): void {
     });
   });
 }
+
 export interface ShipDepotWiringDeps {
   uiRoot: HTMLElement;
   depot: ShipDepot | null;
@@ -321,6 +322,7 @@ export function wireShipDepotModal(d: ShipDepotWiringDeps): void {
     });
   });
 }
+
 export function wireNotificationModal(
   isOpen: boolean,
   log: NotificationLog,
