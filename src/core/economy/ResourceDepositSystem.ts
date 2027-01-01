@@ -7,7 +7,7 @@ import {
   type DepositKind
 } from '../../data/deposits';
 import { getMapScaleBalance } from '../../data/worldGen';
-import type { TerrainGrid } from '../world/TerrainGrid';
+import { TerrainGrid, WATER_LEVEL } from '../world/TerrainGrid';
 import type { IndustrySystem } from './IndustrySystem';
 import type { TownSystem } from './TownSystem';
 
@@ -17,9 +17,7 @@ export interface ResourceDeposit {
   tx: number;
   ty: number;
   elevation: number;
-  /** False while hidden underground waiting for its historical discoveryYear */
   discovered: boolean;
-  /** Non-null while an active mine is operating on this deposit */
   claimedByIndustryId: number | null;
   exhausted: boolean;
 }
@@ -31,9 +29,15 @@ function hashRand(seed: number, step: number): number {
   return ((n ^ (n >>> 13)) >>> 0) / 4294967296;
 }
 
-function pickDepositDefForElev(elev: number, roll: number): DepositDef | null {
+function pickDepositDef(
+  elev: number,
+  onWater: boolean,
+  roll: number
+): DepositDef | null {
   const eligible = DEPOSIT_DEFS.filter(
-    (d) => elev >= d.minElevation && elev <= d.maxElevation
+    (d) =>
+      Boolean(d.onWater) === onWater &&
+      (onWater || (elev >= d.minElevation && elev <= d.maxElevation))
   );
   if (eligible.length === 0) return null;
 
@@ -62,14 +66,12 @@ export class ResourceDepositSystem {
     return Array.from(this.deposits.values());
   }
 
-  /** Returns only discovered, unclaimed, non-exhausted deposits visible on the map */
   public getAvailableDeposits(): ResourceDeposit[] {
     return Array.from(this.deposits.values()).filter(
       (d) => d.discovered && d.claimedByIndustryId === null && !d.exhausted
     );
   }
 
-  /** Exact or 1-tile neighbor lookup for map tap / Inspect tool (discovered only) */
   public getDepositAt(tx: number, ty: number, exactOnly = false): ResourceDeposit | undefined {
     for (const dep of this.deposits.values()) {
       if (!dep.discovered || dep.exhausted || dep.claimedByIndustryId !== null) {
@@ -92,7 +94,6 @@ export class ResourceDepositSystem {
     return undefined;
   }
 
-  /** Checks all unexhausted deposits (including hidden ones so towns don't build over future oil/gold) */
   public hasUnclaimedDepositNear(
     wx: number,
     wy: number,
@@ -109,7 +110,6 @@ export class ResourceDepositSystem {
     return false;
   }
 
-  /** Backwards-compatible alias used by TownTreasurySystem */
   public hasAvailableDepositNear(
     wx: number,
     wy: number,
@@ -119,10 +119,6 @@ export class ResourceDepositSystem {
     return this.hasUnclaimedDepositNear(wx, wy, minDist, ignoreDepositId);
   }
 
-  /**
-   * Reveals any underground deposits whose discoveryYear has arrived,
-   * skipping tiles that the player already covered with tracks, roads, or buildings.
-   */
   public revealDepositsForYear(
     year: number,
     isBlockedTile?: (tx: number, ty: number) => boolean
@@ -135,7 +131,6 @@ export class ResourceDepositSystem {
       if (year < def.discoveryYear) continue;
 
       if (isBlockedTile?.(dep.tx, dep.ty)) {
-        // Tile was built over before discovery; retire this hidden node cleanly
         dep.exhausted = true;
         continue;
       }
@@ -157,7 +152,8 @@ export class ResourceDepositSystem {
   ): void {
     this.clear();
     const mapBalance = getMapScaleBalance(this.width);
-    const targetCount = Math.max(6, Math.round(mapBalance.industriesPerType * 2.4));
+    const landTarget = Math.max(6, Math.round(mapBalance.industriesPerType * 2.4));
+    const seaTarget = Math.max(3, Math.round(mapBalance.industriesPerType * 1.4));
     const scale = getSpacingScale(this.width, this.height);
     const margin = 6;
     const houseBuf = INDUSTRY_SPACING.depositTownHouseBuffer;
@@ -166,21 +162,43 @@ export class ResourceDepositSystem {
     const industries = industrySystem.getAllIndustries();
 
     let step = 1;
-    let placed = 0;
+    let placedLand = 0;
+    let placedSea = 0;
 
-    for (let attempt = 0; attempt < 3000 && placed < targetCount; attempt++) {
+    for (
+      let attempt = 0;
+      attempt < 4200 && (placedLand < landTarget || placedSea < seaTarget);
+      attempt++
+    ) {
       const tx =
         margin + Math.floor(hashRand(seed, step++) * Math.max(1, this.width - margin * 2));
       const ty =
         margin + Math.floor(hashRand(seed, step++) * Math.max(1, this.height - margin * 2));
 
-      if (!terrain.isValidTile(tx, ty) || terrain.isWaterTile(tx, ty)) continue;
-      if (terrain.getSlopeMask(tx, ty) !== 0) continue;
+      if (!terrain.isValidTile(tx, ty)) continue;
+      const isWater = terrain.isWaterTile(tx, ty);
+      if (isWater && placedSea >= seaTarget) continue;
+      if (!isWater && placedLand >= landTarget) continue;
+      if (!isWater && terrain.getSlopeMask(tx, ty) !== 0) continue;
       if (isBlockedTile(tx, ty)) continue;
 
-      const elev = terrain.getTileMinHeight(tx, ty);
-      const def = pickDepositDefForElev(elev, hashRand(seed, step++));
+      const elev = isWater ? WATER_LEVEL : terrain.getTileMinHeight(tx, ty);
+      const def = pickDepositDef(elev, isWater, hashRand(seed, step++));
       if (!def) continue;
+
+      if (isWater) {
+        const clr = def.minShoreClearance ?? 2;
+        let tooCloseToShore = false;
+        for (let dy = -clr; dy <= clr && !tooCloseToShore; dy++) {
+          for (let dx = -clr; dx <= clr; dx++) {
+            if (!terrain.isValidTile(tx + dx, ty + dy) || !terrain.isWaterTile(tx + dx, ty + dy)) {
+              tooCloseToShore = true;
+              break;
+            }
+          }
+        }
+        if (tooCloseToShore) continue;
+      }
 
       const cx = tx + 0.5;
       const cy = ty + 0.5;
@@ -195,15 +213,17 @@ export class ResourceDepositSystem {
       }
       if (nearTown) continue;
 
-      for (let dy = -houseBuf; dy <= houseBuf && !nearTown; dy++) {
-        for (let dx = -houseBuf; dx <= houseBuf; dx++) {
-          if (townSystem.hasTownBuildingAt(tx + dx, ty + dy)) {
-            nearTown = true;
-            break;
+      if (!isWater) {
+        for (let dy = -houseBuf; dy <= houseBuf && !nearTown; dy++) {
+          for (let dx = -houseBuf; dx <= houseBuf; dx++) {
+            if (townSystem.hasTownBuildingAt(tx + dx, ty + dy)) {
+              nearTown = true;
+              break;
+            }
           }
         }
+        if (nearTown) continue;
       }
-      if (nearTown) continue;
 
       let nearIndustry = false;
       for (const ind of industries) {
@@ -248,7 +268,8 @@ export class ResourceDepositSystem {
         claimedByIndustryId: null,
         exhausted: false
       });
-      placed++;
+      if (isWater) placedSea++;
+      else placedLand++;
     }
   }
 
@@ -267,6 +288,7 @@ export class ResourceDepositSystem {
       }
       const def = getDepositDef(dep.kind);
       if (currentYear < def.discoveryYear || !def.industryDefId) continue;
+      if (currentYear < def.industryUnlockYear) continue;
 
       const dist = Math.abs(dep.tx - cx) + Math.abs(dep.ty - cy);
       if (dist <= maxManhattanDist && dist < bestDist) {
