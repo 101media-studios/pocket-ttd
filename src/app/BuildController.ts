@@ -143,6 +143,7 @@ export function clearPendingAll(s: GameSession): void {
   s.roadVehicleModalOpen = false;
   s.roadOrderPickMode = false;
   s.financeModalOpen = false;
+  s.notificationsModalOpen = false;
   s.terrainMesh.clearTileHighlight();
 }
 
