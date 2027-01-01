@@ -16,6 +16,33 @@ export function commitDemolish(s: GameSession, renderHud: () => void): void {
     return;
   }
 
+  if (s.pendingWaterDemolish) {
+    const w = s.pendingWaterDemolish;
+    const cost =
+      w.kind === 'dock'
+        ? ECONOMY.demolish.dock
+        : w.kind === 'ship_depot'
+          ? ECONOMY.demolish.shipDepot
+          : ECONOMY.demolish.buoy;
+    if (!s.finance.recordConstruction(cost)) return;
+    s.spawnCostPopup(w.tx, w.ty, cost);
+
+    if (w.kind === 'dock') {
+      s.waterGrid.removeDock(w.id);
+    } else if (w.kind === 'ship_depot') {
+      s.waterGrid.removeShipDepot(w.id);
+    } else {
+      s.waterGrid.removeBuoy(w.id);
+    }
+
+    s.pendingWaterDemolish = null;
+    s.demolishStartTile = null;
+    s.waterMesh.rebuild(s.waterGrid);
+    s.terrainMesh.clearTileHighlight();
+    renderHud();
+    return;
+  }
+
   if (s.pendingTunnelDemolish) {
     if (
       s.pendingTunnelDemolish.mode === 'rail' &&
