@@ -1,5 +1,8 @@
 import type { AreaDemolishPlan } from '../app/AreaDemolish';
-import { getActiveGameSession } from '../app/GameSession';
+import {
+  getActiveGameSession,
+  type WaterDemolishTarget
+} from '../app/GameSession';
 import type { FinanceSystem, TransportCategory } from '../core/economy/FinanceSystem';
 import type { IndustryInstance } from '../core/economy/IndustrySystem';
 import type {
@@ -31,6 +34,10 @@ import type {
 } from '../core/road/RoadStopGrid';
 import type { RoadVehicleSystem } from '../core/vehicles/RoadVehicleSystem';
 import type { TrainSystem } from '../core/vehicles/TrainSystem';
+import type {
+  DockPlan,
+  WaterStructureGrid
+} from '../core/water/WaterStructureGrid';
 import type { DemolishPlan } from '../core/world/DemolishSystem';
 import type { TerraformPlan, TerrainGrid } from '../core/world/TerrainGrid';
 import type { TreeSystem } from '../core/world/TreeSystem';
@@ -69,6 +76,9 @@ export type ToolMode =
   | 'road_stop'
   | 'road_tunnel'
   | 'crossing_light'
+  | 'dock'
+  | 'ship_depot'
+  | 'buoy'
   | 'power_line'
   | 'substation'
   | 'town_build'
@@ -90,6 +100,7 @@ export interface HudRenderContext {
   stationLength: number;
   railMenuOpen: boolean;
   roadMenuOpen: boolean;
+  waterMenuOpen?: boolean;
   powerMenuOpen?: boolean;
   townMenuOpen: boolean;
   activeTownStructId: string;
@@ -101,6 +112,7 @@ export interface HudRenderContext {
   railGrid: RailGrid;
   roadGrid: RoadGrid;
   roadStopGrid: RoadStopGrid;
+  waterGrid?: WaterStructureGrid;
   powerGrid?: PowerGrid;
   tunnelGrid: TunnelGrid;
   stationGrid: StationGrid;
@@ -153,6 +165,9 @@ export interface HudRenderContext {
   pendingRoadDepotValid: boolean;
   pendingRoadStopValid: boolean;
   pendingSubstationValid?: boolean;
+  pendingDockPlan?: DockPlan | null;
+  pendingShipDepotValid?: boolean;
+  pendingBuoyValid?: boolean;
   pendingSignalPlan: SignalPlan | null;
   pendingTunnelPlan: TunnelPlan | null;
   pendingCrossingLight: {
@@ -163,6 +178,7 @@ export interface HudRenderContext {
   } | null;
   pendingTownStructPlan: TownStructurePlan | null;
   pendingAreaDemolish?: AreaDemolishPlan | null;
+  pendingWaterDemolish?: WaterDemolishTarget | null;
   pendingDemolish: DemolishPlan | null;
   pendingSignalDemolish: Signal | null;
   pendingTunnelDemolish: TunnelSpan | null;
@@ -178,6 +194,8 @@ export function buildHudHtml(rawCtx: HudRenderContext): string {
   const session = getActiveGameSession();
   const c: HudRenderContext = {
     ...rawCtx,
+    waterMenuOpen: rawCtx.waterMenuOpen ?? session?.waterMenuOpen ?? false,
+    waterGrid: rawCtx.waterGrid ?? session?.waterGrid,
     powerMenuOpen: rawCtx.powerMenuOpen ?? session?.powerMenuOpen ?? false,
     powerGrid: rawCtx.powerGrid ?? session?.powerGrid,
     depositSystem: rawCtx.depositSystem ?? session?.depositSystem,
@@ -202,10 +220,22 @@ export function buildHudHtml(rawCtx: HudRenderContext): string {
         : (session?.pendingPowerPlan ?? null),
     pendingSubstationValid:
       rawCtx.pendingSubstationValid ?? session?.pendingSubstationValid ?? false,
+    pendingDockPlan:
+      rawCtx.pendingDockPlan !== undefined
+        ? rawCtx.pendingDockPlan
+        : (session?.pendingDockPlan ?? null),
+    pendingShipDepotValid:
+      rawCtx.pendingShipDepotValid ?? session?.pendingShipDepotValid ?? false,
+    pendingBuoyValid:
+      rawCtx.pendingBuoyValid ?? session?.pendingBuoyValid ?? false,
     pendingAreaDemolish:
       rawCtx.pendingAreaDemolish !== undefined
         ? rawCtx.pendingAreaDemolish
         : (session?.pendingAreaDemolish ?? null),
+    pendingWaterDemolish:
+      rawCtx.pendingWaterDemolish !== undefined
+        ? rawCtx.pendingWaterDemolish
+        : (session?.pendingWaterDemolish ?? null),
     pendingSubstationDemolish:
       rawCtx.pendingSubstationDemolish !== undefined
         ? rawCtx.pendingSubstationDemolish
