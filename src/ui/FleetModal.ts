@@ -1,5 +1,5 @@
 import { CARGOS } from '../data/cargos';
-import { getVehicleDef } from '../data/vehicles';
+import { getShipSpec, getVehicleDef } from '../data/vehicles';
 import {
   TRANSPORT_CATEGORIES,
   type TransportCategory
@@ -9,14 +9,21 @@ import {
   getRoadVehicleSpec,
   type RoadVehicle
 } from '../core/vehicles/RoadVehicleSystem';
+import {
+  getShipCargoTotal,
+  getShipTotalCapacity,
+  type Ship
+} from '../core/vehicles/ShipSystem';
 import type { Train } from '../core/vehicles/TrainSystem';
 import { formatCurrency, t } from '../i18n';
+import { formatShipLiveStatus } from './ShipModal';
 import { formatTrainLiveStatus, isTrainDeadlocked } from './TrainModal';
 
 export interface FleetModalState {
   activeTab: TransportCategory;
   trains: readonly Train[];
   roadVehicles: readonly RoadVehicle[];
+  ships?: readonly Ship[];
   stationGrid: StationGrid;
 }
 
@@ -46,7 +53,8 @@ export function formatRoadVehicleLiveStatus(v: RoadVehicle): string {
 function getTabMeta(
   cat: TransportCategory,
   trainCount: number,
-  roadCount: number
+  roadCount: number,
+  shipCount: number
 ): { icon: string; label: string; count: number } {
   switch (cat) {
     case 'rail':
@@ -54,15 +62,22 @@ function getTabMeta(
     case 'road':
       return { icon: '🚚', label: t('fleet.tabRoad'), count: roadCount };
     case 'ship':
-      return { icon: '🚢', label: t('fleet.tabShip'), count: 0 };
+      return { icon: '🚢', label: t('fleet.tabShip'), count: shipCount };
     case 'air':
       return { icon: '✈️', label: t('fleet.tabAir'), count: 0 };
   }
 }
 
 export function renderFleetSheetHtml(state: FleetModalState): string {
+  const ships = state.ships ?? [];
+
   const tabsHtml = TRANSPORT_CATEGORIES.map((cat) => {
-    const meta = getTabMeta(cat, state.trains.length, state.roadVehicles.length);
+    const meta = getTabMeta(
+      cat,
+      state.trains.length,
+      state.roadVehicles.length,
+      ships.length
+    );
     const active = cat === state.activeTab ? 'active' : '';
     return `<button class="hud-btn fleet-tab-btn ${active}" data-fleet-tab="${cat}">${meta.icon} ${meta.label} (${meta.count})</button>`;
   }).join('');
@@ -146,6 +161,39 @@ export function renderFleetSheetHtml(state: FleetModalState): string {
               </div>
               <div class="fleet-card-meta">
                 <span>${cargo.icon} ${v.cargoAmount}/${v.capacity} · 📦 ${v.totalCargoDelivered}</span>
+                <span>${t('orders.lastYear')}: ${formatSignedMoney(profitLastYear)}</span>
+              </div>
+            </button>
+          `;
+        })
+        .join('');
+    }
+  } else if (state.activeTab === 'ship') {
+    if (ships.length === 0) {
+      listHtml = `<div class="depot-empty">${t('water.noShips')}</div>`;
+    } else {
+      listHtml = ships
+        .map((s) => {
+          const spec = getShipSpec(s.specId);
+          const name = spec ? t(spec.nameKey) : s.specId;
+          const profitThisYear = s.incomeThisYear - s.runningCostThisYear;
+          const profitLastYear = s.incomeLastYear - s.runningCostLastYear;
+          const profitCls =
+            profitThisYear > 0 ? 'fin-pos' : profitThisYear < 0 ? 'fin-neg' : 'fin-zero';
+          const icons = s.holds.map((h) => CARGOS[h.cargoType].icon).join('');
+          const leadIcon = s.overloaded || s.lostNotice ? '⚠️' : s.inDepot ? '🏠' : '🚢';
+
+          return `
+            <button class="fleet-card ${s.overloaded || s.lostNotice ? 'deadlock' : ''}" data-open-fleet-ship="${s.id}">
+              <div class="fleet-card-top">
+                <strong>${leadIcon} ${s.name} · ${name}</strong>
+                <span class="${profitCls}">${formatSignedMoney(profitThisYear)}</span>
+              </div>
+              <div class="fleet-card-status" data-fleet-ship-status="${s.id}">
+                ${formatShipLiveStatus(s)}
+              </div>
+              <div class="fleet-card-meta">
+                <span>${icons} ${getShipCargoTotal(s)}/${getShipTotalCapacity(s)} · ⚖️ ${s.totalWeightTons} t</span>
                 <span>${t('orders.lastYear')}: ${formatSignedMoney(profitLastYear)}</span>
               </div>
             </button>
