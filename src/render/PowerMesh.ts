@@ -8,17 +8,67 @@ import {
   type Substation
 } from '../core/power/PowerGrid';
 import type { PowerLinePlan } from '../core/power/PowerPlanner';
+import {
+  TRACK_NE,
+  TRACK_NW,
+  TRACK_SE,
+  TRACK_SW,
+  TRACK_X,
+  TRACK_Y,
+  type RailGrid
+} from '../core/rail/RailGrid';
+import { ROAD_E, ROAD_N, ROAD_S, ROAD_W, type RoadGrid } from '../core/road/RoadGrid';
 import { TerrainGrid, WATER_LEVEL } from '../core/world/TerrainGrid';
 import { HEIGHT_SCALE } from './TerrainMesh';
 
 const PYLON_HEIGHT = 0.76;
 const WIRE_SAG = 0.08;
+const SHOULDER_OFFSET = 0.34;
 
 function getPylonBaseY(terrain: TerrainGrid, tx: number, ty: number): number {
   if (terrain.isWaterTile(tx, ty)) {
     return (WATER_LEVEL + 0.35) * HEIGHT_SCALE;
   }
   return terrain.getTileCenterHeight(tx, ty) * HEIGHT_SCALE;
+}
+
+/**
+ * Tile lane offset for power pylons:
+ * - Free tiles / substations / water spans: centered (0, 0)
+ * - Tiles carrying rail or road: shifted onto the shoulder (±0.34) away from track/carriageway
+ */
+function getPylonOffset(
+  tx: number,
+  ty: number,
+  isSubstation: boolean,
+  isWater: boolean,
+  railGrid?: RailGrid,
+  roadGrid?: RoadGrid
+): [number, number] {
+  if (isSubstation || isWater) return [0, 0];
+
+  const railMask = railGrid?.getBits(tx, ty) ?? 0;
+  const roadMask = roadGrid?.getBits(tx, ty) ?? 0;
+  if (railMask === 0 && roadMask === 0) return [0, 0];
+
+  const hasNS = (railMask & TRACK_Y) !== 0 || (roadMask & (ROAD_N | ROAD_S)) !== 0;
+  const hasEW = (railMask & TRACK_X) !== 0 || (roadMask & (ROAD_E | ROAD_W)) !== 0;
+
+  if (hasNS && !hasEW && (railMask & (TRACK_NW | TRACK_NE | TRACK_SE | TRACK_SW)) === 0) {
+    return [SHOULDER_OFFSET, 0];
+  }
+  if (hasEW && !hasNS && (railMask & (TRACK_NW | TRACK_NE | TRACK_SE | TRACK_SW)) === 0) {
+    return [0, -SHOULDER_OFFSET];
+  }
+
+  if (roadMask === 0) {
+    if (railMask === TRACK_NW) return [SHOULDER_OFFSET, SHOULDER_OFFSET];
+    if (railMask === TRACK_NE) return [-SHOULDER_OFFSET, SHOULDER_OFFSET];
+    if (railMask === TRACK_SE) return [-SHOULDER_OFFSET, -SHOULDER_OFFSET];
+    if (railMask === TRACK_SW) return [SHOULDER_OFFSET, -SHOULDER_OFFSET];
+  }
+
+  return [SHOULDER_OFFSET, -SHOULDER_OFFSET];
 }
 
 export class PowerMesh {
@@ -67,7 +117,12 @@ export class PowerMesh {
     this.group.add(this.builtGroup, this.ghostGroup);
   }
 
-  public rebuild(terrain: TerrainGrid, powerGrid: PowerGrid): void {
+  public rebuild(
+    terrain: TerrainGrid,
+    powerGrid: PowerGrid,
+    railGrid?: RailGrid,
+    roadGrid?: RoadGrid
+  ): void {
     this.clearGroup(this.builtGroup);
 
     const wireCoords: number[] = [];
@@ -78,42 +133,64 @@ export class PowerMesh {
         const bits = powerGrid.getBits(tx, ty);
         if (!sub && bits === 0) continue;
 
+        const isWater = terrain.isWaterTile(tx, ty);
         const baseY = getPylonBaseY(terrain, tx, ty);
+        const [ox, oz] = getPylonOffset(tx, ty, Boolean(sub), isWater, railGrid, roadGrid);
+        const worldX = tx + 0.5 + ox;
+        const worldZ = ty + 0.5 + oz;
 
         if (sub) {
           this.addSubstationModel(sub, baseY);
-        } else if (!terrain.isWaterTile(tx, ty)) {
-          this.addPylonModel(tx, ty, baseY, bits);
+        } else if (!isWater) {
+          this.addPylonModel(worldX, worldZ, baseY, bits);
         }
 
         // Add wire segments strictly toward East and South to avoid duplicates
         const topY = baseY + (sub ? 0.54 : PYLON_HEIGHT - 0.04);
         if ((bits & POWER_E) !== 0 && powerGrid.isValid(tx + 1, ty)) {
           const nextSub = powerGrid.hasSubstationAt(tx + 1, ty);
+          const nextWater = terrain.isWaterTile(tx + 1, ty);
+          const [nox, noz] = getPylonOffset(
+            tx + 1,
+            ty,
+            nextSub,
+            nextWater,
+            railGrid,
+            roadGrid
+          );
           const nextTopY =
             getPylonBaseY(terrain, tx + 1, ty) + (nextSub ? 0.54 : PYLON_HEIGHT - 0.04);
           this.pushSaggedWire(
             wireCoords,
-            tx + 0.5,
+            worldX,
             topY,
-            ty + 0.5,
-            tx + 1.5,
+            worldZ,
+            tx + 1.5 + nox,
             nextTopY,
-            ty + 0.5
+            ty + 0.5 + noz
           );
         }
         if ((bits & POWER_S) !== 0 && powerGrid.isValid(tx, ty + 1)) {
           const nextSub = powerGrid.hasSubstationAt(tx, ty + 1);
+          const nextWater = terrain.isWaterTile(tx, ty + 1);
+          const [nox, noz] = getPylonOffset(
+            tx,
+            ty + 1,
+            nextSub,
+            nextWater,
+            railGrid,
+            roadGrid
+          );
           const nextTopY =
             getPylonBaseY(terrain, tx, ty + 1) + (nextSub ? 0.54 : PYLON_HEIGHT - 0.04);
           this.pushSaggedWire(
             wireCoords,
-            tx + 0.5,
+            worldX,
             topY,
-            ty + 0.5,
-            tx + 0.5,
+            worldZ,
+            tx + 0.5 + nox,
             nextTopY,
-            ty + 1.5
+            ty + 1.5 + noz
           );
         }
       }
@@ -153,7 +230,9 @@ export class PowerMesh {
     terrain: TerrainGrid,
     plan: PowerLinePlan | null,
     startTile: { tx: number; ty: number } | null,
-    affordable: boolean
+    affordable: boolean,
+    railGrid?: RailGrid,
+    roadGrid?: RoadGrid
   ): void {
     this.clearGhost();
     const isOk = Boolean(plan ? plan.valid && affordable : true);
@@ -161,9 +240,17 @@ export class PowerMesh {
 
     if (!plan && startTile && terrain.isValidTile(startTile.tx, startTile.ty)) {
       const y = getPylonBaseY(terrain, startTile.tx, startTile.ty);
+      const [ox, oz] = getPylonOffset(
+        startTile.tx,
+        startTile.ty,
+        false,
+        terrain.isWaterTile(startTile.tx, startTile.ty),
+        railGrid,
+        roadGrid
+      );
       const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.7 });
       const marker = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.75, 6), mat);
-      marker.position.set(startTile.tx + 0.5, y + 0.38, startTile.ty + 0.5);
+      marker.position.set(startTile.tx + 0.5 + ox, y + 0.38, startTile.ty + 0.5 + oz);
       marker.userData.ownGeo = true;
       marker.userData.ownMat = true;
       this.ghostGroup.add(marker);
@@ -178,21 +265,40 @@ export class PowerMesh {
     for (let i = 0; i < plan.tiles.length; i++) {
       const tile = plan.tiles[i];
       const y = getPylonBaseY(terrain, tile.tx, tile.ty);
+      const [ox, oz] = getPylonOffset(
+        tile.tx,
+        tile.ty,
+        false,
+        tile.isWaterSpan,
+        railGrid,
+        roadGrid
+      );
+      const wx = tile.tx + 0.5 + ox;
+      const wz = tile.ty + 0.5 + oz;
+
       if (!tile.isWaterSpan) {
         const pylon = new THREE.Mesh(this.poleGeo, mat);
-        pylon.position.set(tile.tx + 0.5, y + PYLON_HEIGHT * 0.5, tile.ty + 0.5);
+        pylon.position.set(wx, y + PYLON_HEIGHT * 0.5, wz);
         this.ghostGroup.add(pylon);
       }
       if (i < plan.tiles.length - 1) {
         const next = plan.tiles[i + 1];
         const ny = getPylonBaseY(terrain, next.tx, next.ty);
+        const [nox, noz] = getPylonOffset(
+          next.tx,
+          next.ty,
+          false,
+          next.isWaterSpan,
+          railGrid,
+          roadGrid
+        );
         wirePts.push(
-          tile.tx + 0.5,
+          wx,
           y + PYLON_HEIGHT - 0.05,
-          tile.ty + 0.5,
-          next.tx + 0.5,
+          wz,
+          next.tx + 0.5 + nox,
           ny + PYLON_HEIGHT - 0.05,
-          next.ty + 0.5
+          next.ty + 0.5 + noz
         );
       }
     }
@@ -212,9 +318,9 @@ export class PowerMesh {
     this.clearGroup(this.ghostGroup);
   }
 
-  private addPylonModel(tx: number, ty: number, baseY: number, bits: number): void {
+  private addPylonModel(worldX: number, worldZ: number, baseY: number, bits: number): void {
     const node = new THREE.Group();
-    node.position.set(tx + 0.5, baseY, ty + 0.5);
+    node.position.set(worldX, baseY, worldZ);
 
     const pole = new THREE.Mesh(this.poleGeo, this.woodMat);
     pole.position.y = PYLON_HEIGHT * 0.5;
