@@ -94,6 +94,12 @@ export function clearPendingAll(s: GameSession): void {
   s.pendingSubstationValid = false;
   s.powerMesh.clearGhost();
 
+  s.pendingDockPlan = null;
+  s.pendingShipDepotValid = false;
+  s.pendingBuoyValid = false;
+  s.pendingWaterDemolish = null;
+  s.waterMesh.clearGhost();
+
   s.pendingBuildTile = null;
   s.pendingStationPlan = null;
   s.pendingDepotValid = false;
@@ -192,7 +198,8 @@ export function previewBuilding(s: GameSession, tx: number, ty: number): void {
       (x, y) =>
         s.isExternalBuildingAt(x, y) ||
         s.roadStopGrid.hasStopAt(x, y) ||
-        s.powerGrid.hasSubstationAt(x, y)
+        s.powerGrid.hasSubstationAt(x, y) ||
+        s.waterGrid.hasStructureAt(x, y)
     );
     s.roadVehicleMesh.setGhostDepot(
       s.terrainGrid,
@@ -213,7 +220,10 @@ export function previewBuilding(s: GameSession, tx: number, ty: number): void {
       s.bridgeGrid,
       s.stationGrid,
       s.tunnelGrid,
-      (x, y) => s.isExternalBuildingAt(x, y) || s.powerGrid.hasSubstationAt(x, y)
+      (x, y) =>
+        s.isExternalBuildingAt(x, y) ||
+        s.powerGrid.hasSubstationAt(x, y) ||
+        s.waterGrid.hasStructureAt(x, y)
     );
     s.terrainMesh.highlightTile(tx, ty);
     s.roadStopMesh.setGhostStop(
@@ -223,6 +233,53 @@ export function previewBuilding(s: GameSession, tx: number, ty: number): void {
       s.roadStopKind,
       DEPOT_DIRS[s.depotDirIndex],
       s.pendingRoadStopValid && s.finance.canAfford(ECONOMY.road.stationTile)
+    );
+  } else if (s.toolMode === 'dock') {
+    s.pendingDockPlan = s.waterGrid.planDockPlacement(
+      tx,
+      ty,
+      DEPOT_DIRS[s.depotDirIndex],
+      s.terrainGrid,
+      s.bridgeGrid,
+      (x, y) =>
+        s.isSurfaceBuildingOrPortalAt(x, y) ||
+        s.railGrid.hasTrack(x, y) ||
+        s.stationGrid.hasStructureAt(x, y)
+    );
+    s.terrainMesh.highlightTile(s.pendingDockPlan.shoreX, s.pendingDockPlan.shoreY);
+    s.waterMesh.setGhostDock(
+      s.pendingDockPlan,
+      s.pendingDockPlan.valid && s.finance.canAfford(ECONOMY.water.dock)
+    );
+  } else if (s.toolMode === 'ship_depot') {
+    s.pendingShipDepotValid = s.waterGrid.canPlaceShipDepot(
+      tx,
+      ty,
+      DEPOT_DIRS[s.depotDirIndex],
+      s.terrainGrid,
+      s.bridgeGrid
+    );
+    s.terrainMesh.highlightTile(tx, ty);
+    s.waterMesh.setGhostShipDepot(
+      s.terrainGrid,
+      tx,
+      ty,
+      DEPOT_DIRS[s.depotDirIndex],
+      s.pendingShipDepotValid && s.finance.canAfford(ECONOMY.water.depot)
+    );
+  } else if (s.toolMode === 'buoy') {
+    s.pendingBuoyValid = s.waterGrid.canPlaceBuoy(
+      tx,
+      ty,
+      s.terrainGrid,
+      s.bridgeGrid
+    );
+    s.terrainMesh.highlightTile(tx, ty);
+    s.waterMesh.setGhostBuoy(
+      s.terrainGrid,
+      tx,
+      ty,
+      s.pendingBuoyValid && s.finance.canAfford(ECONOMY.water.buoy)
     );
   } else if (s.toolMode === 'substation') {
     s.pendingSubstationValid = s.powerGrid.canPlaceSubstation(
@@ -407,6 +464,44 @@ export function commitBuilding(s: GameSession, renderHud: () => void): void {
     s.roadStopMesh.rebuild(s.roadStopGrid);
     s.roadStopMesh.clearGhost();
     s.terrainMesh.clearTileHighlight();
+  } else if (s.toolMode === 'dock') {
+    if (!s.pendingDockPlan || !s.pendingDockPlan.valid) return;
+    if (!s.finance.recordConstruction(ECONOMY.water.dock)) return;
+    s.spawnCostPopup(
+      s.pendingDockPlan.shoreX,
+      s.pendingDockPlan.shoreY,
+      ECONOMY.water.dock
+    );
+    s.waterGrid.placeDock(s.pendingDockPlan, s.treeSystem);
+    s.industrySystem.notifyTransportBuiltNear(
+      s.pendingDockPlan.shoreX,
+      s.pendingDockPlan.shoreY
+    );
+    s.waterMesh.rebuild(s.waterGrid);
+    s.waterMesh.clearGhost();
+    s.terrainMesh.clearTileHighlight();
+  } else if (s.toolMode === 'ship_depot') {
+    if (!s.pendingShipDepotValid || !s.finance.recordConstruction(ECONOMY.water.depot)) {
+      return;
+    }
+    s.spawnCostPopup(s.pendingBuildTile.tx, s.pendingBuildTile.ty, ECONOMY.water.depot);
+    s.waterGrid.placeShipDepot(
+      s.pendingBuildTile.tx,
+      s.pendingBuildTile.ty,
+      DEPOT_DIRS[s.depotDirIndex]
+    );
+    s.waterMesh.rebuild(s.waterGrid);
+    s.waterMesh.clearGhost();
+    s.terrainMesh.clearTileHighlight();
+  } else if (s.toolMode === 'buoy') {
+    if (!s.pendingBuoyValid || !s.finance.recordConstruction(ECONOMY.water.buoy)) {
+      return;
+    }
+    s.spawnCostPopup(s.pendingBuildTile.tx, s.pendingBuildTile.ty, ECONOMY.water.buoy);
+    s.waterGrid.placeBuoy(s.pendingBuildTile.tx, s.pendingBuildTile.ty);
+    s.waterMesh.rebuild(s.waterGrid);
+    s.waterMesh.clearGhost();
+    s.terrainMesh.clearTileHighlight();
   } else if (s.toolMode === 'substation') {
     if (!s.pendingSubstationValid || !s.finance.recordConstruction(ECONOMY.power.substation)) {
       return;
@@ -497,6 +592,9 @@ export function commitBuilding(s: GameSession, renderHud: () => void): void {
   s.pendingRoadDepotValid = false;
   s.pendingRoadStopValid = false;
   s.pendingSubstationValid = false;
+  s.pendingDockPlan = null;
+  s.pendingShipDepotValid = false;
+  s.pendingBuoyValid = false;
   s.pendingSignalPlan = null;
   s.pendingTunnelPlan = null;
   s.pendingCrossingLight = null;
@@ -543,7 +641,8 @@ export function previewCorner(s: GameSession, cx: number, cy: number): void {
         s.stationGrid.hasStructureAt(tile.tx, tile.ty) ||
         s.roadDepotGrid.hasDepotAt(tile.tx, tile.ty) ||
         s.roadStopGrid.hasStopAt(tile.tx, tile.ty) ||
-        s.powerGrid.hasSubstationAt(tile.tx, tile.ty))
+        s.powerGrid.hasSubstationAt(tile.tx, tile.ty) ||
+        s.waterGrid.hasStructureAt(tile.tx, tile.ty))
     ) {
       blockReason = 'building';
     }
