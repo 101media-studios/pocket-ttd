@@ -65,6 +65,22 @@ export function wireHudToolbarButtons(
     }
   });
 
+  document.getElementById('btn-notifications')?.addEventListener('click', () => {
+    if (s.notificationsModalOpen) {
+      s.notificationsModalOpen = false;
+      render();
+    } else {
+      s.toolMode = 'inspect';
+      s.railMenuOpen = false;
+      s.roadMenuOpen = false;
+      s.powerMenuOpen = false;
+      s.townMenuOpen = false;
+      clearPendingAll(s);
+      s.notificationsModalOpen = true;
+      render();
+    }
+  });
+
   document.getElementById('btn-speed')?.addEventListener('click', () => {
     s.speedIndex = (s.speedIndex + 1) % SPEEDS.length;
     render();
