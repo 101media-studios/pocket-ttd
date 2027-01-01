@@ -359,7 +359,10 @@ export function buildHudHtml(rawCtx: HudRenderContext): string {
         <button id="btn-fleet" class="hud-btn ${c.fleetModalOpen || c.trainModalOpen || c.roadVehicleModalOpen ? 'active' : ''}">🚦 ${totalFleetCount}</button>
         <button id="btn-lang" class="hud-btn">${getLocaleLabel(locale)}</button>
       </div>
-      <div class="version-badge">v${__APP_VERSION__}</div>
+      <div class="hud-subrow">
+        <button id="btn-labels" class="hud-mini-toggle ${(session?.labelsVisible ?? true) ? 'active' : ''}">🏷️ ${t('hud.labels')}</button>
+        <div class="version-badge">v${__APP_VERSION__}</div>
+      </div>
     </div>
 
     <div class="toast-stack">
