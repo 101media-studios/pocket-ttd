@@ -236,7 +236,7 @@ export function handleMapTap(
     return;
   }
 
-  s.selectedTile = { tx, ty };
+s.selectedTile = { tx, ty };
   const tappedDepot = s.stationGrid.getDepotAt(tx, ty) ?? null;
   const tappedRoadDepot = s.roadDepotGrid.getDepotAt(tx, ty) ?? null;
   const tappedRoadStop = s.roadStopGrid.getStopAt(tx, ty) ?? null;
@@ -250,6 +250,7 @@ export function handleMapTap(
       : tappedStruct !== undefined
         ? s.townSystem.getTownById(tappedStruct.townId) ?? null
         : null;
+  const tappedDeposit = s.depositSystem.getDepositAt(tx, ty) ?? null;
 
   if (tappedDepot) {
     clearPendingAll(s);
@@ -272,6 +273,9 @@ export function handleMapTap(
   } else if (tappedTown) {
     clearPendingAll(s);
     s.selectedTown = tappedTown;
+  } else if (tappedDeposit) {
+    clearPendingAll(s);
+    s.selectedDeposit = tappedDeposit;
   } else {
     s.selectedDepot = null;
     s.selectedRoadDepot = null;
@@ -279,6 +283,7 @@ export function handleMapTap(
     s.selectedStation = null;
     s.selectedIndustry = null;
     s.selectedTown = null;
+    s.selectedDeposit = null;
     s.fleetModalOpen = false;
     s.financeModalOpen = false;
     s.lastStationWaiting = -1;
