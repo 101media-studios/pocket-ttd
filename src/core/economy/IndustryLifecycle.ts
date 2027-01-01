@@ -6,6 +6,7 @@ import {
 import type { DepositKind } from '../../data/deposits';
 import { getIndustryDef, type IndustryDef } from '../../data/industries';
 import type { IndustryInstance } from './IndustrySystem';
+import type { IdleFactoryDecision } from './TownCouncil';
 
 export type LifecycleEventKind =
   | 'mine_low'
@@ -26,6 +27,8 @@ export interface LifecycleMonthlyResult {
   visualsChanged: boolean;
 }
 
+export type IdleFactoryAdvisor = (ind: IndustryInstance) => IdleFactoryDecision;
+
 function hashVariance(seed: number, id: number): number {
   let n = Math.imul(seed ^ 0x6c8e9cf5, 1597334677) + Math.imul(id, 3812015801);
   n = (n ^ (n >>> 15)) | 0;
@@ -40,7 +43,7 @@ export function resolveInitialMineReserves(
   instanceId: number
 ): number | null {
   if (!depositKind && def.id !== 'coal_mine') {
-    return null; // Renewable primary (e.g. forest) or processing plant
+    return null;
   }
   const kind: DepositKind = depositKind ?? 'coal';
   const mult = getDepositReserveMultiplier(kind);
@@ -59,7 +62,8 @@ export function resolveInitialMineReserves(
  */
 export function stepIndustriesMonthly(
   industries: Iterable<IndustryInstance>,
-  elapsedGameMonths: number
+  elapsedGameMonths: number,
+  idleAdvisor?: IdleFactoryAdvisor
 ): LifecycleMonthlyResult {
   const cfg = ECONOMY.industryLifecycle;
   const events: LifecycleEvent[] = [];
@@ -98,7 +102,6 @@ export function stepIndustriesMonthly(
               industryName: ind.name
             });
           }
-          // Taper output gently as the seam runs thin (down to 40% of base)
           const taper = Math.max(0.4, ratio / Math.max(0.01, cfg.mineLowReserveRatio));
           desiredOutput = Math.max(4, Math.round(desiredOutput * taper));
         }
@@ -134,7 +137,7 @@ export function stepIndustriesMonthly(
       continue;
     }
 
-    // 3. Processing industry: check activity & idle closure countdown
+    // 3. Processing industry: check activity, transport grace, subsidies & council
     const hadInputThisMonth = ind.receivedInputThisMonth;
     ind.receivedInputThisMonth = false;
 
@@ -146,6 +149,15 @@ export function stepIndustriesMonthly(
     if (ind.subsidyMonthsRemaining > 0) {
       ind.subsidyMonthsRemaining--;
       ind.idleMonths = 0;
+      ind.councilSupportMonths = 0;
+      ind.closureWarned = false;
+      continue;
+    }
+
+    if (ind.transportGraceMonthsRemaining > 0) {
+      ind.transportGraceMonthsRemaining--;
+      ind.idleMonths = 0;
+      ind.councilSupportMonths = 0;
       ind.closureWarned = false;
       continue;
     }
@@ -156,11 +168,28 @@ export function stepIndustriesMonthly(
 
     if (hadInputThisMonth) {
       ind.idleMonths = 0;
+      ind.councilSupportMonths = 0;
       ind.closureWarned = false;
       continue;
     }
 
-    ind.idleMonths++;
+    const decision: IdleFactoryDecision = idleAdvisor
+      ? idleAdvisor(ind)
+      : { idleStep: 1.0, forceClose: false };
+
+    if (decision.forceClose) {
+      ind.closed = true;
+      ind.closedMonthsRemaining = cfg.closedRuinMonths;
+      events.push({
+        kind: 'factory_closed',
+        industryId: ind.id,
+        industryName: ind.name
+      });
+      visualsChanged = true;
+      continue;
+    }
+
+    ind.idleMonths += decision.idleStep;
 
     if (ind.idleMonths >= cfg.factoryIdleCloseMonths) {
       ind.closed = true;
@@ -176,11 +205,16 @@ export function stepIndustriesMonthly(
       !ind.closureWarned
     ) {
       ind.closureWarned = true;
+      const remainingSteps = Math.max(1, cfg.factoryIdleCloseMonths - ind.idleMonths);
+      const monthsLeft = Math.max(
+        1,
+        Math.ceil(remainingSteps / Math.max(0.25, decision.idleStep))
+      );
       events.push({
         kind: 'factory_warning',
         industryId: ind.id,
         industryName: ind.name,
-        monthsLeft: Math.max(1, cfg.factoryIdleCloseMonths - ind.idleMonths)
+        monthsLeft
       });
     }
   }
