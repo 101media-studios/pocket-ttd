@@ -78,6 +78,17 @@ export const en = {
     tabBuses: 'Buses',
     tabTrucks: 'Trucks',
   },
+  water: {
+  menu: 'Water',
+  dockTool: 'Dock',
+  depotTool: 'Shipyard',
+  buoyTool: 'Buoy',
+  needShore: 'Place dock on a shoreline tile next to water',
+  needWater: 'Place on open water with clear exit',
+  demolishDock: 'Demolish Dock',
+  demolishDepot: 'Demolish Shipyard',
+  demolishBuoy: 'Demolish Buoy'
+},
   notifications: {
   title: 'Notifications',
   empty: 'No alerts yet.',
