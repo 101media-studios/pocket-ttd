@@ -28,6 +28,7 @@ export interface IndustryInstance {
   width: number;
   height: number;
   elevation: number;
+  powered?: boolean;
   lastMonthProduced: Partial<Record<CargoId, number>>;
   producedThisMonth: Partial<Record<CargoId, number>>;
   storedOutput: Partial<Record<CargoId, number>>;
@@ -188,6 +189,7 @@ export class IndustrySystem {
     startY: number,
     terrain: TerrainGrid,
     trees: TreeSystem,
+    powered: false,
     options?: PlaceIndustryOptions
   ): IndustryInstance {
     const id = this.nextId++;
@@ -346,7 +348,10 @@ export class IndustrySystem {
 
     const econ = getIndustryEconomy(def.id);
     if (econ.inputMultiplier > 0 && def.produces.length > 0) {
-      const generated = Math.round(amount * econ.inputMultiplier);
+      const powerBoost = ind.powered
+        ? ECONOMY.power.poweredFactoryOutputMultiplier
+        : 1.0;
+      const generated = Math.round(amount * econ.inputMultiplier * powerBoost);
       for (const outCargo of def.produces) {
         ind.storedOutput[outCargo] = Math.min(
           240,
