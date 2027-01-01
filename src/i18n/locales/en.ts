@@ -321,6 +321,7 @@ export const en = {
     repay: 'Repay -{amount}',
     deliveredToast: 'Cargo delivered +{amount}',
     utilityIncome: 'Power & Utilities',
+    incomePower: 'Power',
   }
 } as const;
 
