@@ -1,86 +1,165 @@
-# PocketTTD Architecture
+# Pocket Transport Tycoon (PocketTTD) — Architecture (v0.6.0)
 
-Pocket Transport Tycoon (`PocketTTD`) is a mobile-first isometric low-poly 3D transport management game built with **TypeScript**, **Vite**, **Three.js**, and **HTML/CSS bottom-sheet UI**.
+Mobile-first isometric low-poly 3D transport & infrastructure management game inspired by *Transport Tycoon Deluxe*, built with **Vite**, **TypeScript**, **Three.js**, dark-glass **HTML/CSS** bottom-sheet UI, multilingual **i18n** (`en`, `fi`, `fa` RTL), and **PWA** support.
 
-## Core Architectural Invariants
+---
 
-1. **Single Source of Truth for Economy (`src/data/economy.ts`):** All prices, build/demolish costs, refunds, vehicle running costs, cargo payout rates, feeder transfer credit ratios, loan interest, and town structure multipliers live exclusively in `src/data/economy.ts`.
-2. **Strict Headless Simulation (`src/core/`):** Simulation modules contain zero `three`, `window`, or DOM imports so game state remains deterministic and decoupled from rendering and UI.
-3. **Plug-and-Play Entity Registries (`src/data/<domain>/`):** Vehicles, industries, town structures, cargos, and trees are defined declaratively in domain registries with barrel `index.ts` exports.
-4. **Extensible Multimodal Terminal & Feeder Architecture (`TerminalRegistry.ts` + `StationCargoSystem.ts`):** All transport modes (`'rail' | 'road' | 'water' | 'air'`) expose uniform `TerminalFacility` descriptors and use `CargoLot` packets so future docks, ships, and airports plug into multimodal hubs and `Transfer` chains without rewriting economy logic.
-5. **Thin Bootstrap (`src/main.ts`):** `main.ts` only initializes WebGL, `GameSession`, `HudController`, `TouchController`, and the `animate` loop.
-6. **Multilingual i18n (`src/i18n/`):** English (`en.ts`) is the primary dictionary; Finnish (`fi.ts`) and Persian (`fa.ts`, with full RTL layout) mirror every key.
+## Core Architectural Principles
+
+1. **Single Source of Truth for Economy & Balance (`src/data/economy.ts`):**
+   - Zero prices, refunds, running costs, upkeep rates, cargo payout curves, mine reserve base counts, idle factory closure timers, or power grid tariffs live inside simulation logic (`src/core/`), renderers (`src/render/`), UI (`src/ui/`), or entity catalogs.
+   - All financial and balance numbers are centralized in `src/data/economy.ts` and read via typed helper selectors.
+2. **Small, Single-Feature Modularity:**
+   - Modules target ~150–350 lines with one clear responsibility per file. Orchestration, UI building, event wiring, and simulation sub-mechanics are split into focused files rather than monolithic classes.
+3. **Plug-and-Play Declarative Registries (`src/data/<domain>/`):**
+   - Vehicles, cargos, natural deposits, industries (including custom `.glb` assets under `public/models/industries/`, referenced in code as `'models/industries/...'`), and town archetypes/buildings are defined as self-contained data records.
+4. **Strict Headless Simulation (`src/core/`):**
+   - `src/core/` contains pure TypeScript state and simulation rules with zero `three`, `window`, or DOM imports, keeping game state deterministic and ready for serialization.
+5. **Multilingual & RTL Ready (`src/i18n/`):**
+   - `en.ts` is the strongly typed primary dictionary mirrored by `fi.ts` (Finnish) and `fa.ts` (Persian with automatic `dir="rtl"` layout and `Vazirmatn` typography).
+6. **Semantic Versioning & Automated Releases (`0.x.y`):**
+   - `package.json` drives `__APP_VERSION__` in the HUD and, paired with Finnish `CHANGELOG.md` entries, triggers automated GitHub Tag & Release creation.
 
 ---
 
 ## Directory Structure
 
-### `public/` — Static Assets & 3D Models
-- `manifest.json`: PWA web app manifest.
-- `models/industries/`: Authored low-poly `.glb` models served at `./models/industries/...` (`Industry_Forest_3x3.glb`, `Industry_Coal_Mine_2x3.glb`, `Industry_Sawmill_2x3.glb`, `Industry_Coal_Power_Plant_3x3.glb`).
+```text
+pocket-ttd/
+├── ARCHITECTURE.md                  # System architecture & module map
+├── CHANGELOG.md                     # Finnish release changelog (drives GitHub Releases)
+├── README.md
+├── package.json                     # Version source of truth (0.x.y -> __APP_VERSION__)
+├── vite.config.ts
+├── index.html
+├── public/
+│   ├── manifest.json
+│   └── models/industries/           # Custom low-poly .glb industry models
+└── src/
+    ├── main.ts                      # Thin bootstrap, WebGL setup & animation loop
+    ├── style.css                    # Portrait-first dark-glass HUD, bottom sheets & RTL rules
+    │
+    ├── app/                         # Application orchestration layer
+    │   ├── GameSession.ts           # Central game state container, meshes & map rebuild
+    │   ├── SessionNaming.ts         # Multimodal hub & industry naming + catchment refresh
+    │   ├── MonthlyTickRunner.ts     # Monthly upkeep, power, industry lifecycle, deposits & town tick
+    │   ├── BuildController.ts       # Ghost previews & build commits (rail, road, power, civic, terraform)
+    │   └── DemolishController.ts    # Universal demolish execution across all infrastructure layers
+    │
+    ├── i18n/                        # Typed localization & formatting
+    │   ├── index.ts                 # t(key, params), locale cycle (EN -> FI -> FA), RTL & formatters
+    │   └── locales/
+    │       ├── en.ts                # Primary English dictionary (schema source of truth)
+    │       ├── fi.ts                # Finnish dictionary
+    │       └── fa.ts                # Persian (RTL) dictionary
+    │
+    ├── data/                        # Declarative registries & centralized balance
+    │   ├── economy.ts               # SINGLE SOURCE OF TRUTH for money, lifecycle timers, reserves & power
+    │   ├── cargos.ts                # Cargo metadata (icons, colors, i18n keys)
+    │   ├── deposits.ts              # Era-gated natural deposits (discoveryYear) & INDUSTRY_SPACING rules
+    │   ├── trees.ts                 # Tree species & elevation bands
+    │   ├── worldGen.ts              # Map scale counts (64..512) & placement parameters
+    │   ├── vehicles/                # Modular rail & road vehicle catalogs
+    │   │   ├── types.ts
+    │   │   ├── railLocomotives.ts
+    │   │   ├── railWagons.ts
+    │   │   ├── roadVehicles.ts
+    │   │   └── index.ts
+    │   ├── industries/              # Primary & processing industry definitions (.glb + procedural)
+    │   │   ├── types.ts
+    │   │   ├── primaryIndustries.ts
+    │   │   ├── processingIndustries.ts
+    │   │   └── index.ts
+    │   └── towns/                   # 5 terrain-adaptive town archetypes, housing eras, 180 names & civic blocks
+    │       ├── types.ts
+    │       ├── archetypes.ts
+    │       ├── housingEras.ts
+    │       ├── playerStructures.ts
+    │       ├── townNames.ts
+    │       └── index.ts
+    │
+    ├── core/                        # Pure headless game state & simulation (NO Three.js / DOM)
+    │   ├── world/
+    │   │   ├── TerrainGrid.ts       # Corner heights, 4-bit slope masks & recursive terraforming plans
+    │   │   ├── MapGen.ts            # Procedural river valley & highland terrain generation
+    │   │   ├── TreeSystem.ts        # Forests, clearing costs & blocked-aware monthly tree spread
+    │   │   ├── BridgeGrid.ts        # Multi-tile rail & road bridge spans
+    │   │   ├── TunnelGrid.ts        # Rail & road tunnel portals and underground bores
+    │   │   └── DemolishSystem.ts    # Tile demolish planner (protects indestructible map industries)
+    │   ├── rail/
+    │   │   ├── RailGrid.ts          # 6-bit TTD track masks
+    │   │   ├── RailPlanner.ts       # Two-tap rail route builder, slope rules & auto-bridges
+    │   │   ├── StationGrid.ts       # Auto-merging 1-6 tile stations & 4-dir single-door rail depots
+    │   │   ├── Pathfinder.ts        # Directed Trackdir switch & depot pathfinding
+    │   │   └── SignalGrid.ts        # Flood-fill signal blocks, occupancy & 1-way/2-way aspects
+    │   ├── road/
+    │   │   ├── RoadGrid.ts          # 4-bit road masks & level crossing warning lights
+    │   │   ├── RoadPlanner.ts       # Road route builder, bridges & level crossings
+    │   │   ├── RoadDepotGrid.ts     # 4-dir auto-connecting road vehicle depots
+    │   │   ├── RoadPathfinder.ts    # Directed BFS road exit routing through bridges & tunnels
+    │   │   └── RoadStopGrid.ts      # Drive-through bus stops & 4-dir freight loading bays
+    │   ├── power/
+    │   │   ├── PowerGrid.ts         # 4-bit power line masks, 1x1 substations & flood-fill network IDs
+    │   │   ├── PowerPlanner.ts      # Slope/road/rail/river-crossing A* power line route planner
+    │   │   └── PowerSimulation.ts   # Fuel-driven MW generation, town/factory electrification & utility revenue
+    │   ├── vehicles/
+    │   │   ├── Orders.ts            # Route orders, CargoLot provenance & Load/Full Load/Unload/Transfer actions
+    │   │   ├── TrainSystem.ts       # Consist assembly, slope physics, trail kinematics, signals & collisions
+    │   │   └── RoadVehicleSystem.ts # Buses & trucks, level crossing stops, orders & annual finances
+    │   └── economy/
+    │       ├── TerminalRegistry.ts  # Mode-agnostic terminal descriptors for multimodal hub clustering
+    │       ├── StationCargoSystem.ts # Shared hub catchments, FIFO cargo lots & feeder transfer payouts
+    │       ├── IndustrySystem.ts    # Industry placement, spacing checks, input->output conversion & power boost
+    │       ├── IndustryLifecycle.ts # Finite mine reserve depletion, tapering, idle factory warnings & subsidies
+    │       ├── ResourceDepositSystem.ts # Underground & discovered deposits, era reveal & mine claiming
+    │       ├── TownSystem.ts        # Archetype street layouts (1x2..3x3 blocks), growth & civic structures
+    │       ├── TownTreasurySystem.ts # Town wealth, player donations & autonomous new mine/factory investments
+    │       ├── NamingSystem.ts      # Localized town-relative industry, station & stop naming
+    │       └── FinanceSystem.ts     # Cash, loans, transport delivery income, utility income & annual ledgers
+    │
+    ├── render/                      # Three.js orthographic low-poly diorama renderers
+    │   ├── IsoCamera.ts             # Orthographic isometric camera (pan, pinch-zoom, 90° rotation)
+    │   ├── ModelCache.ts            # Async GLTFLoader cache & footprint auto-fitting for .glb models
+    │   ├── TerrainMesh.ts           # Flat-shaded terrain surface, grid overlay & tile/corner cursors
+    │   ├── TerrainSkirtBuilder.ts   # 4-sided diorama soil/bedrock cross-section walls & tile-scoped water mesh
+    │   ├── TreeMesh.ts              # InstancedMesh conifer & broadleaf forests
+    │   ├── DepositMesh.ts           # Low-poly 3D geological survey markers for discovered deposits
+    │   ├── PowerMesh.ts             # Wooden power pylons, sagged wires, substations & status lamps
+    │   ├── RailMesh.ts              # Concentric curved rails, sleepers, ballast & rail bridges
+    │   ├── RoadMesh.ts              # Road surfaces, center stripes, road bridges & crossing flashers
+    │   ├── RoadStopMesh.ts          # Bus shelters & 4-dir freight bays
+    │   ├── RoadVehicleMesh.ts       # Road depots & procedural buses/trucks
+    │   ├── TunnelMesh.ts            # Stone tunnel portals & ghost span previews
+    │   ├── StationMesh.ts           # Variable-length rail platforms, canopies & engine sheds
+    │   ├── SignalMesh.ts            # Animated mechanical semaphores & directional ghost arrows
+    │   ├── IndustryMesh.ts          # GLB + procedural fallback industry renderer
+    │   ├── TownMesh.ts              # 20+ era/archetype town buildings & civic structures
+    │   ├── TrainMesh.ts             # Procedural locomotives, cargo wagons & rising steam puffs
+    │   └── CrashMesh.ts             # Temporary collision fire & smoke particle renderer
+    │
+    └── ui/                          # Dark-glass mobile HUD & bottom-sheet modals
+        ├── TouchController.ts       # Pointer pan, 2-finger pinch zoom & terrain raycast tap dispatch
+        ├── MapTapHandler.ts         # Tool-aware map tap router (build, route, demolish, pick order, inspect)
+        ├── HudController.ts         # Top-level HUD controller & live in-place DOM status updater
+        ├── HudToolbarWiring.ts      # Sub-menu (Rail, Road, Power, Civic) & toolbar button event listeners
+        ├── HudView.ts               # Top bar, toast banners & active modal sheet composition
+        ├── HudBadgeBuilder.ts       # Context-sensitive tile/cost/error badge & confirm button state
+        ├── HudToolbarBuilder.ts     # Expandable domain sub-toolbars & scrollable main thumb bar HTML
+        ├── ModalWiring.ts           # Rail/road depot, entity donation/subsidy & finance modal wiring
+        ├── VehicleModalWiring.ts    # Fleet list, train window & road vehicle order modal wiring
+        ├── EntityInfoModal.ts       # Industry (reserves/subsidy/MW), town (treasury/power), deposit, substation & station sheets
+        ├── DepotModal.ts            # Rail depot workshop & engine/wagon catalog sheet
+        ├── RoadDepotModal.ts        # Road depot garage & bus/truck purchase sheet
+        ├── TrainModal.ts            # Train consist, live slope/signal status & route orders sheet
+        ├── RoadVehicleModal.ts      # Road vehicle status & multimodal stop orders sheet
+        ├── FleetModal.ts            # Company-wide rail & road vehicle overview sheet
+        └── FinanceModal.ts          # Multi-year income (rail, road, power/utilities), expense ledger & loan controls
+```
 
-### `src/app/` — Application Orchestration
-- **`GameSession.ts`**: Owns active world grids, simulation systems, Three.js mesh controllers, monthly simulation ticks, level-crossing warning activation, multimodal station name synchronization, and map regeneration.
-- **`BuildController.ts`**: Handles build/terraform/demolish ghost previews, cost checks, door-to-door road auto-connections, and commits for rail, road, tunnel, signal, and town tools.
-- `src/app/SessionNaming.ts` & `src/app/MonthlyTickRunner.ts` — Extracted naming/catchment sync and monthly simulation tick orchestration.
+---
 
-### `src/data/` — Declarative Game Data & Economy
-- `economy.ts`: Single source of truth for all prices, upkeep, payouts, feeder credit ratios, and multipliers.
-- `cargos.ts`, `trees.ts`, `worldGen.ts`: Cargo metadata, biome tree bands, and map generation parameters.
-- `vehicles/`: Modular vehicle registry (`types.ts`, `railLocomotives.ts`, `railWagons.ts`, `roadVehicles.ts`, `index.ts`).
-- `industries/`: Modular industry registry (`types.ts`, `primaryIndustries.ts`, `processingIndustries.ts`, `index.ts`) with footprints, input/output cargos, and `.glb` model metadata.
-- `towns/`: Modular town registry (`types.ts`, `archetypes.ts`, `townNames.ts`, `housingEras.ts`, `playerStructures.ts`, `index.ts`) defining 5 terrain-matched town archetypes (`coastal`, `mountain`, `industrial`, `market`, `woodland`), 180 regional town names, 21 zoned buildings, and player-built civic/entertainment structures.
-- `src/data/deposits.ts` — Declarative natural resource deposit definitions & elevation bands (reserve multipliers live in `economy.ts`).
+## Key Simulation Data Flows
 
-### `src/core/` — Headless Simulation
-- **`world/`**
-  - `TerrainGrid.ts`: Corner heightmap (`WATER_LEVEL = 1`, `MAX_HEIGHT = 12`), 4-bit slope masks, and terraforming plans.
-  - `MapGen.ts`: Procedural terrain generator producing broad flat valley plains (`h = 2`), midland plateaus (`h = 3..4`), outer mountain ridges, and smoothed land corners.
-  - `TreeSystem.ts`: Biome tree placement, growth, and clearing counts.
-  - `BridgeGrid.ts`: Multi-tile rail and road bridges.
-  - `TunnelGrid.ts`: Underground rail and road tunnel spans and slope portals.
-  - `DemolishSystem.ts`: Universal tile demolition respecting protected map industries.
-- **`rail/`**
-  - `RailGrid.ts`: 6-bit TTD track bitmasks per tile.
-  - `RailPlanner.ts`: Ghost track planner, slope validation, and automatic bridge spans.
-  - `StationGrid.ts`: Auto-merging 1–6 tile platforms and 4-direction rail depots.
-  - `Pathfinder.ts`: Directed `Trackdir` routing through switches and stations.
-  - `SignalGrid.ts`: Flood-fill signal blocks, one-way/two-way semaphores, and occupancy.
-- **`road/`**
-  - `RoadGrid.ts`: 4-bit road bitmasks and level-crossing warning light state.
-  - `RoadPlanner.ts`: Road route planner with automatic bridges, level crossings, and obstacle avoidance.
-  - `RoadPathfinder.ts`: BFS shortest-path road router across junctions, bridges, tunnels, depots, stops, and adjacent rail stations.
-  - `RoadDepotGrid.ts`: 4-direction road depots with automatic front-road connection.
-  - `RoadStopGrid.ts`: Drive-through bus stops on straight roads and separate 4-direction freight loading bays.
-- **`vehicles/`**
-  - `Orders.ts`: Shared `OrderAction` (`'normal' | 'full_load' | 'unload_only' | 'transfer'`) and `CargoLot` packet schema tracking true origin, boarding hub, and cumulative feeder credits across multi-hop chains.
-  - `TrainSystem.ts`: Consist assembly (locomotives + cargo wagons), kinematics, hill traction, block signal stops, packet-based loading/unloading/transfers, and collisions.
-  - `RoadVehicleSystem.ts`: Buses and cargo trucks, right-hand lane offsets, BFS stop/depot routing, packet-based loading/unloading/transfers, crossing stops, train-vehicle collisions, and annual profit tracking.
-- **`economy/`**
-  - `TerminalRegistry.ts`: Mode-agnostic `TerminalFacility` & `TerminalProvider` abstraction (`'rail' | 'road' | 'water' | 'air'`) with built-in rail and road adapters plus `registerTerminalProvider` hook for future ships/aircraft.
-  - `StationCargoSystem.ts`: Edge-touching multimodal hub clustering, FIFO `CargoLot` queues, universal `unloadCarrierSlotsAtTerminal` / `loadCarrierSlotsAtTerminal` slot handlers, feeder `Transfer` staging & leg credit accounting, and true origin-to-destination final payout settlement.
-  - `IndustrySystem.ts`: Monthly primary output and input-to-output processing chains (`Forest -> Sawmill`, `Coal Mine -> Power Plant`).
-  - `TownSystem.ts`: Terrain-aware town archetype detection, 5 structural street-layout generators (`waterfront`, `terrace_spine`, `dense_grid`, `boulevard_cross`, `hamlet_branches`) with BFS connectivity, bus-stop-safe road extension, archetype-weighted road-facing housing, population growth, and player-built civic/entertainment structures.
-  - `NamingSystem.ts`: Procedural town- and industry-aware naming for industries, rail stations, bus stops, and freight bays.
-  - `FinanceSystem.ts`: Cash, loans, interest, and categorized rail/road ledger.
-  - `src/core/economy/IndustryLifecycle.ts` — Mine reserve depletion, low-reserve tapering, idle factory closure countdowns, and subsidies.
-  - `src/core/economy/ResourceDepositSystem.ts` — Map mineral/oil deposit placement, claiming, and exhaustion tracking.
-  - `src/core/economy/TownTreasurySystem.ts` — Town wealth accumulation, player donations, and autonomous town council industry funding.
-
-### `src/render/` — Isometric Three.js Diorama
-- `ModelCache.ts`: Shared `GLTFLoader` asset cache and footprint-fitting helper for `.glb` 3D models.
-- `TerrainMesh.ts`: Orthographic terrain surface with submerged `h <= 1` waterbeds, green grassy riverbanks, and water plane aligned above `WATER_LEVEL`.
-- `IsoCamera.ts`, `TreeMesh.ts`, `RailMesh.ts`, `RoadMesh.ts`, `RoadStopMesh.ts`, `RoadVehicleMesh.ts`, `TunnelMesh.ts`, `StationMesh.ts`, `SignalMesh.ts`, `TrainMesh.ts`, `CrashMesh.ts`, `IndustryMesh.ts`, `TownMesh.ts`.
-- `src/render/TerrainSkirtBuilder.ts` — Diorama perimeter soil/bedrock cross-section walls & tile-scoped water surface mesh builder.
-- `src/render/DepositMesh.ts` — Low-poly 3D geological survey markers for unclaimed natural deposits.
-
-### `src/ui/` — Mobile Bottom-Sheet HUD
-- `HudController.ts`, `HudView.ts`, `ModalWiring.ts`, `MapTapHandler.ts`, `TouchController.ts`.
-- Modals: `DepotModal.ts`, `RoadDepotModal.ts`, `TrainModal.ts`, `RoadVehicleModal.ts`, `FleetModal.ts`, `EntityInfoModal.ts` (including `🏛+🚏` multimodal hub header), `FinanceModal.ts`.
-- `src/ui/VehicleModalWiring.ts` — Extracted fleet, train, and road vehicle modal event wiring.
-- `src/ui/HudBadgeBuilder.ts` — Tile status badge, deposit inspection summary & build confirmation state builder.
-- `src/ui/HudToolbarBuilder.ts` — Sub-menu rows (`Rail`, `Road`, `Civic`) and main bottom toolbar HTML builder.
-
-### `src/i18n/` — Localization
-- `index.ts`: Typed `t(key, params)` helper, locale state, and formatters.
-- `locales/en.ts`, `locales/fi.ts`, `locales/fa.ts`: Primary English, mirrored Finnish, and mirrored Persian (`fa`, RTL) translation dictionaries.
+- **Multimodal Cargo & Feeder Transfers:** `TerminalRegistry` groups touching rail stations and road stops into unified hub pools in `StationCargoSystem`. `CargoLot` packets preserve origin coordinates and timestamps across `Transfer` hops so feeder trucks and mainline trains split revenue cleanly according to `ECONOMY.payout`.
+- **Living Resource & Industry Cycle:** `ResourceDepositSystem` seeds era-gated deposits (`discoveryYear`) obeying `INDUSTRY_SPACING`. Wealthy towns (`TownTreasurySystem`, boosted by local deliveries and player donations) autonomously develop nearby discovered deposits into finite-reserve mines or build processing plants. `IndustryLifecycle` tapers and closes exhausted mines and warns/closes long-idle factories unless rescued by deliveries or an emergency subsidy.
+- **Fuel-Driven Power Grid:** `PowerGrid` connects `1×1` substations via `PowerPlanner` lines across slopes, roads, rails, and narrow rivers. Each month `PowerSimulation` burns delivered fuel from connected power plants (`0` fuel = `0 MW`), distributes megawatts to substations serving towns (including via connected town streets) and processing factories, credits utility sales revenue to `FinanceSystem.recordUtilityIncome`, and deducts line/substation upkeep.
