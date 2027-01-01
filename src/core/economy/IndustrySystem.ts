@@ -1,5 +1,9 @@
 import type { CargoId } from '../../data/cargos';
-import type { DepositKind } from '../../data/deposits';
+import {
+  getSpacingScale,
+  INDUSTRY_SPACING,
+  type DepositKind
+} from '../../data/deposits';
 import { ECONOMY, getIndustryEconomy } from '../../data/economy';
 import {
   getAvailableIndustries,
@@ -90,9 +94,43 @@ export class IndustrySystem {
     return Array.from(this.industries.values());
   }
 
+  public getActiveIndustryCount(): number {
+    let count = 0;
+    for (const ind of this.industries.values()) {
+      if (!ind.closed) count++;
+    }
+    return count;
+  }
+
   public setIndustryName(id: number, name: string): void {
     const ind = this.industries.get(id);
     if (ind) ind.name = name;
+  }
+
+  public hasIndustrySpacing(
+    def: IndustryDef,
+    startX: number,
+    startY: number,
+    relaxFactor = 1.0
+  ): boolean {
+    const scale = getSpacingScale(this.width, this.height) * relaxFactor;
+    const cx = startX + def.width * 0.5;
+    const cy = startY + def.height * 0.5;
+
+    for (const other of this.industries.values()) {
+      const ox = other.tx + other.width * 0.5;
+      const oy = other.ty + other.height * 0.5;
+      const dist = Math.hypot(cx - ox, cy - oy);
+      const minDist =
+        (other.defId === def.id
+          ? INDUSTRY_SPACING.minSameIndustryDist
+          : INDUSTRY_SPACING.minIndustryDist) * scale;
+
+      if (dist < minDist) {
+        return false;
+      }
+    }
+    return true;
   }
 
   public canPlaceIndustry(
@@ -100,11 +138,17 @@ export class IndustrySystem {
     startX: number,
     startY: number,
     terrain: TerrainGrid,
-    isBlockedTile?: (tx: number, ty: number) => boolean
+    isBlockedTile?: (tx: number, ty: number) => boolean,
+    isTownBuildingAt?: (tx: number, ty: number) => boolean,
+    relaxFactor = 1.0
   ): boolean {
     if (!terrain.isValidTile(startX, startY)) return false;
     const baseElev = terrain.getTileMinHeight(startX, startY);
     if (baseElev < def.minElevation || baseElev > def.maxElevation) return false;
+
+    if (!this.hasIndustrySpacing(def, startX, startY, relaxFactor)) {
+      return false;
+    }
 
     for (let dy = -1; dy <= def.height; dy++) {
       for (let dx = -1; dx <= def.width; dx++) {
@@ -121,6 +165,20 @@ export class IndustrySystem {
         }
       }
     }
+
+    if (isTownBuildingAt) {
+      const buf = INDUSTRY_SPACING.industryTownHouseBuffer;
+      for (let dy = -buf; dy < def.height + buf; dy++) {
+        for (let dx = -buf; dx < def.width + buf; dx++) {
+          const tx = startX + dx;
+          const ty = startY + dy;
+          if (terrain.isValidTile(tx, ty) && isTownBuildingAt(tx, ty)) {
+            return false;
+          }
+        }
+      }
+    }
+
     return true;
   }
 
@@ -229,7 +287,8 @@ export class IndustrySystem {
     trees: TreeSystem,
     seed: number,
     year: number,
-    isBlockedTile?: (tx: number, ty: number) => boolean
+    isBlockedTile?: (tx: number, ty: number) => boolean,
+    isTownBuildingAt?: (tx: number, ty: number) => boolean
   ): void {
     this.clear();
     const available = getAvailableIndustries(year);
@@ -242,26 +301,33 @@ export class IndustrySystem {
     let step = 1;
     for (let round = 0; round < copiesPerType; round++) {
       for (const def of available) {
-        for (let attempt = 0; attempt < cfg.maxPlacementAttempts; attempt++) {
-          const spanX = Math.max(1, this.width - def.width - cfg.borderMargin * 2);
-          const spanY = Math.max(1, this.height - def.height - cfg.borderMargin * 2);
-          const tx = cfg.borderMargin + Math.floor(hashRand(seed, step++) * spanX);
-          const ty = cfg.borderMargin + Math.floor(hashRand(seed, step++) * spanY);
+        let placed = false;
+        for (const relax of [1.0, 0.82]) {
+          if (placed) break;
+          for (let attempt = 0; attempt < cfg.maxPlacementAttempts; attempt++) {
+            const spanX = Math.max(1, this.width - def.width - cfg.borderMargin * 2);
+            const spanY = Math.max(1, this.height - def.height - cfg.borderMargin * 2);
+            const tx = cfg.borderMargin + Math.floor(hashRand(seed, step++) * spanX);
+            const ty = cfg.borderMargin + Math.floor(hashRand(seed, step++) * spanY);
 
-          if (!this.canPlaceIndustry(def, tx, ty, terrain, isBlockedTile)) continue;
-
-          let tooClose = false;
-          for (const other of this.industries.values()) {
-            const dist = Math.abs(other.tx - tx) + Math.abs(other.ty - ty);
-            if (dist < cfg.minSpacing) {
-              tooClose = true;
-              break;
+            if (
+              !this.canPlaceIndustry(
+                def,
+                tx,
+                ty,
+                terrain,
+                isBlockedTile,
+                isTownBuildingAt,
+                relax
+              )
+            ) {
+              continue;
             }
-          }
-          if (tooClose) continue;
 
-          this.placeIndustry(def, tx, ty, terrain, trees, { seed: seed + step });
-          break;
+            this.placeIndustry(def, tx, ty, terrain, trees, { seed: seed + step });
+            placed = true;
+            break;
+          }
         }
       }
     }
