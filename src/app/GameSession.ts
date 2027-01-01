@@ -41,6 +41,10 @@ import {
 } from '../core/road/RoadStopGrid';
 import { RoadVehicleSystem } from '../core/vehicles/RoadVehicleSystem';
 import { TrainSystem } from '../core/vehicles/TrainSystem';
+import {
+  WaterStructureGrid,
+  type DockPlan
+} from '../core/water/WaterStructureGrid';
 import { BridgeGrid } from '../core/world/BridgeGrid';
 import type { DemolishPlan } from '../core/world/DemolishSystem';
 import { generateRiverValleyMap } from '../core/world/MapGen';
@@ -63,11 +67,12 @@ import { RoadStopMesh } from '../render/RoadStopMesh';
 import { RoadVehicleMesh } from '../render/RoadVehicleMesh';
 import { SignalMesh } from '../render/SignalMesh';
 import { StationMesh } from '../render/StationMesh';
-import { HEIGHT_SCALE,TerrainMesh } from '../render/TerrainMesh';
+import { HEIGHT_SCALE, TerrainMesh } from '../render/TerrainMesh';
 import { TownMesh } from '../render/TownMesh';
 import { TrainMesh } from '../render/TrainMesh';
 import { TreeMesh } from '../render/TreeMesh';
 import { TunnelMesh } from '../render/TunnelMesh';
+import { WaterStructureMesh } from '../render/WaterStructureMesh';
 import type { DepotCatalogTab } from '../ui/DepotModal';
 import type { ToolMode } from '../ui/HudView';
 import type { RoadDepotCatalogTab } from '../ui/RoadDepotModal';
@@ -79,6 +84,14 @@ import { refreshSessionNamesAndCatchments } from './SessionNaming';
 export const MAP_SIZES = [64, 128, 256, 512] as const;
 export const SPEEDS = [0, 1, 2, 4] as const;
 export const DEPOT_DIRS: readonly DepotDir[] = ['N', 'E', 'S', 'W'];
+
+export interface WaterDemolishTarget {
+  kind: 'dock' | 'ship_depot' | 'buoy';
+  id: number;
+  tx: number;
+  ty: number;
+  label: string;
+}
 
 let activeGameSessionRef: GameSession | null = null;
 export function getActiveGameSession(): GameSession | null {
@@ -105,6 +118,7 @@ export class GameSession {
   public roadGrid: RoadGrid;
   public roadDepotGrid: RoadDepotGrid;
   public roadStopGrid: RoadStopGrid;
+  public waterGrid: WaterStructureGrid;
   public powerGrid: PowerGrid;
   public bridgeGrid: BridgeGrid;
   public tunnelGrid: TunnelGrid;
@@ -127,6 +141,7 @@ export class GameSession {
   public readonly roadMesh = new RoadMesh();
   public readonly roadStopMesh = new RoadStopMesh();
   public readonly roadVehicleMesh = new RoadVehicleMesh();
+  public readonly waterMesh = new WaterStructureMesh();
   public readonly tunnelMesh = new TunnelMesh();
   public readonly stationMesh = new StationMesh();
   public readonly signalMesh = new SignalMesh();
@@ -143,6 +158,7 @@ export class GameSession {
   public signalModeIndex = 0;
   public railMenuOpen = false;
   public roadMenuOpen = false;
+  public waterMenuOpen = false;
   public powerMenuOpen = false;
   public townMenuOpen = false;
   public activeTownStructId = 'park';
@@ -175,6 +191,7 @@ export class GameSession {
     z: number;
     amount: number;
   }> = [];
+
   public selectedIndustry: IndustryInstance | null = null;
   public selectedStation: Station | null = null;
   public selectedRoadStop: RoadStop | null = null;
@@ -219,6 +236,9 @@ export class GameSession {
   public pendingRoadDepotValid = false;
   public pendingRoadStopValid = false;
   public pendingSubstationValid = false;
+  public pendingDockPlan: DockPlan | null = null;
+  public pendingShipDepotValid = false;
+  public pendingBuoyValid = false;
   public pendingSignalPlan: SignalPlan | null = null;
   public pendingTunnelPlan: TunnelPlan | null = null;
   public pendingCrossingLight: {
@@ -231,6 +251,7 @@ export class GameSession {
 
   public demolishStartTile: { tx: number; ty: number } | null = null;
   public pendingAreaDemolish: AreaDemolishPlan | null = null;
+  public pendingWaterDemolish: WaterDemolishTarget | null = null;
   public pendingDemolish: DemolishPlan | null = null;
   public pendingSignalDemolish: Signal | null = null;
   public pendingTunnelDemolish: TunnelSpan | null = null;
@@ -254,6 +275,7 @@ export class GameSession {
     this.roadGrid = new RoadGrid(sz, sz);
     this.roadDepotGrid = new RoadDepotGrid(sz, sz);
     this.roadStopGrid = new RoadStopGrid(sz, sz);
+    this.waterGrid = new WaterStructureGrid(sz, sz);
     this.powerGrid = new PowerGrid(sz, sz);
     this.bridgeGrid = new BridgeGrid(sz, sz);
     this.tunnelGrid = new TunnelGrid(sz, sz);
@@ -270,6 +292,7 @@ export class GameSession {
     this.depositMesh.rebuild(this.terrainGrid, this.depositSystem);
     this.powerMesh.rebuild(this.terrainGrid, this.powerGrid, this.railGrid, this.roadGrid);
     this.roadMesh.rebuild(this.terrainGrid, this.roadGrid, this.bridgeGrid);
+    this.waterMesh.rebuild(this.waterGrid);
     this.industryMesh.rebuild(this.industrySystem);
     this.townMesh.rebuild(this.townSystem);
     this.treeMesh.rebuild(this.terrainGrid, this.treeSystem);
@@ -283,6 +306,7 @@ export class GameSession {
       this.roadMesh.group,
       this.roadStopMesh.group,
       this.roadVehicleMesh.group,
+      this.waterMesh.group,
       this.tunnelMesh.group,
       this.stationMesh.group,
       this.signalMesh.group,
@@ -343,7 +367,8 @@ export class GameSession {
     return (
       this.isExternalBuildingAt(tx, ty) ||
       this.isRoadBuildingAt(tx, ty) ||
-      this.powerGrid.hasSubstationAt(tx, ty)
+      this.powerGrid.hasSubstationAt(tx, ty) ||
+      this.waterGrid.hasStructureAt(tx, ty)
     );
   };
 
@@ -354,7 +379,8 @@ export class GameSession {
       this.roadGrid.hasRoad(tx, ty) ||
       this.roadDepotGrid.hasDepotAt(tx, ty) ||
       this.roadStopGrid.hasStopAt(tx, ty) ||
-      this.powerGrid.hasSubstationAt(tx, ty)
+      this.powerGrid.hasSubstationAt(tx, ty) ||
+      this.waterGrid.hasStructureAt(tx, ty)
     );
   };
 
@@ -364,6 +390,7 @@ export class GameSession {
       this.roadGrid.hasRoad(tx, ty) ||
       this.roadDepotGrid.hasDepotAt(tx, ty) ||
       this.roadStopGrid.hasStopAt(tx, ty) ||
+      this.waterGrid.hasStructureAt(tx, ty) ||
       this.powerGrid.hasAnyPowerAt(tx, ty) ||
       this.bridgeGrid.hasBridgeAt(tx, ty) ||
       this.tunnelGrid.hasPortalAt(tx, ty) ||
@@ -401,12 +428,12 @@ export class GameSession {
     if (!town || amount <= 0 || !this.finance.recordConstruction(amount)) {
       return false;
     }
+    this.spawnCostPopup(town.centerX, town.centerY, amount);
     const triageEvents = this.townTreasury.donateToTown(
       town,
       amount,
       this.industrySystem
     );
-    this.spawnCostPopup(town.centerX, town.centerY, amount);
     if (triageEvents.length > 0) {
       const first = triageEvents[0];
       this.showInfoToast(
@@ -426,7 +453,11 @@ export class GameSession {
     this.finance.recordConstruction(cost);
     const ind = this.industrySystem.getIndustryById(industryId);
     if (ind) {
-      this.spawnCostPopup(ind.tx + ind.width * 0.5 - 0.5, ind.ty + ind.height * 0.5 - 0.5, cost);
+      this.spawnCostPopup(
+        ind.tx + ind.width * 0.5 - 0.5,
+        ind.ty + ind.height * 0.5 - 0.5,
+        cost
+      );
     }
     return true;
   }
@@ -479,6 +510,7 @@ export class GameSession {
       light.activeRed = active;
     }
   }
+
   public spawnCostPopup(tx: number, ty: number, amount: number): void {
     if (amount <= 0) return;
     const cx = Math.max(0, Math.min(this.terrainGrid.width - 1, Math.round(tx)));
@@ -491,6 +523,7 @@ export class GameSession {
       amount
     });
   }
+
   public showRevenueToast(amount: number): void {
     this.revenueToastText = `💰 ${t('finance.deliveredToast', {
       amount: formatCurrency(amount)
@@ -543,11 +576,11 @@ export class GameSession {
     this.townTreasury.clear();
     this.notifications.clear();
     this.notificationsModalOpen = false;
+    this.pendingCostPopups.length = 0;
     this.revenueToastText = null;
     this.revenueToastTimer = 0;
     this.crashToastText = null;
     this.crashToastTimer = 0;
-    this.pendingCostPopups.length = 0;
 
     this.scene.remove(this.terrainMesh.group, this.treeMesh.group);
     this.terrainMesh.dispose();
@@ -561,6 +594,7 @@ export class GameSession {
     this.roadGrid = new RoadGrid(sz, sz);
     this.roadDepotGrid = new RoadDepotGrid(sz, sz);
     this.roadStopGrid = new RoadStopGrid(sz, sz);
+    this.waterGrid = new WaterStructureGrid(sz, sz);
     this.powerGrid = new PowerGrid(sz, sz);
     this.bridgeGrid = new BridgeGrid(sz, sz);
     this.tunnelGrid = new TunnelGrid(sz, sz);
@@ -588,6 +622,7 @@ export class GameSession {
     this.roadMesh.rebuild(this.terrainGrid, this.roadGrid, this.bridgeGrid);
     this.roadStopMesh.rebuild(this.roadStopGrid);
     this.roadVehicleMesh.rebuildDepots(this.roadDepotGrid);
+    this.waterMesh.rebuild(this.waterGrid);
     this.tunnelMesh.rebuild(this.tunnelGrid);
     this.stationMesh.rebuild(this.stationGrid);
     this.signalMesh.rebuild(
@@ -606,6 +641,10 @@ export class GameSession {
     this.powerStartTile = null;
     this.pendingPowerPlan = null;
     this.pendingSubstationValid = false;
+    this.pendingDockPlan = null;
+    this.pendingShipDepotValid = false;
+    this.pendingBuoyValid = false;
+    this.pendingWaterDemolish = null;
     this.pendingSubstationDemolish = null;
     this.pendingPowerLineDemolish = null;
     this.demolishStartTile = null;
