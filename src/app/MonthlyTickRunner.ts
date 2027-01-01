@@ -1,5 +1,6 @@
 import { getDepositDef } from '../data/deposits';
 import { getIndustryDef } from '../data/industries';
+import { stepPowerMonthly } from '../core/power/PowerSimulation';
 import { t } from '../i18n';
 import type { GameSession } from './GameSession';
 
@@ -9,10 +10,26 @@ export function runMonthlySessionTick(s: GameSession): void {
   );
   const trainMonthlyUpkeep = s.trainSystem.consumeMonthlyRunningCosts();
   const roadMonthlyUpkeep = s.roadVehicleSystem.consumeMonthlyRunningCosts();
+
+  const powerTick = stepPowerMonthly(
+    s.powerGrid,
+    s.industrySystem,
+    s.townSystem,
+    s.roadGrid,
+    true
+  );
+  if (powerTick.totalRevenue > 0) {
+    s.finance.recordUtilityIncome(powerTick.totalRevenue);
+  }
+
   s.finance.recordRunningCosts(
-    townMonthlyUpkeep + trainMonthlyUpkeep + roadMonthlyUpkeep
+    townMonthlyUpkeep +
+      trainMonthlyUpkeep +
+      roadMonthlyUpkeep +
+      powerTick.monthlyUpkeep
   );
   s.finance.tickMonthlyInterest();
+  s.powerMesh.rebuild(s.terrainGrid, s.powerGrid);
 
   s.elapsedMonths++;
   s.currentMonth++;
@@ -85,7 +102,7 @@ export function runMonthlySessionTick(s: GameSession): void {
     )
   ) {
     s.townMesh.rebuild(s.townSystem);
-    s.treeMesh.rebuild(s.terrainGrid, s.treeSystem);
+    s.treeMesh.rebuild(thisTerrainOrGrid(s), s.treeSystem);
     s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
   }
 
@@ -112,6 +129,7 @@ export function runMonthlySessionTick(s: GameSession): void {
     s.industryMesh.rebuild(s.industrySystem);
     s.depositMesh.rebuild(s.terrainGrid, s.depositSystem);
     s.treeMesh.rebuild(s.terrainGrid, s.treeSystem);
+    s.refreshPowerPreviewState();
 
     for (const inv of investments) {
       const def = getIndustryDef(inv.industry.defId);
@@ -141,4 +159,8 @@ export function runMonthlySessionTick(s: GameSession): void {
   ) {
     s.treeMesh.rebuild(s.terrainGrid, s.treeSystem);
   }
+}
+
+function thisTerrainOrGrid(s: GameSession) {
+  return s.terrainGrid;
 }
