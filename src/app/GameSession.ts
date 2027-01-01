@@ -310,6 +310,7 @@ export class GameSession {
       this.currentYear
     );
     this.townTreasury.syncTownFields(this.townSystem);
+    this.townTreasury.assignInitialOwners(this.townSystem, this.industrySystem);
     this.refreshNamesAndCatchments();
   }
 
@@ -389,7 +390,20 @@ export class GameSession {
     if (!town || amount <= 0 || !this.finance.recordConstruction(amount)) {
       return false;
     }
-    this.townTreasury.donateToTown(town, amount);
+    const triageEvents = this.townTreasury.donateToTown(
+      town,
+      amount,
+      this.industrySystem
+    );
+    if (triageEvents.length > 0) {
+      const first = triageEvents[0];
+      this.showInfoToast(
+        `🏛️ ${t('towns.toastCouncilRescued', {
+          town: first.townName,
+          industry: first.industryName
+        })}`
+      );
+    }
     return true;
   }
 
@@ -451,12 +465,6 @@ export class GameSession {
   }
 
   public showRevenueToast(amount: number): void {
-    if (this.selectedTown) {
-      this.townTreasury.donateToTown(
-        this.selectedTown,
-        Math.round(amount * ECONOMY.townTreasury.deliveryTaxShare * 0.25)
-      );
-    }
     this.revenueToastText = `💰 ${t('finance.deliveredToast', {
       amount: formatCurrency(amount)
     })}`;
