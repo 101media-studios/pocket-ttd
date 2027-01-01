@@ -117,7 +117,15 @@ export const en = {
     ironOre: 'Iron Ore Vein',
     crudeOil: 'Oil Field',
     silver: 'Silver Vein',
-    gold: 'Gold Vein'
+    gold: 'Gold Vein',
+    lithium: 'Lithium Deposit',
+    discoveredSince: 'Surveyed {year}',
+    estimatedYield: 'Est. {min}–{max} t',
+    multiplierInfo: 'Deposit richness ×{mult}',
+    developReady: 'Wealthy nearby towns can develop a {industry} here.',
+    developFutureIndustry: '{industry} technology unlocks in {year}.',
+    developFutureTech: 'Extraction industry unlocks around {year}.',
+    toastDiscovered: 'Geological survey ({year}): {resource} discovered!'
   },
   vehicles: {
     steamPioneer: 'K3 Pioneer Steam',
