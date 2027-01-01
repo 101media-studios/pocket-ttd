@@ -89,8 +89,20 @@ export const fa: TranslationDict = {
   needWater: 'در آب آزاد با خروجی باز قرار دهید',
   demolishDock: 'تخریب بندر',
   demolishDepot: 'تخریب تعمیرگاه کشتی',
-  demolishBuoy: 'تخریب بویه'
-},
+  demolishBuoy: 'تخریب بویه',
+  depotEmpty: 'هیچ کشتی در تعمیرگاه نیست.',
+  atSea: 'در دریا',
+  tabFerries: 'مسافربری',
+  tabCargo: 'باری',
+  tabFishing: 'صیادی',
+  noShips: 'هنوز کشتی در ناوگان نیست.',
+  waypointTag: 'مسیرنما',
+  statusInDepot: 'در تعمیرگاه #{id}',
+  statusNoRoute: 'مسیر آبی به مقصد یافت نشد!',
+  statusSailing: 'در حال حرکت ({speed} گره)',
+  statusOverloaded: 'اضافه‌بار سنگین ({speed} گره)',
+  depotHasShips: 'ابتدا {count} کشتی داخل تعمیرگاه را بفروشید یا اعزام کنید'
+  },
   notifications: {
   title: 'اعلان‌ها',
   empty: 'هنوز اعلانی وجود ندارد.',
@@ -138,7 +150,11 @@ export const fa: TranslationDict = {
     coal: 'زغال‌سنگ',
     passengers: 'مسافر',
     mail: 'نامه',
-    goods: 'کالا'
+    goods: 'کالا',
+    fish: 'ماهی', 
+    tuna: 'ماهی تن', 
+    whale: 'نهنگ', 
+    crudeOil: 'نفت خام',
   },
   deposits: {
     coal: 'رگه زغال‌سنگ',
@@ -167,8 +183,16 @@ export const fa: TranslationDict = {
     timberTruck1930: 'کامیون چوب ۱۹۳۰',
     coalTruck1930: 'کامیون زغال‌سنگ ۱۹۳۰',
     goodsTruck1930: 'وانت کالا ۱۹۳۰',
-    loggingTruck1935: 'کامیون الوار ۱۹۳۵'
-  },
+    loggingTruck1935: 'کامیون الوار ۱۹۳۵',
+    shipFerry1930: 'کشتی مسافربری بخار',
+    shipTimberBarge1930: 'بارج الوار',
+    shipCoalBarge1930: 'بارج زغال‌سنگ',
+    shipGoodsFreighter1930: 'کشتی باری ساحلی',
+    shipCoastalTrawler1930: 'ترالر صیادی ساحلی',
+    shipWhaler1935: 'کشتی صید نهنگ',
+    shipOceanTrawler1938: 'ترالر اقیانوس‌پیما',
+    shipOilTanker1950: 'نفت‌کش ساحلی'
+    },
   industries: {
     forest: 'جنگل چوب‌بری',
     sawmill: 'کارخانه چوب‌بری',
