@@ -166,7 +166,7 @@ export class WaterStructureGrid {
 
   /**
    * Plans a 2-tile shore+water dock placement.
-   * Works whether the player taps the shoreline tile OR the adjacent water tile!
+   * Works whether the player taps the shoreline tile OR the adjacent water tile.
    */
   public planDockPlacement(
     tx: number,
@@ -189,12 +189,19 @@ export class WaterStructureGrid {
 
     if (!terrain.isValidTile(tx, ty)) return invalid('need_shore');
 
-    const checkPair = (sx: number, sy: number, wx: number, wy: number, dir: DepotDir): DockPlan | null => {
+    const checkPair = (
+      sx: number,
+      sy: number,
+      wx: number,
+      wy: number,
+      dir: DepotDir
+    ): DockPlan | null => {
       if (!terrain.isValidTile(sx, sy) || !terrain.isValidTile(wx, wy)) return null;
       if (terrain.isWaterTile(sx, sy) || !terrain.isWaterTile(wx, wy)) return null;
 
+      const corners = terrain.getTileCorners(sx, sy);
       const minH = terrain.getTileMinHeight(sx, sy);
-      const maxH = terrain.getTileMaxHeight(sx, sy);
+      const maxH = Math.max(corners.nw, corners.ne, corners.se, corners.sw);
       if (minH > WATER_LEVEL + 1 || maxH - minH > 1) return null;
 
       if (
@@ -230,7 +237,6 @@ export class WaterStructureGrid {
     let blockedFallback: DockPlan | null = null;
 
     if (!terrain.isWaterTile(tx, ty)) {
-      // Tapped shore tile: find adjacent water tile
       for (const dir of orderedDirs(preferredDir)) {
         const [dx, dy] = dirDelta(dir);
         const res = checkPair(tx, ty, tx + dx, ty + dy, dir);
@@ -238,7 +244,6 @@ export class WaterStructureGrid {
         if (res && !blockedFallback) blockedFallback = res;
       }
     } else {
-      // Tapped water tile: snap to an adjacent shore tile automatically
       for (const dir of orderedDirs(preferredDir)) {
         const [dx, dy] = dirDelta(oppositeDir(dir));
         const res = checkPair(tx + dx, ty + dy, tx, ty, dir);
