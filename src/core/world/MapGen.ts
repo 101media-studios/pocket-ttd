@@ -3,10 +3,10 @@ import { MAX_HEIGHT, TerrainGrid } from './TerrainGrid';
 type MapArchetype = 'archipelago' | 'coast' | 'delta' | 'highlands';
 
 const TARGET_WATER_RATIO: Record<MapArchetype, number> = {
-  archipelago: 0.26,
-  coast: 0.22,
-  delta: 0.17,
-  highlands: 0.14
+  archipelago: 0.30,
+  coast: 0.26,
+  delta: 0.22,
+  highlands: 0.18
 };
 
 function mulberry32(seed: number): () => number {
@@ -107,7 +107,7 @@ export function generateRiverValleyMap(width: number, height: number, seed: numb
         const across = -(nx - 0.5) * dirY + (ny - 0.5) * dirX;
         const meander = Math.sin(along * Math.PI * 2.2 + riverPhase) * 0.12;
         const distToChannel = Math.abs(across - meander);
-        const channelCarve = distToChannel < 0.05 ? -0.44 : distToChannel < 0.085 ? -0.14 : 0;
+        const channelCarve = distToChannel < 0.062 ? -0.46 : distToChannel < 0.10 ? -0.16 : 0;
         const seaEnd = along < -0.38 ? -0.34 : 0;
         waterBias = channelCarve + seaEnd;
       } else {
