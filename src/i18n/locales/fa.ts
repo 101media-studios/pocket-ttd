@@ -74,8 +74,19 @@ export const fa: TranslationDict = {
     buy: 'خرید',
     launch: 'حرکت',
     recall: 'بازگشت',
-    sell: 'فروش'
+    sell: 'فروش',
+    tabAll: 'همه',
+    tabBuses: 'اتوبوس‌ها',
+    tabTrucks: 'کامیون‌ها',
   },
+  notifications: {
+  title: 'اعلان‌ها',
+  empty: 'هنوز اعلانی وجود ندارد.',
+  markAllRead: 'علامت‌گذاری خوانده‌شده',
+  clearAll: 'پاک کردن',
+  criticalTag: 'هشدار',
+  infoTag: 'اطلاعیه'
+},
   tunnels: {
     needSlope: 'برای حفر تونل روی شیب صاف تپه ضربه بزنید',
     noExit: 'در سمت دیگر تپه شیب هم‌سطح پیدا نشد',
