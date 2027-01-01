@@ -2,8 +2,6 @@ import * as THREE from 'three';
 import { ECONOMY } from '../data/economy';
 import { FinanceSystem, type TransportCategory } from '../core/economy/FinanceSystem';
 import { IndustrySystem, type IndustryInstance } from '../core/economy/IndustrySystem';
-import type { RoadDepotCatalogTab } from '../ui/RoadDepotModal';
-import { NotificationLog } from './NotificationLog';
 import {
   ResourceDepositSystem,
   type ResourceDeposit
@@ -72,8 +70,10 @@ import { TreeMesh } from '../render/TreeMesh';
 import { TunnelMesh } from '../render/TunnelMesh';
 import type { DepotCatalogTab } from '../ui/DepotModal';
 import type { ToolMode } from '../ui/HudView';
+import type { RoadDepotCatalogTab } from '../ui/RoadDepotModal';
 import type { AreaDemolishPlan } from './AreaDemolish';
 import { runMonthlySessionTick } from './MonthlyTickRunner';
+import { NotificationLog } from './NotificationLog';
 import { refreshSessionNamesAndCatchments } from './SessionNaming';
 
 export const MAP_SIZES = [64, 128, 256, 512] as const;
@@ -114,6 +114,7 @@ export class GameSession {
   public industrySystem: IndustrySystem;
   public depositSystem: ResourceDepositSystem;
   public readonly townTreasury = new TownTreasurySystem();
+  public readonly notifications = new NotificationLog();
   public readonly stationCargo = new StationCargoSystem();
   public readonly trainSystem = new TrainSystem();
   public readonly roadVehicleSystem = new RoadVehicleSystem();
@@ -152,6 +153,7 @@ export class GameSession {
   public selectedDepotTrainId: number | null = null;
   public depotTab: DepotCatalogTab = 'engines';
   public selectedRoadDepot: RoadDepot | null = null;
+  public roadDepotTab: RoadDepotCatalogTab = 'all';
 
   public fleetModalOpen = false;
   public fleetTab: TransportCategory = 'rail';
@@ -164,10 +166,8 @@ export class GameSession {
   public selectedRoadVehicleId: number | null = null;
   public roadOrderPickMode = false;
 
-  public readonly notifications = new NotificationLog();
-  public roadDepotTab: RoadDepotCatalogTab = 'all';
-  public notificationsModalOpen = false;
   public financeModalOpen = false;
+  public notificationsModalOpen = false;
 
   public selectedIndustry: IndustryInstance | null = null;
   public selectedStation: Station | null = null;
@@ -479,48 +479,30 @@ export class GameSession {
   public showInfoToast(message: string): void {
     this.revenueToastText = message;
     this.revenueToastTimer = 4.2;
+    this.notifications.push(this.currentYear, this.currentMonth, 'info', message);
   }
 
   public showAlertToast(message: string): void {
     this.crashToastText = message;
     this.crashToastTimer = 5.2;
+    this.notifications.push(this.currentYear, this.currentMonth, 'critical', message);
   }
-public showInfoToast(message: string): void {
-  this.revenueToastText = message;
-  this.revenueToastTimer = 4.2;
-  this.notifications.push(this.currentYear, this.currentMonth, 'info', message);
-}
 
-public showAlertToast(message: string): void {
-  this.crashToastText = message;
-  this.crashToastTimer = 5.2;
-  this.notifications.push(this.currentYear, this.currentMonth, 'critical', message);
-}
-
-public showCrashToast(nameA: string, nameB: string): void {
-  const msg = `💥 ${t('orders.crashToast', { a: nameA, b: nameB })}`;
-  this.crashToastText = msg;
-  this.crashToastTimer = 4.8;
-  this.notifications.push(this.currentYear, this.currentMonth, 'critical', msg);
-}
-
-public showRoadCrashToast(vehicleName: string, trainName: string): void {
-  const msg = `💥 ${t('roads.crashToast', { v: vehicleName, t: trainName })}`;
-  this.crashToastText = msg;
-  this.crashToastTimer = 4.8;
-  this.notifications.push(this.currentYear, this.currentMonth, 'critical', msg);
-}
   public showCrashToast(nameA: string, nameB: string): void {
-    this.crashToastText = `💥 ${t('orders.crashToast', { a: nameA, b: nameB })}`;
+    const msg = `💥 ${t('orders.crashToast', { a: nameA, b: nameB })}`;
+    this.crashToastText = msg;
     this.crashToastTimer = 4.8;
+    this.notifications.push(this.currentYear, this.currentMonth, 'critical', msg);
   }
 
   public showRoadCrashToast(vehicleName: string, trainName: string): void {
-    this.crashToastText = `💥 ${t('roads.crashToast', {
+    const msg = `💥 ${t('roads.crashToast', {
       v: vehicleName,
       t: trainName
     })}`;
+    this.crashToastText = msg;
     this.crashToastTimer = 4.8;
+    this.notifications.push(this.currentYear, this.currentMonth, 'critical', msg);
   }
 
   public advanceOneMonth(): void {
