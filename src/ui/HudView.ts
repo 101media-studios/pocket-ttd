@@ -49,7 +49,11 @@ import { renderFinanceSheetHtml } from './FinanceModal';
 import { renderFleetSheetHtml } from './FleetModal';
 import { buildHudBadgeState } from './HudBadgeBuilder';
 import { buildHudToolbarsHtml } from './HudToolbarBuilder';
-import { renderRoadDepotSheetHtml } from './RoadDepotModal';
+import { renderNotificationSheetHtml } from './NotificationModal';
+import {
+  renderRoadDepotSheetHtml,
+  type RoadDepotCatalogTab
+} from './RoadDepotModal';
 import { renderRoadVehicleSheetHtml } from './RoadVehicleModal';
 import { renderTrainSheetHtml } from './TrainModal';
 
@@ -111,6 +115,7 @@ export interface HudRenderContext {
   selectedDepotTrainId: number | null;
   depotTab: DepotCatalogTab;
   selectedRoadDepot: RoadDepot | null;
+  roadDepotTab?: RoadDepotCatalogTab;
   fleetModalOpen: boolean;
   fleetTab: TransportCategory;
   trainModalOpen: boolean;
@@ -121,6 +126,7 @@ export interface HudRenderContext {
   selectedRoadVehicleId: number | null;
   roadOrderPickMode: boolean;
   financeModalOpen: boolean;
+  notificationsModalOpen?: boolean;
   selectedIndustry: IndustryInstance | null;
   selectedStation: Station | null;
   selectedRoadStop: RoadStop | null;
@@ -175,6 +181,9 @@ export function buildHudHtml(rawCtx: HudRenderContext): string {
     powerMenuOpen: rawCtx.powerMenuOpen ?? session?.powerMenuOpen ?? false,
     powerGrid: rawCtx.powerGrid ?? session?.powerGrid,
     depositSystem: rawCtx.depositSystem ?? session?.depositSystem,
+    roadDepotTab: rawCtx.roadDepotTab ?? session?.roadDepotTab ?? 'all',
+    notificationsModalOpen:
+      rawCtx.notificationsModalOpen ?? session?.notificationsModalOpen ?? false,
     selectedDeposit:
       rawCtx.selectedDeposit !== undefined
         ? rawCtx.selectedDeposit
@@ -214,6 +223,12 @@ export function buildHudHtml(rawCtx: HudRenderContext): string {
   const allRoadVehicles = c.roadVehicleSystem.getAllVehicles();
   const totalFleetCount = allTrains.length + allRoadVehicles.length;
 
+  const unreadCount = session?.notifications.getUnreadCount() ?? 0;
+  const unreadBadgeHtml =
+    unreadCount > 0
+      ? `<span class="notif-badge">${unreadCount > 99 ? '99+' : unreadCount}</span>`
+      : '';
+
   const badgeState = buildHudBadgeState(c);
 
   const activeSelectedTrain =
@@ -249,7 +264,8 @@ export function buildHudHtml(rawCtx: HudRenderContext): string {
           depot: c.selectedRoadDepot,
           cash,
           parked: c.roadVehicleSystem.getVehiclesInDepot(c.selectedRoadDepot.id),
-          active: c.roadVehicleSystem.getActiveVehiclesForDepot(c.selectedRoadDepot.id)
+          active: c.roadVehicleSystem.getActiveVehiclesForDepot(c.selectedRoadDepot.id),
+          tab: c.roadDepotTab ?? 'all'
         })
       : '';
 
@@ -289,6 +305,11 @@ export function buildHudHtml(rawCtx: HudRenderContext): string {
   const financeSheetHtml =
     c.toolMode === 'inspect' && c.financeModalOpen
       ? renderFinanceSheetHtml(c.finance)
+      : '';
+
+  const notificationSheetHtml =
+    c.toolMode === 'inspect' && c.notificationsModalOpen && session
+      ? renderNotificationSheetHtml(session.notifications.getAll())
       : '';
 
   let entitySheetHtml = '';
@@ -334,17 +355,20 @@ export function buildHudHtml(rawCtx: HudRenderContext): string {
           <span>${formatGameDate(c.currentYear, c.currentMonth)}</span>
           <button id="btn-speed" class="hud-btn" style="min-height:32px;padding:0 10px;">${speedLabel}</button>
         </div>
+        <button id="btn-notifications" class="hud-btn notif-btn ${c.notificationsModalOpen ? 'active' : ''}">🔔${unreadBadgeHtml}</button>
         <button id="btn-fleet" class="hud-btn ${c.fleetModalOpen || c.trainModalOpen || c.roadVehicleModalOpen ? 'active' : ''}">🚦 ${totalFleetCount}</button>
         <button id="btn-lang" class="hud-btn">${getLocaleLabel(locale)}</button>
       </div>
       <div class="version-badge">v${__APP_VERSION__}</div>
     </div>
 
-    <div id="crash-toast" class="crash-toast ${c.crashToastText ? '' : 'hidden'}">
-      ${c.crashToastText ?? ''}
-    </div>
-    <div id="revenue-toast" class="revenue-toast ${c.revenueToastText ? '' : 'hidden'}">
-      ${c.revenueToastText ?? ''}
+    <div class="toast-stack">
+      <div id="crash-toast" class="crash-toast ${c.crashToastText ? '' : 'hidden'}">
+        ${c.crashToastText ?? ''}
+      </div>
+      <div id="revenue-toast" class="revenue-toast ${c.revenueToastText ? '' : 'hidden'}">
+        ${c.revenueToastText ?? ''}
+      </div>
     </div>
 
     <div class="bottom-stack">
@@ -354,6 +378,7 @@ export function buildHudHtml(rawCtx: HudRenderContext): string {
       ${trainSheetHtml}
       ${roadVehicleSheetHtml}
       ${financeSheetHtml}
+      ${notificationSheetHtml}
       ${entitySheetHtml}
       ${buildHudToolbarsHtml(c, badgeState)}
     </div>
