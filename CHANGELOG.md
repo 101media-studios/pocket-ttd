@@ -3,6 +3,17 @@
 Kaikki **Pocket Transport Tycoon (`PocketTTD`)** -pelin merkittävät muutokset kirjataan tähän tiedostoon.
 Versiointi noudattaa [Semantic Versioning](https://semver.org/) -mallia (`PÄÄ.OMINAISUUS.KORJAUS`).
 
+## [0.7.0] - 2027-01-02
+
+### Lisätty
+- **Vesiliikenne, satamat, telakat ja poijut (`WaterStructureGrid.ts`, `ShipPathfinder.ts`, `WaterStructureMesh.ts`):** Uusi `⚓ Vesistö` -alavalikko mahdollistaa ranta+vesi-satamien, 4-suuntaisten kelluvien telakoiden sekä reittipoijujen rakentamisen. Satamat yhdistyvät automaattisesti viereisiin juna-asemiin ja pysäkkeihin multimodaaleiksi vaihtokeskuksiksi (`TerminalRegistry` + `StationCargoSystem`), ja laivat reitittyvät 8-suuntaisella A*-vesireitittimellä vapaasti siltojen alitse.
+- **Aluskatalogi, paino/teho-fysiikka ja ikkunat (`ships.ts`, `ShipSystem.ts`, `ShipMesh.ts`, `ShipDepotModal.ts`, `ShipModal.ts`):** Lisätty 8 alusta eri rooleihin (Höyrylautta, Puutavara- ja Hiiliproomu, Rannikkorahtilaiva, Rannikkotroolari, 1935 Höyryvalaanpyytäjä, 1938 Avomeritroolari sekä 1950 Öljytankkeri). Raskaasti lastattu alitehoinen alus hidastuu portaattomasti ja maksaa korotettua käyttökulua (`ECONOMY.shipOperation`). Tulot kirjautuvat talousnäkymän `🚢 Laivat` -riville ja alukset näkyvät `FleetModal`-laivastolistassa.
+- **Meridepositit, kalastus/valaanpyynti ja 1950+ öljyketju (`cargos.ts`, `deposits.ts`, `primaryIndustries.ts`, `processingIndustries.ts`, `IndustryMesh.ts`):** Kartan vesistöihin syntyy suoraan vedestä lastattavia rannikkokala- (`0.8 t`), tonnikala- (`2.2 t`) ja valasapajia (`5.5 t`, rajallinen ja uusiutuva kanta), joiden saalista kaupungit ostavat satamissa. Vuonna 1950 merestä paljastuu merenalaisia öljykenttiä ja kartalle avautuu merellinen **Öljynporauslautta** sekä maalla toimiva **Öljynjalostamo** (`raakaöljy` → `tavarat`).
+
+### Korjattu ja parannettu
+- **Vedenpinnan kosketustarkkuus (`TouchController.ts`):** Vesialueen klikkaukset leikkaavat nyt vedenpinnan tason merenpohjan sijaan, jolloin liikkuvat laivat, kelluvat telakat, poijut ja merikohteet osuvat napautukseen tarkasti isometrisessä kuvakulmassa.
+- **Tilavammat vesistöt (`MapGen.ts`) ja aluepurku (`AreaDemolish.ts`):** Levennetty jokiuomia ja rannikkovesiä laivojen ja merikohteiden tarpeisiin sekä lisätty satamien, telakoiden ja poijujen tuki alueelliseen purkutyökaluun.
+
 ## [0.6.1] - 2027-01-01
 
 ### Lisätty
