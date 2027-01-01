@@ -20,6 +20,7 @@ import type { PlacedTownStructure, Town } from '../core/economy/TownSystem';
 import type { PowerGrid, Substation } from '../core/power/PowerGrid';
 import type { Station } from '../core/rail/StationGrid';
 import type { RoadStop } from '../core/road/RoadStopGrid';
+import type { Dock } from '../core/water/WaterStructureGrid';
 import { formatCurrency, t } from '../i18n';
 
 function renderIndustryLifecycleHtml(ind: IndustryInstance): string {
@@ -35,7 +36,6 @@ function renderIndustryLifecycleHtml(ind: IndustryInstance): string {
     `;
   }
 
-  // Depletable mine reserves bar
   if (ind.maxReserves !== null && ind.remainingReserves !== null) {
     const pct = Math.max(
       0,
@@ -60,7 +60,6 @@ function renderIndustryLifecycleHtml(ind: IndustryInstance): string {
     `;
   }
 
-  // Processing factory idle status, transport grace & emergency subsidy button
   if (def.category === 'processing') {
     if (ind.subsidyMonthsRemaining > 0) {
       return `
@@ -253,7 +252,7 @@ export function renderRoadStopSheetHtml(
 }
 
 export function renderDockSheetHtml(
-  dock: import('../core/water/WaterStructureGrid').Dock,
+  dock: Dock,
   pool: StationCargoPool,
   isMultimodal = false
 ): string {
