@@ -17,6 +17,8 @@ export interface ResourceDeposit {
   tx: number;
   ty: number;
   elevation: number;
+  /** False while hidden underground waiting for its historical discoveryYear */
+  discovered: boolean;
   /** Non-null while an active mine is operating on this deposit */
   claimedByIndustryId: number | null;
   exhausted: boolean;
@@ -60,15 +62,29 @@ export class ResourceDepositSystem {
     return Array.from(this.deposits.values());
   }
 
+  /** Returns only discovered, unclaimed, non-exhausted deposits visible on the map */
   public getAvailableDeposits(): ResourceDeposit[] {
     return Array.from(this.deposits.values()).filter(
-      (d) => d.claimedByIndustryId === null && !d.exhausted
+      (d) => d.discovered && d.claimedByIndustryId === null && !d.exhausted
     );
   }
 
-  public getDepositAt(tx: number, ty: number): ResourceDeposit | undefined {
+  /** Exact or 1-tile neighbor lookup for map tap / Inspect tool (discovered only) */
+  public getDepositAt(tx: number, ty: number, exactOnly = false): ResourceDeposit | undefined {
     for (const dep of this.deposits.values()) {
-      if (dep.exhausted || dep.claimedByIndustryId !== null) continue;
+      if (!dep.discovered || dep.exhausted || dep.claimedByIndustryId !== null) {
+        continue;
+      }
+      if (dep.tx === tx && dep.ty === ty) {
+        return dep;
+      }
+    }
+    if (exactOnly) return undefined;
+
+    for (const dep of this.deposits.values()) {
+      if (!dep.discovered || dep.exhausted || dep.claimedByIndustryId !== null) {
+        continue;
+      }
       if (Math.abs(dep.tx - tx) <= 1 && Math.abs(dep.ty - ty) <= 1) {
         return dep;
       }
@@ -76,7 +92,8 @@ export class ResourceDepositSystem {
     return undefined;
   }
 
-  public hasAvailableDepositNear(
+  /** Checks all unexhausted deposits (including hidden ones so towns don't build over future oil/gold) */
+  public hasUnclaimedDepositNear(
     wx: number,
     wy: number,
     minDist: number,
@@ -92,16 +109,55 @@ export class ResourceDepositSystem {
     return false;
   }
 
+  /** Backwards-compatible alias used by TownTreasurySystem */
+  public hasAvailableDepositNear(
+    wx: number,
+    wy: number,
+    minDist: number,
+    ignoreDepositId?: number
+  ): boolean {
+    return this.hasUnclaimedDepositNear(wx, wy, minDist, ignoreDepositId);
+  }
+
+  /**
+   * Reveals any underground deposits whose discoveryYear has arrived,
+   * skipping tiles that the player already covered with tracks, roads, or buildings.
+   */
+  public revealDepositsForYear(
+    year: number,
+    isBlockedTile?: (tx: number, ty: number) => boolean
+  ): DepositKind[] {
+    const newlyDiscoveredKinds = new Set<DepositKind>();
+
+    for (const dep of this.deposits.values()) {
+      if (dep.discovered || dep.exhausted) continue;
+      const def = getDepositDef(dep.kind);
+      if (year < def.discoveryYear) continue;
+
+      if (isBlockedTile?.(dep.tx, dep.ty)) {
+        // Tile was built over before discovery; retire this hidden node cleanly
+        dep.exhausted = true;
+        continue;
+      }
+
+      dep.discovered = true;
+      newlyDiscoveredKinds.add(dep.kind);
+    }
+
+    return Array.from(newlyDiscoveredKinds);
+  }
+
   public populateDeposits(
     terrain: TerrainGrid,
     seed: number,
     industrySystem: IndustrySystem,
     townSystem: TownSystem,
-    isBlockedTile: (tx: number, ty: number) => boolean
+    isBlockedTile: (tx: number, ty: number) => boolean,
+    startYear = 1930
   ): void {
     this.clear();
     const mapBalance = getMapScaleBalance(this.width);
-    const targetCount = Math.max(4, Math.round(mapBalance.industriesPerType * 1.8));
+    const targetCount = Math.max(6, Math.round(mapBalance.industriesPerType * 2.4));
     const scale = getSpacingScale(this.width, this.height);
     const margin = 6;
     const houseBuf = INDUSTRY_SPACING.depositTownHouseBuffer;
@@ -112,7 +168,7 @@ export class ResourceDepositSystem {
     let step = 1;
     let placed = 0;
 
-    for (let attempt = 0; attempt < 2600 && placed < targetCount; attempt++) {
+    for (let attempt = 0; attempt < 3000 && placed < targetCount; attempt++) {
       const tx =
         margin + Math.floor(hashRand(seed, step++) * Math.max(1, this.width - margin * 2));
       const ty =
@@ -129,7 +185,6 @@ export class ResourceDepositSystem {
       const cx = tx + 0.5;
       const cy = ty + 0.5;
 
-      // 1. Keep away from town centers and residential houses
       let nearTown = false;
       const minTownDist = INDUSTRY_SPACING.minDepositToTownCenterDist * scale;
       for (const town of towns) {
@@ -150,7 +205,6 @@ export class ResourceDepositSystem {
       }
       if (nearTown) continue;
 
-      // 2. Keep away from existing industries (extra distance from matching mines!)
       let nearIndustry = false;
       for (const ind of industries) {
         const ix = ind.tx + ind.width * 0.5;
@@ -169,7 +223,6 @@ export class ResourceDepositSystem {
       }
       if (nearIndustry) continue;
 
-      // 3. Keep away from other deposits (extra distance between identical deposits)
       let nearOtherDeposit = false;
       for (const other of this.deposits.values()) {
         const reqDist =
@@ -191,6 +244,7 @@ export class ResourceDepositSystem {
         tx,
         ty,
         elevation: elev,
+        discovered: startYear >= def.discoveryYear,
         claimedByIndustryId: null,
         exhausted: false
       });
@@ -201,15 +255,18 @@ export class ResourceDepositSystem {
   public findNearestDevelopableDeposit(
     cx: number,
     cy: number,
-    maxManhattanDist: number
+    maxManhattanDist: number,
+    currentYear = 1930
   ): ResourceDeposit | null {
     let best: ResourceDeposit | null = null;
     let bestDist = Infinity;
 
     for (const dep of this.deposits.values()) {
-      if (dep.exhausted || dep.claimedByIndustryId !== null) continue;
+      if (!dep.discovered || dep.exhausted || dep.claimedByIndustryId !== null) {
+        continue;
+      }
       const def = getDepositDef(dep.kind);
-      if (!def.industryDefId) continue;
+      if (currentYear < def.discoveryYear || !def.industryDefId) continue;
 
       const dist = Math.abs(dep.tx - cx) + Math.abs(dep.ty - cy);
       if (dist <= maxManhattanDist && dist < bestDist) {
