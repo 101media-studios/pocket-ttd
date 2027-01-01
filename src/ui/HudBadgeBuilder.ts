@@ -22,7 +22,8 @@ export function buildHudBadgeState(c: HudRenderContext): HudBadgeState {
 
   if (
     (c.trainModalOpen && c.orderPickMode) ||
-    (c.roadVehicleModalOpen && c.roadOrderPickMode)
+    (c.roadVehicleModalOpen && c.roadOrderPickMode) ||
+    (c.shipModalOpen && c.shipOrderPickMode)
   ) {
     badgeClass = 'tile-badge cost';
     badgeText = `🎯 ${t('orders.pickingHint')}`;
@@ -302,7 +303,14 @@ export function buildHudBadgeState(c: HudRenderContext): HudBadgeState {
         : w.kind === 'ship_depot'
           ? 'water.demolishDepot'
           : 'water.demolishBuoy';
-    if (!c.finance.canAfford(cost)) {
+    const mooredCount =
+      w.kind === 'ship_depot'
+        ? (c.shipSystem?.getShipsInDepot(w.id).length ?? 0)
+        : 0;
+    if (mooredCount > 0) {
+      badgeClass = 'tile-badge error';
+      badgeText = `⚓ ${t('water.depotHasShips', { count: mooredCount })}`;
+    } else if (!c.finance.canAfford(cost)) {
       badgeClass = 'tile-badge error';
       badgeText = `${formatCurrency(cost)} · ${t('hud.notEnoughCash')}`;
     } else {
@@ -512,14 +520,17 @@ export function buildHudBadgeState(c: HudRenderContext): HudBadgeState {
   } else if (
     !c.selectedDepot &&
     !c.selectedRoadDepot &&
+    !c.selectedShipDepot &&
     !c.fleetModalOpen &&
     !c.trainModalOpen &&
     !c.roadVehicleModalOpen &&
+    !c.shipModalOpen &&
     !c.financeModalOpen &&
     !c.notificationsModalOpen &&
     !c.selectedIndustry &&
     !c.selectedStation &&
     !c.selectedRoadStop &&
+    !c.selectedDock &&
     !c.selectedTown &&
     !c.selectedDeposit &&
     !c.selectedSubstation &&
