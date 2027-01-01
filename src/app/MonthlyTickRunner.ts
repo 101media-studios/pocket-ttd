@@ -11,6 +11,12 @@ export function runMonthlySessionTick(s: GameSession): void {
   );
   const trainMonthlyUpkeep = s.trainSystem.consumeMonthlyRunningCosts();
   const roadMonthlyUpkeep = s.roadVehicleSystem.consumeMonthlyRunningCosts();
+  const shipMonthlyUpkeep = s.shipSystem.consumeMonthlyRunningCosts();
+  const waterInfraMonthlyUpkeep = Math.round(
+  (s.waterGrid.getAllDocks().length * ECONOMY.water.dockUpkeepPerYear +
+    s.waterGrid.getAllShipDepots().length * ECONOMY.water.depotUpkeepPerYear) /
+    12
+);
 
   const powerTick = stepPowerMonthly(
     s.powerGrid,
@@ -27,6 +33,8 @@ export function runMonthlySessionTick(s: GameSession): void {
     townMonthlyUpkeep +
       trainMonthlyUpkeep +
       roadMonthlyUpkeep +
+      shipMonthlyUpkeep + 
+      waterInfraMonthlyUpkeep + 
       powerTick.monthlyUpkeep
   );
   s.finance.tickMonthlyInterest();
@@ -42,6 +50,7 @@ export function runMonthlySessionTick(s: GameSession): void {
     s.finance.onNewYear(s.currentYear);
     s.trainSystem.onNewYear();
     s.roadVehicleSystem.onNewYear();
+    s.shipSystem.onNewYear();
   }
 
   // Reveal era-gated mineral/oil deposits when their discoveryYear arrives
