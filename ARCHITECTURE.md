@@ -22,6 +22,7 @@ Pocket Transport Tycoon (`PocketTTD`) is a mobile-first isometric low-poly 3D tr
 ### `src/app/` — Application Orchestration
 - **`GameSession.ts`**: Owns active world grids, simulation systems, Three.js mesh controllers, monthly simulation ticks, level-crossing warning activation, multimodal station name synchronization, and map regeneration.
 - **`BuildController.ts`**: Handles build/terraform/demolish ghost previews, cost checks, door-to-door road auto-connections, and commits for rail, road, tunnel, signal, and town tools.
+- `src/app/SessionNaming.ts` & `src/app/MonthlyTickRunner.ts` — Extracted naming/catchment sync and monthly simulation tick orchestration.
 
 ### `src/data/` — Declarative Game Data & Economy
 - `economy.ts`: Single source of truth for all prices, upkeep, payouts, feeder credit ratios, and multipliers.
@@ -29,6 +30,7 @@ Pocket Transport Tycoon (`PocketTTD`) is a mobile-first isometric low-poly 3D tr
 - `vehicles/`: Modular vehicle registry (`types.ts`, `railLocomotives.ts`, `railWagons.ts`, `roadVehicles.ts`, `index.ts`).
 - `industries/`: Modular industry registry (`types.ts`, `primaryIndustries.ts`, `processingIndustries.ts`, `index.ts`) with footprints, input/output cargos, and `.glb` model metadata.
 - `towns/`: Modular town registry (`types.ts`, `archetypes.ts`, `townNames.ts`, `housingEras.ts`, `playerStructures.ts`, `index.ts`) defining 5 terrain-matched town archetypes (`coastal`, `mountain`, `industrial`, `market`, `woodland`), 180 regional town names, 21 zoned buildings, and player-built civic/entertainment structures.
+- `src/data/deposits.ts` — Declarative natural resource deposit definitions & elevation bands (reserve multipliers live in `economy.ts`).
 
 ### `src/core/` — Headless Simulation
 - **`world/`**
@@ -61,16 +63,21 @@ Pocket Transport Tycoon (`PocketTTD`) is a mobile-first isometric low-poly 3D tr
   - `TownSystem.ts`: Terrain-aware town archetype detection, 5 structural street-layout generators (`waterfront`, `terrace_spine`, `dense_grid`, `boulevard_cross`, `hamlet_branches`) with BFS connectivity, bus-stop-safe road extension, archetype-weighted road-facing housing, population growth, and player-built civic/entertainment structures.
   - `NamingSystem.ts`: Procedural town- and industry-aware naming for industries, rail stations, bus stops, and freight bays.
   - `FinanceSystem.ts`: Cash, loans, interest, and categorized rail/road ledger.
+  - `src/core/economy/IndustryLifecycle.ts` — Mine reserve depletion, low-reserve tapering, idle factory closure countdowns, and subsidies.
+  - `src/core/economy/ResourceDepositSystem.ts` — Map mineral/oil deposit placement, claiming, and exhaustion tracking.
+  - `src/core/economy/TownTreasurySystem.ts` — Town wealth accumulation, player donations, and autonomous town council industry funding.
 
 ### `src/render/` — Isometric Three.js Diorama
 - `ModelCache.ts`: Shared `GLTFLoader` asset cache and footprint-fitting helper for `.glb` 3D models.
 - `TerrainMesh.ts`: Orthographic terrain surface with submerged `h <= 1` waterbeds, green grassy riverbanks, and water plane aligned above `WATER_LEVEL`.
 - `IsoCamera.ts`, `TreeMesh.ts`, `RailMesh.ts`, `RoadMesh.ts`, `RoadStopMesh.ts`, `RoadVehicleMesh.ts`, `TunnelMesh.ts`, `StationMesh.ts`, `SignalMesh.ts`, `TrainMesh.ts`, `CrashMesh.ts`, `IndustryMesh.ts`, `TownMesh.ts`.
 - `src/render/TerrainSkirtBuilder.ts` — Diorama perimeter soil/bedrock cross-section walls & tile-scoped water surface mesh builder.
+- `src/render/DepositMesh.ts` — Low-poly 3D geological survey markers for unclaimed natural deposits.
 
 ### `src/ui/` — Mobile Bottom-Sheet HUD
 - `HudController.ts`, `HudView.ts`, `ModalWiring.ts`, `MapTapHandler.ts`, `TouchController.ts`.
 - Modals: `DepotModal.ts`, `RoadDepotModal.ts`, `TrainModal.ts`, `RoadVehicleModal.ts`, `FleetModal.ts`, `EntityInfoModal.ts` (including `🏛+🚏` multimodal hub header), `FinanceModal.ts`.
+- `src/ui/VehicleModalWiring.ts` — Extracted fleet, train, and road vehicle modal event wiring.
 
 ### `src/i18n/` — Localization
 - `index.ts`: Typed `t(key, params)` helper, locale state, and formatters.
