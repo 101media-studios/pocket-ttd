@@ -11,13 +11,18 @@ import type { BridgeGrid } from '../core/world/BridgeGrid';
 import type { TerrainGrid } from '../core/world/TerrainGrid';
 import type { DepotCatalogTab } from './DepotModal';
 import type { RoadDepotCatalogTab } from './RoadDepotModal';
+import type { ShipSystem } from '../core/vehicles/ShipSystem';
+import type { ShipDepot } from '../core/water/WaterStructureGrid';
+import type { ShipDepotCatalogTab } from './ShipDepotModal';
 
 export {
   wireFleetModal,
   wireRoadVehicleModal,
   wireTrainModal,
+  wireShipModal,
   type RoadVehicleModalWiringDeps,
-  type TrainModalWiringDeps
+  type TrainModalWiringDeps,
+  type ShipModalWiringDeps
 } from './VehicleModalWiring';
 
 export interface DepotWiringDeps {
@@ -234,7 +239,88 @@ export function wireRoadDepotModal(d: RoadDepotWiringDeps): void {
     });
   });
 }
+export interface ShipDepotWiringDeps {
+  uiRoot: HTMLElement;
+  depot: ShipDepot | null;
+  finance: FinanceSystem;
+  shipSystem: ShipSystem;
+  terrainGrid: TerrainGrid;
+  setShipDepotTab: (tab: ShipDepotCatalogTab) => void;
+  closeShipDepot: () => void;
+  openShipModal: (shipId: number) => void;
+  renderHud: () => void;
+}
 
+export function wireShipDepotModal(d: ShipDepotWiringDeps): void {
+  if (!d.depot) return;
+  const depot = d.depot;
+
+  document.getElementById('btn-close-ship-depot')?.addEventListener('click', () => {
+    d.closeShipDepot();
+    d.renderHud();
+  });
+
+  d.uiRoot.querySelectorAll<HTMLElement>('[data-ship-depot-tab]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const raw = el.dataset.shipDepotTab;
+      const next: ShipDepotCatalogTab =
+        raw === 'ferry' || raw === 'cargo' || raw === 'fishing' || raw === 'tanker'
+          ? raw
+          : 'all';
+      d.setShipDepotTab(next);
+      d.renderHud();
+    });
+  });
+
+  d.uiRoot.querySelectorAll<HTMLButtonElement>('[data-buy-ship]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const specId = btn.dataset.buyShip ?? '';
+      const cost = getVehicleCost(specId);
+      if (!d.finance.canAfford(cost)) return;
+      if (d.shipSystem.buyShipInDepot(depot, specId)) {
+        d.finance.recordVehiclePurchase(cost);
+        d.renderHud();
+      }
+    });
+  });
+
+  d.uiRoot.querySelectorAll<HTMLButtonElement>('[data-launch-ship]').forEach((btn) => {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const id = Number(btn.dataset.launchShip);
+      if (d.shipSystem.launchFromDepot(id, depot, d.terrainGrid)) {
+        d.renderHud();
+      }
+    });
+  });
+
+  d.uiRoot.querySelectorAll<HTMLButtonElement>('[data-open-ship-orders]').forEach((btn) => {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      d.openShipModal(Number(btn.dataset.openShipOrders));
+    });
+  });
+
+  d.uiRoot.querySelectorAll<HTMLButtonElement>('[data-recall-ship]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = Number(btn.dataset.recallShip);
+      if (d.shipSystem.recallToDepot(id, depot)) {
+        d.renderHud();
+      }
+    });
+  });
+
+  d.uiRoot.querySelectorAll<HTMLButtonElement>('[data-sell-ship]').forEach((btn) => {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const removed = d.shipSystem.sellShipInDepot(Number(btn.dataset.sellShip));
+      if (removed) {
+        d.finance.recordVehicleSale(getSellRefund(getVehicleCost(removed.specId)));
+        d.renderHud();
+      }
+    });
+  });
+}
 export function wireNotificationModal(
   isOpen: boolean,
   log: NotificationLog,
