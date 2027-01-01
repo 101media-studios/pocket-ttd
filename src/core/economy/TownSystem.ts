@@ -40,6 +40,7 @@ export interface TownHouse {
   elevation: number;
   /** Legacy numeric tier kept for compatibility (1..3) */
   tier: number;
+  powered?: boolean;
 }
 
 export interface PlacedTownStructure {
@@ -844,7 +845,9 @@ export class TownSystem {
       for (const s of structs) {
         bonusGrowth += getTownStructureEconomy(s.defId).monthlyGrowthBonus;
       }
-
+      if (town.powered) {
+        bonusGrowth += ECONOMY.power.poweredTownGrowthBonus;
+      }
       const growthRoll = hashRand(seed + town.id * 37, step++);
       const chance = Math.min(0.75, (ECONOMY.towns.baseMonthlyPopGrowth + bonusGrowth) * 0.045);
 
