@@ -311,6 +311,9 @@ export function commitBuilding(s: GameSession, renderHud: () => void): void {
     if (!s.pendingStationPlan || !s.pendingStationPlan.valid) return;
     if (!s.finance.recordConstruction(s.pendingStationPlan.totalCost)) return;
     s.stationGrid.applyStationPlan(s.pendingStationPlan, s.railGrid, s.treeSystem);
+    const sw = s.pendingStationPlan.axis === 'x' ? s.pendingStationPlan.length : s.pendingStationPlan.platforms;
+    const sh = s.pendingStationPlan.axis === 'y' ? s.pendingStationPlan.length : s.pendingStationPlan.platforms;
+    s.industrySystem.notifyTransportBuiltNear(s.pendingStationPlan.startX, s.pendingStationPlan.startY, sw, sh);
     s.refreshNamesAndCatchments();
     s.railMesh.rebuild(s.terrainGrid, s.railGrid, s.bridgeGrid);
     s.stationMesh.rebuild(s.stationGrid);
@@ -326,6 +329,7 @@ export function commitBuilding(s: GameSession, renderHud: () => void): void {
       s.railGrid,
       s.treeSystem
     );
+    s.industrySystem.notifyTransportBuiltNear(s.pendingBuildTile.tx, s.pendingBuildTile.ty);
     s.railMesh.rebuild(s.terrainGrid, s.railGrid, s.bridgeGrid);
     s.stationMesh.rebuild(s.stationGrid);
     s.stationMesh.clearGhost();
@@ -342,6 +346,7 @@ export function commitBuilding(s: GameSession, renderHud: () => void): void {
       s.roadGrid,
       s.treeSystem
     );
+    s.industrySystem.notifyTransportBuiltNear(s.pendingBuildTile.tx, s.pendingBuildTile.ty);
     syncRoadConnections(s);
     s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
     s.roadVehicleMesh.rebuildDepots(s.roadDepotGrid);
@@ -362,6 +367,7 @@ export function commitBuilding(s: GameSession, renderHud: () => void): void {
       s.roadGrid,
       s.treeSystem
     );
+    s.industrySystem.notifyTransportBuiltNear(s.pendingBuildTile.tx, s.pendingBuildTile.ty);
     syncRoadConnections(s);
     s.refreshNamesAndCatchments();
     s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
