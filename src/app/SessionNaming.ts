@@ -128,14 +128,15 @@ export function refreshSessionNamesAndCatchments(s: GameSession): void {
       s.waterGrid.setDockName(dock.id, existingClusterName);
       continue;
     }
-    const name = formatRoadStopName(
+    const name = formatStationName(
       {
         id: dock.id,
         name: dock.name,
-        kind: 'freight_bay',
-        tx: dock.shoreX,
-        ty: dock.shoreY,
-        dir: dock.dir,
+        startX: dock.shoreX,
+        startY: dock.shoreY,
+        axis: 'x',
+        platforms: 1,
+        length: 1,
         elevation: dock.elevation
       },
       s.townSystem,
