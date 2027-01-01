@@ -1,21 +1,15 @@
 import * as THREE from 'three';
 import { ECONOMY } from '../data/economy';
-import { getIndustryDef, type IndustryDef } from '../data/industries';
 import { FinanceSystem, type TransportCategory } from '../core/economy/FinanceSystem';
 import { IndustrySystem, type IndustryInstance } from '../core/economy/IndustrySystem';
-import {
-  formatIndustryName,
-  formatRoadStopName,
-  formatStationName,
-  type CompassDir,
-  type NamingFormatter
-} from '../core/economy/NamingSystem';
+import { ResourceDepositSystem } from '../core/economy/ResourceDepositSystem';
 import { StationCargoSystem } from '../core/economy/StationCargoSystem';
 import {
   TownSystem,
   type Town,
   type TownStructurePlan
 } from '../core/economy/TownSystem';
+import { TownTreasurySystem } from '../core/economy/TownTreasurySystem';
 import { RailGrid } from '../core/rail/RailGrid';
 import type { RailPlan } from '../core/rail/RailPlanner';
 import {
@@ -53,6 +47,7 @@ import {
 } from '../core/world/TunnelGrid';
 import { formatCurrency, t } from '../i18n';
 import { CrashMesh } from '../render/CrashMesh';
+import { DepositMesh } from '../render/DepositMesh';
 import { IndustryMesh } from '../render/IndustryMesh';
 import { IsoCamera } from '../render/IsoCamera';
 import { RailMesh } from '../render/RailMesh';
@@ -68,51 +63,17 @@ import { TreeMesh } from '../render/TreeMesh';
 import { TunnelMesh } from '../render/TunnelMesh';
 import type { DepotCatalogTab } from '../ui/DepotModal';
 import type { ToolMode } from '../ui/HudView';
+import { runMonthlySessionTick } from './MonthlyTickRunner';
+import { refreshSessionNamesAndCatchments } from './SessionNaming';
 
 export const MAP_SIZES = [64, 128, 256, 512] as const;
 export const SPEEDS = [0, 1, 2, 4] as const;
 export const DEPOT_DIRS: readonly DepotDir[] = ['N', 'E', 'S', 'W'];
 
-function getCompassLabel(dir: CompassDir): string {
-  switch (dir) {
-    case 'central':
-      return t('naming.compassCentral');
-    case 'north':
-      return t('naming.compassNorth');
-    case 'east':
-      return t('naming.compassEast');
-    case 'south':
-      return t('naming.compassSouth');
-    case 'west':
-      return t('naming.compassWest');
-  }
+let activeGameSessionRef: GameSession | null = null;
+export function getActiveGameSession(): GameSession | null {
+  return activeGameSessionRef;
 }
-
-function getIndustryShortLabel(def: IndustryDef): string {
-  switch (def.id) {
-    case 'forest':
-      return t('naming.shortForest');
-    case 'sawmill':
-      return t('naming.shortSawmill');
-    case 'coal_mine':
-      return t('naming.shortCoalMine');
-    case 'power_plant':
-      return t('naming.shortPowerPlant');
-    default:
-      return t(def.nameKey);
-  }
-}
-
-const namingFormatter: NamingFormatter = {
-  fallbackTown: () => t('naming.fallbackTown'),
-  compass: getCompassLabel,
-  industryShort: getIndustryShortLabel,
-  formatIndustry: (town, industry) => t('naming.industryPattern', { town, industry }),
-  formatStationIndustry: (town, industry) =>
-    t('naming.stationIndustryPattern', { town, industry }),
-  formatStationCompass: (town, compass) =>
-    t('naming.stationCompassPattern', { town, compass })
-};
 
 export class GameSession {
   public readonly scene: THREE.Scene;
@@ -124,6 +85,7 @@ export class GameSession {
   public currentSize: number = MAP_SIZES[1];
   public currentYear = 1930;
   public currentMonth = 4;
+  public elapsedMonths = 0;
   public monthTimer = 0;
 
   public readonly finance: FinanceSystem;
@@ -139,12 +101,15 @@ export class GameSession {
   public signalGrid: SignalGrid;
   public townSystem: TownSystem;
   public industrySystem: IndustrySystem;
+  public depositSystem: ResourceDepositSystem;
+  public readonly townTreasury = new TownTreasurySystem();
   public readonly stationCargo = new StationCargoSystem();
   public readonly trainSystem = new TrainSystem();
   public readonly roadVehicleSystem = new RoadVehicleSystem();
 
   public terrainMesh: TerrainMesh;
   public treeMesh: TreeMesh;
+  public readonly depositMesh = new DepositMesh();
   public readonly railMesh = new RailMesh();
   public readonly roadMesh = new RoadMesh();
   public readonly roadStopMesh = new RoadStopMesh();
@@ -245,6 +210,7 @@ export class GameSession {
   public pendingRoadDemolish: { tx: number; ty: number } | null = null;
 
   constructor(scene: THREE.Scene, aspect: number) {
+    activeGameSessionRef = this;
     this.scene = scene;
     this.finance = new FinanceSystem(this.currentYear);
 
@@ -262,7 +228,39 @@ export class GameSession {
     this.signalGrid = new SignalGrid(sz, sz);
     this.townSystem = new TownSystem(sz, sz);
     this.industrySystem = new IndustrySystem(sz, sz);
+    this.depositSystem = new ResourceDepositSystem(sz, sz);
 
+    this.populateWorldEntities();
+
+    this.terrainMesh = new TerrainMesh(this.terrainGrid);
+    this.treeMesh = new TreeMesh(this.terrainGrid, this.treeSystem);
+    this.depositMesh.rebuild(this.terrainGrid, this.depositSystem);
+    this.roadMesh.rebuild(this.terrainGrid, this.roadGrid, this.bridgeGrid);
+    this.industryMesh.rebuild(this.industrySystem);
+    this.townMesh.rebuild(this.townSystem);
+    this.treeMesh.rebuild(this.terrainGrid, this.treeSystem);
+
+    this.scene.add(
+      this.terrainMesh.group,
+      this.treeMesh.group,
+      this.depositMesh.group,
+      this.railMesh.group,
+      this.roadMesh.group,
+      this.roadStopMesh.group,
+      this.roadVehicleMesh.group,
+      this.tunnelMesh.group,
+      this.stationMesh.group,
+      this.signalMesh.group,
+      this.industryMesh.group,
+      this.townMesh.group,
+      this.trainMesh.group,
+      this.crashMesh.group
+    );
+
+    this.isoCamera = new IsoCamera(sz, sz, aspect);
+  }
+
+  private populateWorldEntities(): void {
     this.townSystem.populateInitialTowns(
       this.terrainGrid,
       this.treeSystem,
@@ -278,32 +276,13 @@ export class GameSession {
       this.currentYear,
       (tx, ty) => this.townSystem.hasTownBuildingAt(tx, ty) || this.roadGrid.hasRoad(tx, ty)
     );
-    this.refreshNamesAndCatchments();
-
-    this.terrainMesh = new TerrainMesh(this.terrainGrid);
-    this.treeMesh = new TreeMesh(this.terrainGrid, this.treeSystem);
-    this.roadMesh.rebuild(this.terrainGrid, this.roadGrid, this.bridgeGrid);
-    this.industryMesh.rebuild(this.industrySystem);
-    this.townMesh.rebuild(this.townSystem);
-    this.treeMesh.rebuild(this.terrainGrid, this.treeSystem);
-
-    this.scene.add(
-      this.terrainMesh.group,
-      this.treeMesh.group,
-      this.railMesh.group,
-      this.roadMesh.group,
-      this.roadStopMesh.group,
-      this.roadVehicleMesh.group,
-      this.tunnelMesh.group,
-      this.stationMesh.group,
-      this.signalMesh.group,
-      this.industryMesh.group,
-      this.townMesh.group,
-      this.trainMesh.group,
-      this.crashMesh.group
+    this.depositSystem.populateDeposits(
+      this.terrainGrid,
+      this.mapSeed + 409,
+      this.isBlockedForWorldGrowth
     );
-
-    this.isoCamera = new IsoCamera(sz, sz, aspect);
+    this.townTreasury.syncTownFields(this.townSystem);
+    this.refreshNamesAndCatchments();
   }
 
   public readonly isExternalBuildingAt = (tx: number, ty: number): boolean => {
@@ -357,74 +336,24 @@ export class GameSession {
   }
 
   public refreshNamesAndCatchments(): void {
-    // 1. Update multimodal clusters and catchments first so linked stations share names
-    this.stationCargo.refreshCatchments(
-      this.stationGrid,
-      this.industrySystem,
-      this.townSystem,
-      this.roadStopGrid
-    );
+    refreshSessionNamesAndCatchments(this);
+  }
 
-    const industries = this.industrySystem.getAllIndustries();
-    for (const ind of industries) {
-      const def = getIndustryDef(ind.defId);
-      if (!def) continue;
-      this.industrySystem.setIndustryName(
-        ind.id,
-        formatIndustryName(
-          ind.tx,
-          ind.ty,
-          ind.width,
-          ind.height,
-          def,
-          this.townSystem,
-          namingFormatter
-        )
-      );
+  public donateToTown(townId: number, amount: number): boolean {
+    const town = this.townSystem.getTownById(townId);
+    if (!town || amount <= 0 || !this.finance.recordConstruction(amount)) {
+      return false;
     }
+    this.townTreasury.donateToTown(town, amount);
+    return true;
+  }
 
-    const usedStopNames = new Set<string>();
-    const clusterNames = new Map<number, string>();
-
-    for (const st of this.stationGrid.getAllStations()) {
-      const poolId = this.stationCargo.getCanonicalPoolId(st.id);
-      const existingClusterName = clusterNames.get(poolId);
-      if (existingClusterName) {
-        this.stationGrid.setStationName(st.id, existingClusterName);
-        continue;
-      }
-      const name = formatStationName(
-        st,
-        this.townSystem,
-        industries,
-        getIndustryDef,
-        usedStopNames,
-        namingFormatter
-      );
-      usedStopNames.add(name);
-      clusterNames.set(poolId, name);
-      this.stationGrid.setStationName(st.id, name);
-    }
-
-    for (const sp of this.roadStopGrid.getAllStops()) {
-      const poolId = this.stationCargo.getCanonicalPoolId(-sp.id);
-      const existingClusterName = clusterNames.get(poolId);
-      if (existingClusterName) {
-        this.roadStopGrid.setStopName(sp.id, existingClusterName);
-        continue;
-      }
-      const name = formatRoadStopName(
-        sp,
-        this.townSystem,
-        industries,
-        getIndustryDef,
-        usedStopNames,
-        namingFormatter
-      );
-      usedStopNames.add(name);
-      clusterNames.set(poolId, name);
-      this.roadStopGrid.setStopName(sp.id, name);
-    }
+  public subsidizeFactory(industryId: number): boolean {
+    const cost = ECONOMY.industryLifecycle.factorySubsidyCost;
+    if (!this.finance.canAfford(cost)) return false;
+    if (!this.industrySystem.grantFactorySubsidy(industryId)) return false;
+    this.finance.recordConstruction(cost);
+    return true;
   }
 
   public refreshSignals(): void {
@@ -477,10 +406,27 @@ export class GameSession {
   }
 
   public showRevenueToast(amount: number): void {
+    // Also share a small local prosperity bonus with the nearest town
+    if (this.selectedTown) {
+      this.townTreasury.donateToTown(
+        this.selectedTown,
+        Math.round(amount * ECONOMY.townTreasury.deliveryTaxShare * 0.25)
+      );
+    }
     this.revenueToastText = `💰 ${t('finance.deliveredToast', {
       amount: formatCurrency(amount)
     })}`;
     this.revenueToastTimer = 2.6;
+  }
+
+  public showInfoToast(message: string): void {
+    this.revenueToastText = message;
+    this.revenueToastTimer = 4.2;
+  }
+
+  public showAlertToast(message: string): void {
+    this.crashToastText = message;
+    this.crashToastTimer = 5.2;
   }
 
   public showCrashToast(nameA: string, nameB: string): void {
@@ -497,60 +443,7 @@ export class GameSession {
   }
 
   public advanceOneMonth(): void {
-    const townMonthlyUpkeep = Math.round(
-      this.townSystem.getTotalAnnualStructureUpkeep() / 12
-    );
-    const trainMonthlyUpkeep = this.trainSystem.consumeMonthlyRunningCosts();
-    const roadMonthlyUpkeep = this.roadVehicleSystem.consumeMonthlyRunningCosts();
-    this.finance.recordRunningCosts(
-      townMonthlyUpkeep + trainMonthlyUpkeep + roadMonthlyUpkeep
-    );
-    this.finance.tickMonthlyInterest();
-
-    this.currentMonth++;
-    if (this.currentMonth >= 12) {
-      this.currentMonth = 0;
-      this.currentYear++;
-      this.finance.onNewYear(this.currentYear);
-      this.trainSystem.onNewYear();
-      this.roadVehicleSystem.onNewYear();
-    }
-
-    this.industrySystem.tickMonthly();
-    const tickSeed = this.mapSeed + this.currentYear * 13 + this.currentMonth;
-
-    if (
-      this.townSystem.tickMonthly(
-        this.currentYear,
-        tickSeed,
-        this.terrainGrid,
-        this.treeSystem,
-        this.isBlockedForWorldGrowth,
-        this.roadGrid,
-        (tx, ty) => this.roadStopGrid.hasStopAt(tx, ty)
-      )
-    ) {
-      this.townMesh.rebuild(this.townSystem);
-      this.treeMesh.rebuild(this.terrainGrid, this.treeSystem);
-      this.roadMesh.rebuild(this.terrainGrid, this.roadGrid, this.bridgeGrid);
-    }
-
-    this.stationCargo.tickMonthly(
-      this.stationGrid,
-      this.industrySystem,
-      this.townSystem,
-      this.roadStopGrid
-    );
-
-    if (
-      this.treeSystem.tickMonthlyGrowth(
-        this.terrainGrid,
-        tickSeed,
-        this.isBlockedForWorldGrowth
-      )
-    ) {
-      this.treeMesh.rebuild(this.terrainGrid, this.treeSystem);
-    }
+    runMonthlySessionTick(this);
   }
 
   public rebuildMap(newSeed: number, onBeforeHud: () => void): void {
@@ -559,8 +452,10 @@ export class GameSession {
     this.currentSize = MAP_SIZES[this.mapSizeIndex];
     this.currentYear = 1930;
     this.currentMonth = 4;
+    this.elapsedMonths = 0;
     this.monthTimer = 0;
     this.finance.reset(this.currentYear);
+    this.townTreasury.clear();
     this.revenueToastText = null;
     this.revenueToastTimer = 0;
     this.crashToastText = null;
@@ -584,24 +479,10 @@ export class GameSession {
     this.signalGrid = new SignalGrid(sz, sz);
     this.townSystem = new TownSystem(sz, sz);
     this.industrySystem = new IndustrySystem(sz, sz);
+    this.depositSystem = new ResourceDepositSystem(sz, sz);
     this.stationCargo.clear();
 
-    this.townSystem.populateInitialTowns(
-      this.terrainGrid,
-      this.treeSystem,
-      this.mapSeed,
-      this.currentYear,
-      undefined,
-      this.roadGrid
-    );
-    this.industrySystem.populateInitialIndustries(
-      this.terrainGrid,
-      this.treeSystem,
-      this.mapSeed,
-      this.currentYear,
-      (tx, ty) => this.townSystem.hasTownBuildingAt(tx, ty) || this.roadGrid.hasRoad(tx, ty)
-    );
-    this.refreshNamesAndCatchments();
+    this.populateWorldEntities();
 
     this.trainSystem.clear();
     this.roadVehicleSystem.clear();
@@ -612,6 +493,7 @@ export class GameSession {
     this.terrainMesh = new TerrainMesh(this.terrainGrid);
     this.terrainMesh.setGridVisible(keepGridVisible);
     this.treeMesh = new TreeMesh(this.terrainGrid, this.treeSystem);
+    this.depositMesh.rebuild(this.terrainGrid, this.depositSystem);
     this.railMesh.rebuild(this.terrainGrid, this.railGrid, this.bridgeGrid);
     this.roadMesh.rebuild(this.terrainGrid, this.roadGrid, this.bridgeGrid);
     this.roadStopMesh.rebuild(this.roadStopGrid);
