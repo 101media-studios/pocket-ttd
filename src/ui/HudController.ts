@@ -123,6 +123,13 @@ export class HudController {
     ) {
       s.roadMenuOpen = false;
     }
+    if (
+      s.toolMode !== 'dock' &&
+      s.toolMode !== 'ship_depot' &&
+      s.toolMode !== 'buoy'
+    ) {
+      s.waterMenuOpen = false;
+    }
     if (s.toolMode !== 'power_line' && s.toolMode !== 'substation') {
       s.powerMenuOpen = false;
     }
@@ -167,6 +174,7 @@ export class HudController {
       stationLength: s.stationLength,
       railMenuOpen: s.railMenuOpen,
       roadMenuOpen: s.roadMenuOpen,
+      waterMenuOpen: s.waterMenuOpen,
       powerMenuOpen: s.powerMenuOpen,
       townMenuOpen: s.townMenuOpen,
       activeTownStructId: s.activeTownStructId,
@@ -177,6 +185,7 @@ export class HudController {
       railGrid: s.railGrid,
       roadGrid: s.roadGrid,
       roadStopGrid: s.roadStopGrid,
+      waterGrid: s.waterGrid,
       powerGrid: s.powerGrid,
       tunnelGrid: s.tunnelGrid,
       stationGrid: s.stationGrid,
@@ -226,11 +235,15 @@ export class HudController {
       pendingRoadDepotValid: s.pendingRoadDepotValid,
       pendingRoadStopValid: s.pendingRoadStopValid,
       pendingSubstationValid: s.pendingSubstationValid,
+      pendingDockPlan: s.pendingDockPlan,
+      pendingShipDepotValid: s.pendingShipDepotValid,
+      pendingBuoyValid: s.pendingBuoyValid,
       pendingSignalPlan: s.pendingSignalPlan,
       pendingTunnelPlan: s.pendingTunnelPlan,
       pendingCrossingLight: s.pendingCrossingLight,
       pendingTownStructPlan: s.pendingTownStructPlan,
       pendingAreaDemolish: s.pendingAreaDemolish,
+      pendingWaterDemolish: s.pendingWaterDemolish,
       pendingDemolish: s.pendingDemolish,
       pendingSignalDemolish: s.pendingSignalDemolish,
       pendingTunnelDemolish: s.pendingTunnelDemolish,
@@ -509,6 +522,7 @@ export class HudController {
         s.activeTownStructId = structId;
         s.railMenuOpen = false;
         s.roadMenuOpen = false;
+        s.waterMenuOpen = false;
         s.powerMenuOpen = false;
         s.townMenuOpen = true;
         s.toolMode = 'town_build';
