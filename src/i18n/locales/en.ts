@@ -167,7 +167,9 @@ export const en = {
     developReady: 'Wealthy nearby towns can develop a {industry} here.',
     developFutureIndustry: '{industry} technology unlocks in {year}.',
     developFutureTech: 'Extraction industry unlocks around {year}.',
-    toastDiscovered: 'Geological survey ({year}): {resource} discovered!'
+    toastDiscovered: 'Geological survey ({year}): {resource} discovered!',
+    offshoreOil: 'Offshore Oil Field', 
+    whalePod: 'Whale Migration Grounds'
   },
   vehicles: {
     steamPioneer: 'K3 Pioneer Steam',
@@ -212,7 +214,12 @@ export const en = {
     toastFactoryWarn: '{name} warns: closing in {months} mo without deliveries!',
     toastFactoryClosed: '{name} closed due to inactivity!',
     transportGraceActive: 'Closure paused for {months} mo (transport built nearby)',
-  },
+    coastalFishery: 'Coastal Fishing Grounds',
+    tunaGrounds: 'Deep-Sea Tuna Shoal',
+    whaleGrounds: 'Whaling Grounds',
+    oilRig: 'Offshore Oil Rig',
+    oilRefinery: 'Oil Refinery',
+    },
   stations: {
     waiting: 'Waiting Cargo',
     noWaiting: 'No cargo waiting yet. Cargo arrives monthly from nearby towns and industries.',
