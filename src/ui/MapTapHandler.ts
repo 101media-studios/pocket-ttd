@@ -14,6 +14,7 @@ import { planDemolishTile } from '../core/world/DemolishSystem';
 import type { HudController } from './HudController';
 
 function clearSingleDemolishTargets(s: GameSession): void {
+  s.pendingWaterDemolish = null;
   s.pendingTunnelDemolish = null;
   s.pendingSignalDemolish = null;
   s.pendingSubstationDemolish = null;
@@ -59,6 +60,9 @@ export function handleMapTap(
     s.toolMode === 'depot' ||
     s.toolMode === 'road_depot' ||
     s.toolMode === 'road_stop' ||
+    s.toolMode === 'dock' ||
+    s.toolMode === 'ship_depot' ||
+    s.toolMode === 'buoy' ||
     s.toolMode === 'substation' ||
     s.toolMode === 'tunnel' ||
     s.toolMode === 'road_tunnel' ||
@@ -74,7 +78,6 @@ export function handleMapTap(
   if (s.toolMode === 'demolish') {
     if (!s.terrainGrid.isValidTile(tx, ty)) return;
 
-    // Second tap on a different tile expands into a rectangular area demolish plan
     if (
       s.demolishStartTile &&
       !s.pendingAreaDemolish &&
@@ -99,19 +102,45 @@ export function handleMapTap(
       return;
     }
 
-    // First tap (or resetting after an area preview): select single tile & set anchor
     s.demolishStartTile = { tx, ty };
     s.pendingAreaDemolish = null;
     clearSingleDemolishTargets(s);
     s.terrainMesh.highlightTile(tx, ty);
 
+    const existingDock = s.waterGrid.getDockAt(tx, ty);
+    const existingShipDepot = s.waterGrid.getShipDepotAt(tx, ty);
+    const existingBuoy = s.waterGrid.getBuoyAt(tx, ty);
     const existingPortal = s.tunnelGrid.getPortalAt(tx, ty);
     const existingSignal = s.signalGrid.getSignalAt(tx, ty);
     const existingSubstation = s.powerGrid.getSubstationAt(tx, ty);
     const existingRoadStop = s.roadStopGrid.getStopAt(tx, ty);
     const existingRoadDepot = s.roadDepotGrid.getDepotAt(tx, ty);
 
-    if (existingPortal) {
+    if (existingDock) {
+      s.pendingWaterDemolish = {
+        kind: 'dock',
+        id: existingDock.id,
+        tx: existingDock.shoreX,
+        ty: existingDock.shoreY,
+        label: existingDock.name
+      };
+    } else if (existingShipDepot) {
+      s.pendingWaterDemolish = {
+        kind: 'ship_depot',
+        id: existingShipDepot.id,
+        tx,
+        ty,
+        label: `#${existingShipDepot.id}`
+      };
+    } else if (existingBuoy) {
+      s.pendingWaterDemolish = {
+        kind: 'buoy',
+        id: existingBuoy.id,
+        tx,
+        ty,
+        label: existingBuoy.name
+      };
+    } else if (existingPortal) {
       s.pendingTunnelDemolish = existingPortal.tunnel;
     } else if (existingSignal) {
       s.pendingSignalDemolish = existingSignal;
@@ -254,7 +283,8 @@ export function handleMapTap(
           s.isExternalBuildingAt(bx, by) ||
           s.stationGrid.hasStructureAt(bx, by) ||
           s.roadDepotGrid.hasDepotAt(bx, by) ||
-          s.roadStopGrid.getStopAt(bx, by)?.kind === 'freight_bay',
+          s.roadStopGrid.getStopAt(bx, by)?.kind === 'freight_bay' ||
+          s.waterGrid.hasStructureAt(bx, by),
         (cx, cy) => s.railGrid.hasTrack(cx, cy) || s.roadGrid.hasRoad(cx, cy)
       );
       s.powerMesh.setGhostLinePlan(
@@ -377,6 +407,7 @@ export function handleMapTap(
     s.selectedDeposit = null;
     s.fleetModalOpen = false;
     s.financeModalOpen = false;
+    s.notificationsModalOpen = false;
     s.lastStationWaiting = -1;
   }
 
