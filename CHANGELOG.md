@@ -3,6 +3,18 @@
 Kaikki **Pocket Transport Tycoon (`PocketTTD`)** -pelin merkittävät muutokset kirjataan tähän tiedostoon.
 Versiointi noudattaa [Semantic Versioning](https://semver.org/) -mallia (`PÄÄ.OMINAISUUS.KORJAUS`).
 
+## [0.4.0] - 2027-01-01
+
+### Lisätty
+- **Kaivosten rajalliset varannot ja ehtyminen (`IndustryLifecycle.ts`):** Kaivoksilla on nyt keskitetysti säädettävä perusvaranto (`ECONOMY.industryLifecycle.baseMineReserveUnits`) ja esiintymäkohtaiset kertoimet (`depositMultipliers`). Varantojen huvetessa kaivos varoittaa, hiipuu ja lopulta sulkeutuu vapauttaen tontin.
+- **Toimettomien tehtaiden varoitukset, subventio ja sulkeminen:** Käyttämättömät jalostamot varoittavat sulkemisesta säädettävän kuukausirajan jälkeen ja sulkeutuvat ilman kuljetuksia tai pelaajan maksamaa ylläpitotukea.
+- **Maaperän luonnonvaraesiintymät (`deposits.ts`, `ResourceDepositSystem.ts`, `DepositMesh.ts`):** Kartalle generoidaan maastoon mukautuvia malmi- ja öljyesiintymiä (hiili, rauta, öljy, hopea, kulta) low-poly-karttamerkeillä.
+- **Kaupunkien kassa, lahjoitukset ja omat laitosinvestoinnit (`TownTreasurySystem.ts`):** Kaupungit kerryttävät vaurautta ja ottavat vastaan pelaajan lahjoituksia. Kassan ylittäessä rajan kaupunki perustaa lähiesiintymään uuden kaivoksen tai rakentaa uuden jalostamon.
+
+### Pilkottu pienempiin moduuleihin
+- `GameSession.ts` jaettu kolmeen osaan (`GameSession.ts`, `SessionNaming.ts`, `MonthlyTickRunner.ts`).
+- `ModalWiring.ts` jaettu kahteen osaan (`ModalWiring.ts`, `VehicleModalWiring.ts`).
+
 ## [0.3.1] - 2027-01-01
 
 ### Korjattu ja parannettu
