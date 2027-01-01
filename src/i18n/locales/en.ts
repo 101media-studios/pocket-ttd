@@ -30,7 +30,8 @@ export const en = {
     tileInfo: 'Tile ({x}, {y}) · Elev {h}',
     blockedBuilding: 'Blocked by building',
     blockedTrack: 'Track, road or bridge in the way',
-    blockedRail: 'Must cross straight flat track at 90°'
+    blockedRail: 'Must cross straight flat track at 90°',
+    blockedRoad: 'Cannot build rail along a road (cross perpendicularly)',
   },
   tools: {
     inspect: 'Inspect',
@@ -60,7 +61,8 @@ export const en = {
     crashToast: 'Crossing crash! Vehicle {v} hit by Train {t}!',
     placeOnStraightRoad: 'Place on a straight road tile',
     busStopShort: 'Bus',
-    cargoStopShort: 'Cargo'
+    cargoStopShort: 'Cargo',
+    depotHasVehicles: 'Sell or launch {count} parked vehicle(s) first',
   },
   roadDepot: {
     title: 'Road Depot',
