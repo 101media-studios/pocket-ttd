@@ -77,6 +77,14 @@ export const en = {
     tabBuses: 'Buses',
     tabTrucks: 'Trucks',
   },
+  notifications: {
+  title: 'Notifications',
+  empty: 'No alerts yet.',
+  markAllRead: 'Mark all read',
+  clearAll: 'Clear',
+  criticalTag: 'Alert',
+  infoTag: 'Update'
+},
   tunnels: {
     needSlope: 'Tap a straight hillside slope to bore a tunnel',
     noExit: 'No matching opposite slope on the other side of the hill',
