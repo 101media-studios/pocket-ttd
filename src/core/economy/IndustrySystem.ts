@@ -11,7 +11,7 @@ import {
   type IndustryDef
 } from '../../data/industries';
 import { getMapScaleBalance, WORLD_GEN } from '../../data/worldGen';
-import { TerrainGrid } from '../world/TerrainGrid';
+import { TerrainGrid, WATER_LEVEL } from '../world/TerrainGrid';
 import { TreeSystem } from '../world/TreeSystem';
 import {
   resolveInitialMineReserves,
@@ -35,7 +35,7 @@ export interface IndustryInstance {
   producedThisMonth: Partial<Record<CargoId, number>>;
   storedOutput: Partial<Record<CargoId, number>>;
   storedInput: Partial<Record<CargoId, number>>;
-  /** Natural deposit type for mines (null for renewable/processing industries) */
+  /** Natural deposit type for finite reserves (mines, whale pods, offshore oil) */
   depositKind: DepositKind | null;
   maxReserves: number | null;
   remainingReserves: number | null;
@@ -45,13 +45,9 @@ export interface IndustryInstance {
   receivedInputThisMonth: boolean;
   closureWarned: boolean;
   subsidyMonthsRemaining: number;
-  /** Months of closure-timer pause granted by nearby transport construction */
   transportGraceMonthsRemaining: number;
-  /** Consecutive months the owner Town Council has cross-subsidized this idle factory */
   councilSupportMonths: number;
-  /** True when supplied with electricity from a connected substation */
   powered?: boolean;
-  /** True while closed and awaiting footprint removal */
   closed: boolean;
   closedMonthsRemaining: number;
 }
@@ -104,6 +100,17 @@ export class IndustrySystem {
     return Array.from(this.industries.values());
   }
 
+  /** Returns active offshore marine extraction sites (fishing grounds, whale pods, oil rigs) */
+  public getMarineIndustries(): IndustryInstance[] {
+    const out: IndustryInstance[] = [];
+    for (const ind of this.industries.values()) {
+      if (ind.closed) continue;
+      const def = getIndustryDef(ind.defId);
+      if (def?.placementOnWater) out.push(ind);
+    }
+    return out;
+  }
+
   public getActiveIndustryCount(): number {
     let count = 0;
     for (const ind of this.industries.values()) {
@@ -126,6 +133,7 @@ export class IndustrySystem {
     const scale = getSpacingScale(this.width, this.height) * relaxFactor;
     const cx = startX + def.width * 0.5;
     const cy = startY + def.height * 0.5;
+    const marineEase = def.placementOnWater ? 0.72 : 1.0;
 
     for (const other of this.industries.values()) {
       const ox = other.tx + other.width * 0.5;
@@ -134,7 +142,9 @@ export class IndustrySystem {
       const minDist =
         (other.defId === def.id
           ? INDUSTRY_SPACING.minSameIndustryDist
-          : INDUSTRY_SPACING.minIndustryDist) * scale;
+          : INDUSTRY_SPACING.minIndustryDist) *
+        scale *
+        marineEase;
 
       if (dist < minDist) {
         return false;
@@ -153,12 +163,49 @@ export class IndustrySystem {
     relaxFactor = 1.0
   ): boolean {
     if (!terrain.isValidTile(startX, startY)) return false;
-    const baseElev = terrain.getTileMinHeight(startX, startY);
-    if (baseElev < def.minElevation || baseElev > def.maxElevation) return false;
 
     if (!this.hasIndustrySpacing(def, startX, startY, relaxFactor)) {
       return false;
     }
+
+    if (def.placementOnWater) {
+      const clearance = Math.max(1, def.minShoreClearance ?? 1);
+      for (let dy = -clearance; dy < def.height + clearance; dy++) {
+        for (let dx = -clearance; dx < def.width + clearance; dx++) {
+          const tx = startX + dx;
+          const ty = startY + dy;
+          if (!terrain.isValidTile(tx, ty)) return false;
+          if (!terrain.isWaterTile(tx, ty)) return false;
+          if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1 && this.hasIndustryAt(tx, ty)) {
+            return false;
+          }
+          if (dx >= 0 && dx < def.width && dy >= 0 && dy < def.height) {
+            if (isBlockedTile?.(tx, ty)) return false;
+          }
+        }
+      }
+
+      if (def.maxShoreDistance !== undefined) {
+        const r = def.maxShoreDistance;
+        let foundShore = false;
+        for (let dy = -r; dy <= def.height + r && !foundShore; dy++) {
+          for (let dx = -r; dx <= def.width + r; dx++) {
+            const tx = startX + dx;
+            const ty = startY + dy;
+            if (terrain.isValidTile(tx, ty) && !terrain.isWaterTile(tx, ty)) {
+              foundShore = true;
+              break;
+            }
+          }
+        }
+        if (!foundShore) return false;
+      }
+
+      return true;
+    }
+
+    const baseElev = terrain.getTileMinHeight(startX, startY);
+    if (baseElev < def.minElevation || baseElev > def.maxElevation) return false;
 
     for (let dy = -1; dy <= def.height; dy++) {
       for (let dx = -1; dx <= def.width; dx++) {
@@ -201,7 +248,9 @@ export class IndustrySystem {
     options?: PlaceIndustryOptions
   ): IndustryInstance {
     const id = this.nextId++;
-    const elevation = terrain.getTileMinHeight(startX, startY);
+    const elevation = def.placementOnWater
+      ? WATER_LEVEL
+      : terrain.getTileMinHeight(startX, startY);
     const econ = getIndustryEconomy(def.id);
 
     const inferredDeposit: DepositKind | null =
@@ -209,7 +258,11 @@ export class IndustrySystem {
         ? options.depositKind
         : def.id === 'coal_mine'
           ? 'coal'
-          : null;
+          : def.id === 'whale_grounds'
+            ? 'whale_pod'
+            : def.id === 'oil_rig'
+              ? 'offshore_oil'
+              : null;
 
     const initialReserves = resolveInitialMineReserves(
       def,
@@ -261,11 +314,52 @@ export class IndustrySystem {
         const tx = startX + dx;
         const ty = startY + dy;
         this.tileToIndustry[ty * this.width + tx] = id;
-        trees.clearTile(tx, ty);
+        if (!def.placementOnWater) {
+          trees.clearTile(tx, ty);
+        }
       }
     }
 
     return instance;
+  }
+
+  /** Spawns a single industry of `defId` at a valid random map tile (used for 1950+ oil unlock & fishery migration) */
+  public spawnRandomIndustryOfDef(
+    defId: string,
+    terrain: TerrainGrid,
+    trees: TreeSystem,
+    seed: number,
+    isBlockedTile?: (tx: number, ty: number) => boolean,
+    isTownBuildingAt?: (tx: number, ty: number) => boolean
+  ): IndustryInstance | null {
+    const def = getIndustryDef(defId);
+    if (!def) return null;
+    const cfg = WORLD_GEN.industries;
+
+    let step = 1;
+    for (const relax of [0.9, 0.65, 0.45]) {
+      for (let attempt = 0; attempt < cfg.maxPlacementAttempts; attempt++) {
+        const spanX = Math.max(1, this.width - def.width - cfg.borderMargin * 2);
+        const spanY = Math.max(1, this.height - def.height - cfg.borderMargin * 2);
+        const tx = cfg.borderMargin + Math.floor(hashRand(seed, step++) * spanX);
+        const ty = cfg.borderMargin + Math.floor(hashRand(seed, step++) * spanY);
+
+        if (
+          this.canPlaceIndustry(
+            def,
+            tx,
+            ty,
+            terrain,
+            isBlockedTile,
+            isTownBuildingAt,
+            relax
+          )
+        ) {
+          return this.placeIndustry(def, tx, ty, terrain, trees, { seed: seed + step });
+        }
+      }
+    }
+    return null;
   }
 
   public removeIndustry(id: number): boolean {
@@ -297,10 +391,6 @@ export class IndustrySystem {
     return true;
   }
 
-  /**
-   * Pauses/resets idle closure timers for any processing factory near a newly built
-   * station, road stop, or depot so the player has time to set up routes.
-   */
   public notifyTransportBuiltNear(
     tx: number,
     ty: number,
@@ -352,8 +442,12 @@ export class IndustrySystem {
     let step = 1;
     for (let round = 0; round < copiesPerType; round++) {
       for (const def of available) {
+        // Whale pods are rarer than coastal fish & tuna (at most ceil(copies/2))
+        if (def.id === 'whale_grounds' && round >= Math.max(1, Math.ceil(copiesPerType * 0.5))) {
+          continue;
+        }
         let placed = false;
-        for (const relax of [1.0, 0.82]) {
+        for (const relax of [1.0, 0.78, 0.55]) {
           if (placed) break;
           for (let attempt = 0; attempt < cfg.maxPlacementAttempts; attempt++) {
             const spanX = Math.max(1, this.width - def.width - cfg.borderMargin * 2);
