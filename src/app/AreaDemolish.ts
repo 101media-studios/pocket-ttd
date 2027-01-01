@@ -239,6 +239,12 @@ export function commitAreaDemolish(s: GameSession, plan: AreaDemolishPlan): bool
     return false;
   }
 
+  s.spawnCostPopup(
+    (plan.minX + plan.maxX) * 0.5,
+    (plan.minY + plan.maxY) * 0.5,
+    plan.totalCost
+  );
+
   let needsCatchmentRefresh = false;
   let needsTownRebuild = false;
 
