@@ -5,6 +5,7 @@ import type { CouncilEvent } from '../core/economy/TownCouncil';
 import { stepPowerMonthly } from '../core/power/PowerSimulation';
 import { t } from '../i18n';
 import type { GameSession } from './GameSession';
+import { MARINE_SITE_REF_OFFSET } from '../core/economy/TerminalRegistry';
 
 export function runMonthlySessionTick(s: GameSession): void {
   const townMonthlyUpkeep = Math.round(
@@ -61,6 +62,41 @@ export function runMonthlySessionTick(s: GameSession): void {
       s.currentYear,
       s.isBlockedForWorldGrowth
     );
+    if (s.currentYear === 1950) {
+  const rig = s.industrySystem.spawnRandomIndustryOfDef(
+    'oil_rig',
+    s.terrainGrid,
+    s.treeSystem,
+    s.mapSeed + 1950,
+    s.isBlockedForWorldGrowth
+  );
+  const ref = s.industrySystem.spawnRandomIndustryOfDef(
+    'oil_refinery',
+    s.terrainGrid,
+    s.treeSystem,
+    s.mapSeed + 1951,
+    s.isBlockedForWorldGrowth,
+    (tx, ty) => s.townSystem.hasTownBuildingAt(tx, ty)
+  );
+  if (rig || ref) depositsRevealed = true;
+}
+// Respawn a fresh whale pod occasionally if all pods were harvested
+if (
+  s.currentYear % 4 === 0 &&
+  !s.industrySystem.getAllIndustries().some((i) => i.defId === 'whale_grounds' && !i.closed)
+) {
+  if (
+    s.industrySystem.spawnRandomIndustryOfDef(
+      'whale_grounds',
+      s.terrainGrid,
+      s.treeSystem,
+      s.mapSeed + s.currentYear * 17,
+      s.isBlockedForWorldGrowth
+    )
+  ) {
+    depositsRevealed = true;
+  }
+}
     if (discoveredKinds.length > 0) {
       depositsRevealed = true;
       const firstDef = getDepositDef(discoveredKinds[0]);
@@ -82,6 +118,7 @@ export function runMonthlySessionTick(s: GameSession): void {
 
   for (const removedId of lifecycle.removedIndustryIds) {
     s.depositSystem.markIndustryClosed(removedId);
+    s.shipSystem.onWaterStopRemoved(MARINE_SITE_REF_OFFSET + removedId);
     if (s.selectedIndustry?.id === removedId) {
       s.selectedIndustry = null;
     }
