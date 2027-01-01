@@ -73,6 +73,41 @@ export function buildHudBadgeState(c: HudRenderContext): HudBadgeState {
       badgeClass = 'tile-badge cost';
       badgeText = `🏭 ${t('tools.depot')} (${c.depotDir}) · ${formatCurrency(ECONOMY.rail.depot)}`;
     }
+  } else if (c.toolMode === 'substation' && c.pendingBuildTile) {
+    showConfirmBar = true;
+    if (!c.pendingSubstationValid) {
+      badgeClass = 'tile-badge error';
+      badgeText = t('hud.blockedFlat');
+    } else if (!c.finance.canAfford(ECONOMY.power.substation)) {
+      badgeClass = 'tile-badge error';
+      badgeText = `${formatCurrency(ECONOMY.power.substation)} · ${t('hud.notEnoughCash')}`;
+    } else {
+      canConfirm = true;
+      badgeClass = 'tile-badge cost';
+      badgeText = `🔌 ${t('power.substationTool')} · ${formatCurrency(ECONOMY.power.substation)}`;
+    }
+  } else if (c.toolMode === 'power_line') {
+    if (c.pendingPowerPlan) {
+      showConfirmBar = true;
+      if (!c.pendingPowerPlan.valid) {
+        badgeClass = 'tile-badge error';
+        const key =
+          c.pendingPowerPlan.reason === 'water_too_wide'
+            ? 'power.waterTooWide'
+            : 'hud.blockedBuilding';
+        badgeText = t(key);
+      } else if (!c.finance.canAfford(c.pendingPowerPlan.totalCost)) {
+        badgeClass = 'tile-badge error';
+        badgeText = `${formatCurrency(c.pendingPowerPlan.totalCost)} · ${t('hud.notEnoughCash')}`;
+      } else {
+        canConfirm = true;
+        badgeClass = 'tile-badge cost';
+        badgeText = `⚡ ${t('power.lineTool')} (${c.pendingPowerPlan.tiles.length}) · ${formatCurrency(c.pendingPowerPlan.totalCost)}`;
+      }
+    } else if (c.powerStartTile) {
+      badgeClass = 'tile-badge cost';
+      badgeText = t('power.selectEndTile');
+    }
   } else if (c.toolMode === 'road_depot' && c.pendingBuildTile) {
     showConfirmBar = true;
     if (!c.pendingRoadDepotValid) {
@@ -221,6 +256,30 @@ export function buildHudBadgeState(c: HudRenderContext): HudBadgeState {
       badgeClass = 'tile-badge cost';
       badgeText = `💣 ${t('signals.demolishSignal')} · ${formatCurrency(ECONOMY.demolish.signal)}`;
     }
+  } else if (c.toolMode === 'demolish' && c.pendingSubstationDemolish) {
+    showConfirmBar = true;
+    confirmLabel = `💣 ${t('hud.demolish')}`;
+    const cost = ECONOMY.demolish.substation;
+    if (!c.finance.canAfford(cost)) {
+      badgeClass = 'tile-badge error';
+      badgeText = `${formatCurrency(cost)} · ${t('hud.notEnoughCash')}`;
+    } else {
+      canConfirm = true;
+      badgeClass = 'tile-badge cost';
+      badgeText = `💣 ${t('power.substationTool')} · ${formatCurrency(cost)}`;
+    }
+  } else if (c.toolMode === 'demolish' && c.pendingPowerLineDemolish) {
+    showConfirmBar = true;
+    confirmLabel = `💣 ${t('hud.demolish')}`;
+    const cost = ECONOMY.demolish.powerLineTile;
+    if (!c.finance.canAfford(cost)) {
+      badgeClass = 'tile-badge error';
+      badgeText = `${formatCurrency(cost)} · ${t('hud.notEnoughCash')}`;
+    } else {
+      canConfirm = true;
+      badgeClass = 'tile-badge cost';
+      badgeText = `💣 ${t('power.lineTool')} · ${formatCurrency(cost)}`;
+    }
   } else if (c.toolMode === 'demolish' && c.pendingRoadStopDemolish) {
     showConfirmBar = true;
     confirmLabel = `💣 ${t('hud.demolish')}`;
@@ -368,6 +427,7 @@ export function buildHudBadgeState(c: HudRenderContext): HudBadgeState {
     !c.selectedRoadStop &&
     !c.selectedTown &&
     !c.selectedDeposit &&
+    !c.selectedSubstation &&
     c.selectedTile &&
     c.terrainGrid.isValidTile(c.selectedTile.tx, c.selectedTile.ty)
   ) {
@@ -376,6 +436,7 @@ export function buildHudBadgeState(c: HudRenderContext): HudBadgeState {
     const inspectedSignal = c.signalGrid.getSignalAt(tx, ty);
     const inspectedStop = c.roadStopGrid.getStopAt(tx, ty);
     const inspectedDeposit = c.depositSystem?.getDepositAt(tx, ty, true);
+    const inspectedPowerLine = c.powerGrid?.hasLine(tx, ty) ?? false;
 
     if (inspectedPortal) {
       const len = c.tunnelGrid.getSpanLength(inspectedPortal.tunnel);
@@ -419,6 +480,13 @@ export function buildHudBadgeState(c: HudRenderContext): HudBadgeState {
       const est = getEstimatedDepositReserves(inspectedDeposit.kind);
       badgeClass = 'tile-badge';
       badgeText = `${depDef.icon} ${t(depDef.nameKey)} · ~${est.typical} t`;
+    } else if (inspectedPowerLine) {
+      badgeClass = 'tile-badge';
+      badgeText = `⚡ ${t('power.lineTool')} · ${t('hud.tileInfo', {
+        x: tx,
+        y: ty,
+        h: c.terrainGrid.getTileMinHeight(tx, ty)
+      })}`;
     } else {
       const elev = c.terrainGrid.getTileMinHeight(tx, ty);
       const kind = c.terrainGrid.isWaterTile(tx, ty)
