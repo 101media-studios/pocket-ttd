@@ -153,7 +153,15 @@ export const ECONOMY = {
     road_bus_1930: { cost: 420, runningCostPerYear: 60 },
     road_timber_1930: { cost: 480, runningCostPerYear: 68 },
     road_coal_1930: { cost: 500, runningCostPerYear: 72 },
-    road_goods_1930: { cost: 490, runningCostPerYear: 70 }
+    road_goods_1930: { cost: 490, runningCostPerYear: 70 },
+    ship_ferry_1930: { cost: 1650, runningCostPerYear: 210 },
+    ship_barge_timber_1930: { cost: 1550, runningCostPerYear: 195 },
+    ship_barge_coal_1930: { cost: 1600, runningCostPerYear: 200 },
+    ship_freighter_goods_1930: { cost: 1720, runningCostPerYear: 215 },
+    ship_trawler_coastal_1930: { cost: 1180, runningCostPerYear: 150 },
+    ship_whaler_1935: { cost: 2650, runningCostPerYear: 340 },
+    ship_trawler_ocean_1938: { cost: 1980, runningCostPerYear: 250 },
+    ship_tanker_oil_1950: { cost: 2900, runningCostPerYear: 370 }
   } satisfies Record<string, VehiclePriceSpec>,
 
   /** Train slope physics, cargo mass, stall thresholds & dynamic running costs */
@@ -174,14 +182,29 @@ export const ECONOMY = {
     costMultiplierStalled: 1.1,
     pathfinderUphillPenalty: 0.65
   },
-
+  / Ship weight-to-power propulsion curve & overload fuel penalty /
+  shipOperation: {
+  /* Required horsepower per metric ton (hull + cargo) to cruise at 100% maxSpeed */
+  powerPerTonIdeal: 2.4,
+  /* Minimum speed ratio when severely overloaded with heavy catch/cargo */
+  minOverloadSpeedRatio: 0.34,
+  accelRate: 0.9,
+  costMultiplierCruising: 1.0,
+  costMultiplierIdle: 0.35,
+  /* Extra running cost factor at maximum overload */
+  costMultiplierOverloaded: 1.65
+  },
   /** Cargo delivery payout & weight balance parameters */
   cargos: {
     timber: { baseRate: 14, graceDays: 14, decayPerDay: 0.008, weightTonsPerUnit: 1.3 },
     coal: { baseRate: 16, graceDays: 16, decayPerDay: 0.007, weightTonsPerUnit: 1.45 },
     passengers: { baseRate: 12, graceDays: 6, decayPerDay: 0.022, weightTonsPerUnit: 0.25 },
     mail: { baseRate: 15, graceDays: 7, decayPerDay: 0.02, weightTonsPerUnit: 0.4 },
-    goods: { baseRate: 18, graceDays: 10, decayPerDay: 0.014, weightTonsPerUnit: 0.9 }
+    goods: { baseRate: 18, graceDays: 10, decayPerDay: 0.014, weightTonsPerUnit: 0.9 },
+    fish: { baseRate: 17, graceDays: 8, decayPerDay: 0.018, weightTonsPerUnit: 0.8 },
+    tuna: { baseRate: 30, graceDays: 9, decayPerDay: 0.016, weightTonsPerUnit: 2.2 },
+    whale: { baseRate: 56, graceDays: 12, decayPerDay: 0.012, weightTonsPerUnit: 5.5 },
+    crude_oil: { baseRate: 22, graceDays: 18, decayPerDay: 0.006, weightTonsPerUnit: 1.8 }
   } satisfies Record<CargoId, CargoEconomySpec>,
 
   /** Modular industry production & funding balance keyed by IndustryDef.id */
