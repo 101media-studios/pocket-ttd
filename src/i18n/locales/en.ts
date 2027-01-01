@@ -112,6 +112,13 @@ export const en = {
     mail: 'Mail',
     goods: 'Goods'
   },
+  deposits: {
+    coal: 'Coal Seam',
+    ironOre: 'Iron Ore Vein',
+    crudeOil: 'Oil Field',
+    silver: 'Silver Vein',
+    gold: 'Gold Vein'
+  },
   vehicles: {
     steamPioneer: 'K3 Pioneer Steam',
     steamHeavy: 'Hr1 Heavy Steam',
@@ -135,7 +142,17 @@ export const en = {
     production: 'Output & Storage',
     none: 'None',
     monthlyOutput: '{n} / month',
-    powerSinkHint: 'Consumes delivered coal to power regional growth.'
+    powerSinkHint: 'Consumes delivered coal to power regional growth.',
+    reservesLabel: 'Mineral Reserves',
+    reservesRemaining: '{rem} / {max} t left',
+    statusClosed: 'Closed — site being cleared',
+    closingWarning: 'Idle! Closes in {months} mo',
+    subsidyHint: 'Fund +{months} mo emergency subsidy',
+    subsidyActive: 'Town subsidy active ({months} mo left)',
+    toastMineLow: '{name} reserves running low!',
+    toastMineDepleted: '{name} has been exhausted and closed!',
+    toastFactoryWarn: '{name} warns: closing in {months} mo without deliveries!',
+    toastFactoryClosed: '{name} closed due to inactivity!'
   },
   stations: {
     waiting: 'Waiting Cargo',
@@ -155,7 +172,11 @@ export const en = {
     archetypeMountain: 'Mountain Town',
     archetypeIndustrial: 'Industrial City',
     archetypeMarket: 'Market City',
-    archetypeWoodland: 'Woodland Village'
+    archetypeWoodland: 'Woodland Village',
+    treasuryLabel: 'Town Treasury & Industry Growth',
+    treasuryBalance: 'Treasury: {amount} / {goal}',
+    donateBtn: 'Donate +{amount}',
+    toastInvestedIndustry: '{town} funded a new {industry}!'
   },
   depot: {
     title: 'Train Depot',
