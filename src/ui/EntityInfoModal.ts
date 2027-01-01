@@ -6,7 +6,6 @@ import {
   getEstimatedDepositReserves,
   getTownStructureEconomy
 } from '../data/economy';
-import type { ResourceDeposit } from '../core/economy/ResourceDepositSystem';
 import { getIndustryDef } from '../data/industries';
 import {
   getAvailableTownStructures,
@@ -14,8 +13,10 @@ import {
   getTownArchetypeDef
 } from '../data/towns';
 import type { IndustryInstance } from '../core/economy/IndustrySystem';
+import type { ResourceDeposit } from '../core/economy/ResourceDepositSystem';
 import type { StationCargoPool } from '../core/economy/StationCargoSystem';
 import type { PlacedTownStructure, Town } from '../core/economy/TownSystem';
+import type { PowerGrid, Substation } from '../core/power/PowerGrid';
 import type { Station } from '../core/rail/StationGrid';
 import type { RoadStop } from '../core/road/RoadStopGrid';
 import { formatCurrency, t } from '../i18n';
@@ -99,25 +100,47 @@ export function renderIndustrySheetHtml(ind: IndustryInstance): string {
       ? t('industries.none')
       : def.accepts.map((c) => `${CARGOS[c].icon} ${t(CARGOS[c].nameKey)}`).join(', ');
 
-  const producesRows =
-    def.produces.length === 0
-      ? `<div class="depot-hint">${t('industries.powerSinkHint')}</div>`
-      : def.produces
-          .map((c) => {
-            const cargo = CARGOS[c];
-            const last = ind.lastMonthProduced[c] ?? 0;
-            const stored = ind.storedOutput[c] ?? 0;
-            return `
-              <div class="catalog-row">
-                <div class="catalog-info">
-                  <strong>${cargo.icon} ${t(cargo.nameKey)}</strong>
-                  <span>${t('industries.monthlyOutput', { n: last })}</span>
-                </div>
-                <strong>${stored}</strong>
-              </div>
-            `;
-          })
-          .join('');
+  const genSpec = ECONOMY.power.generators[ind.defId];
+  const powerTag =
+    !genSpec && ind.powered
+      ? ` · ⚡ ${t('power.electrified')} (+${Math.round((ECONOMY.power.poweredFactoryOutputMultiplier - 1) * 100)}%)`
+      : '';
+
+  let producesRows: string;
+  if (genSpec) {
+    const fuelCargo = CARGOS[genSpec.fuelCargo];
+    const fuelStock = ind.storedInput[genSpec.fuelCargo] ?? 0;
+    const readyMw = Math.min(genSpec.maxOutputMw, fuelStock * genSpec.mwPerFuelUnit);
+    producesRows = `
+      <div class="catalog-row">
+        <div class="catalog-info">
+          <strong>${fuelCargo.icon} ${t(fuelCargo.nameKey)}</strong>
+          <span>⚡ ${readyMw} / ${genSpec.maxOutputMw} MW</span>
+        </div>
+        <strong>${fuelStock} t</strong>
+      </div>
+      <div class="depot-hint">${t('industries.powerSinkHint')}</div>
+    `;
+  } else if (def.produces.length === 0) {
+    producesRows = `<div class="depot-hint">${t('industries.powerSinkHint')}</div>`;
+  } else {
+    producesRows = def.produces
+      .map((c) => {
+        const cargo = CARGOS[c];
+        const last = ind.lastMonthProduced[c] ?? 0;
+        const stored = ind.storedOutput[c] ?? 0;
+        return `
+          <div class="catalog-row">
+            <div class="catalog-info">
+              <strong>${cargo.icon} ${t(cargo.nameKey)}</strong>
+              <span>${t('industries.monthlyOutput', { n: last })}</span>
+            </div>
+            <strong>${stored}</strong>
+          </div>
+        `;
+      })
+      .join('');
+  }
 
   return `
     <div class="depot-sheet">
@@ -127,7 +150,7 @@ export function renderIndustrySheetHtml(ind: IndustryInstance): string {
       </div>
       <div class="depot-body">
         <div class="train-status-banner">
-          📥 ${t('industries.accepts')}: ${acceptsText}
+          📥 ${t('industries.accepts')}: ${acceptsText}${powerTag}
         </div>
         ${renderIndustryLifecycleHtml(ind)}
         <div class="depot-section-label">📤 ${t('industries.production')}</div>
@@ -231,6 +254,7 @@ export function renderTownSheetHtml(
     100,
     Math.round((treasury / Math.max(1, tCfg.autoInvestThreshold)) * 100)
   );
+  const powerBadge = town.powered ? ` · ⚡ ${t('power.electrified')}` : '';
 
   const builtList =
     structures.length === 0
@@ -273,7 +297,7 @@ export function renderTownSheetHtml(
       </div>
       <div class="depot-body">
         <div class="train-status-banner">
-          ${archDef.icon} ${t(archDef.nameKey)} · 🧑 ${town.monthlyPassengerOutput}/${t('towns.mo')} (×${town.passengerMultiplier}) · ✉️ ${town.monthlyMailOutput}/${t('towns.mo')}
+          ${archDef.icon} ${t(archDef.nameKey)} · 🧑 ${town.monthlyPassengerOutput}/${t('towns.mo')} (×${town.passengerMultiplier}) · ✉️ ${town.monthlyMailOutput}/${t('towns.mo')}${powerBadge}
         </div>
         <div class="depot-section-label">🏦 ${t('towns.treasuryLabel')}</div>
         <div class="catalog-row" style="flex-direction:column;align-items:stretch;gap:8px;">
@@ -306,6 +330,7 @@ export function renderTownSheetHtml(
     </div>
   `;
 }
+
 export function renderDepositSheetHtml(
   deposit: ResourceDeposit,
   currentYear: number
@@ -360,6 +385,49 @@ export function renderDepositSheetHtml(
         </div>
         <div class="depot-hint" style="margin-top:8px;">
           ${developmentHint}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+export function renderSubstationSheetHtml(
+  sub: Substation,
+  powerGrid: PowerGrid
+): string {
+  const summary = powerGrid.getNetworkSummary(sub.networkId);
+  const genMw = summary?.generatedMw ?? 0;
+  const capMw = summary?.capacityMw ?? 0;
+  const demMw = summary?.demandMw ?? 0;
+  const rev = summary?.monthlyRevenue ?? 0;
+
+  const statusLine =
+    genMw > 0
+      ? `🟢 ${t('power.statusLive', { gen: genMw, demand: demMw })}`
+      : capMw === 0
+        ? `🟠 ${t('power.statusNoFuel')}`
+        : `🟡 ${t('power.statusNoConsumers', { cap: capMw })}`;
+
+  return `
+    <div class="depot-sheet">
+      <div class="depot-header">
+        <strong>🔌 ${t('power.substationTitle', { id: sub.id })}</strong>
+        <button id="btn-close-entity" class="hud-btn">✕</button>
+      </div>
+      <div class="depot-body">
+        <div class="train-status-banner">${statusLine}</div>
+        <div class="catalog-list">
+          <div class="catalog-row">
+            <span>⚡ ${t('power.gridFlow')}</span>
+            <strong>${genMw} / ${demMw} MW</strong>
+          </div>
+          <div class="catalog-row">
+            <span>💰 ${t('power.monthlySales')}</span>
+            <strong>+${formatCurrency(rev)}/${t('towns.mo')}</strong>
+          </div>
+        </div>
+        <div class="depot-hint" style="margin-top:8px;">
+          ${t('power.substationHint')}
         </div>
       </div>
     </div>
