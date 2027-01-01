@@ -1,4 +1,5 @@
 import { getActiveGameSession } from '../app/GameSession';
+import type { NotificationLog } from '../app/NotificationLog';
 import { getSellRefund, getVehicleCost } from '../data/economy';
 import { getVehicleDef } from '../data/vehicles';
 import type { FinanceSystem } from '../core/economy/FinanceSystem';
@@ -9,6 +10,7 @@ import type { TrainSystem } from '../core/vehicles/TrainSystem';
 import type { BridgeGrid } from '../core/world/BridgeGrid';
 import type { TerrainGrid } from '../core/world/TerrainGrid';
 import type { DepotCatalogTab } from './DepotModal';
+import type { RoadDepotCatalogTab } from './RoadDepotModal';
 
 export {
   wireFleetModal,
@@ -158,7 +160,9 @@ export interface RoadDepotWiringDeps {
   roadVehicleSystem: RoadVehicleSystem;
   terrainGrid: TerrainGrid;
   bridgeGrid: BridgeGrid;
+  setRoadDepotTab: (tab: RoadDepotCatalogTab) => void;
   closeRoadDepot: () => void;
+  openRoadVehicleModal: (vehicleId: number) => void;
   renderHud: () => void;
 }
 
@@ -169,6 +173,16 @@ export function wireRoadDepotModal(d: RoadDepotWiringDeps): void {
   document.getElementById('btn-close-road-depot')?.addEventListener('click', () => {
     d.closeRoadDepot();
     d.renderHud();
+  });
+
+  d.uiRoot.querySelectorAll<HTMLElement>('[data-road-depot-tab]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const raw = el.dataset.roadDepotTab;
+      const next: RoadDepotCatalogTab =
+        raw === 'bus' ? 'bus' : raw === 'truck' ? 'truck' : 'all';
+      d.setRoadDepotTab(next);
+      d.renderHud();
+    });
   });
 
   d.uiRoot.querySelectorAll<HTMLButtonElement>('[data-buy-road]').forEach((btn) => {
@@ -184,11 +198,19 @@ export function wireRoadDepotModal(d: RoadDepotWiringDeps): void {
   });
 
   d.uiRoot.querySelectorAll<HTMLButtonElement>('[data-launch-road]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
       const id = Number(btn.dataset.launchRoad);
       if (d.roadVehicleSystem.launchFromDepot(id, depot, d.terrainGrid, d.bridgeGrid)) {
         d.renderHud();
       }
+    });
+  });
+
+  d.uiRoot.querySelectorAll<HTMLButtonElement>('[data-open-road-orders]').forEach((btn) => {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      d.openRoadVehicleModal(Number(btn.dataset.openRoadOrders));
     });
   });
 
@@ -202,13 +224,38 @@ export function wireRoadDepotModal(d: RoadDepotWiringDeps): void {
   });
 
   d.uiRoot.querySelectorAll<HTMLButtonElement>('[data-sell-road]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
       const removed = d.roadVehicleSystem.sellVehicleInDepot(Number(btn.dataset.sellRoad));
       if (removed) {
         d.finance.recordVehicleSale(getSellRefund(getVehicleCost(removed.specId)));
         d.renderHud();
       }
     });
+  });
+}
+
+export function wireNotificationModal(
+  isOpen: boolean,
+  log: NotificationLog,
+  closeModal: () => void,
+  renderHud: () => void
+): void {
+  if (!isOpen) return;
+
+  document.getElementById('btn-close-notifications')?.addEventListener('click', () => {
+    closeModal();
+    renderHud();
+  });
+
+  document.getElementById('btn-notif-read')?.addEventListener('click', () => {
+    log.markAllRead();
+    renderHud();
+  });
+
+  document.getElementById('btn-notif-clear')?.addEventListener('click', () => {
+    log.clear();
+    renderHud();
   });
 }
 
