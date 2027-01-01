@@ -1,7 +1,8 @@
+import { planAreaDemolish } from '../app/AreaDemolish';
 import {
+  applyImmediateTerraform,
   clearPendingAll,
-  previewBuilding,
-  previewCorner
+  previewBuilding
 } from '../app/BuildController';
 import type { GameSession } from '../app/GameSession';
 import { planPowerLineRoute } from '../core/power/PowerPlanner';
@@ -11,6 +12,18 @@ import { SIGNAL_MODES } from '../core/rail/SignalGrid';
 import { planRoadRoute } from '../core/road/RoadPlanner';
 import { planDemolishTile } from '../core/world/DemolishSystem';
 import type { HudController } from './HudController';
+
+function clearSingleDemolishTargets(s: GameSession): void {
+  s.pendingTunnelDemolish = null;
+  s.pendingSignalDemolish = null;
+  s.pendingSubstationDemolish = null;
+  s.pendingPowerLineDemolish = null;
+  s.pendingRoadStopDemolish = null;
+  s.pendingRoadDepotDemolish = null;
+  s.pendingCrossingLightDemolish = null;
+  s.pendingRoadDemolish = null;
+  s.pendingDemolish = null;
+}
 
 export function handleMapTap(
   s: GameSession,
@@ -60,22 +73,43 @@ export function handleMapTap(
 
   if (s.toolMode === 'demolish') {
     if (!s.terrainGrid.isValidTile(tx, ty)) return;
+
+    // Second tap on a different tile expands into a rectangular area demolish plan
+    if (
+      s.demolishStartTile &&
+      !s.pendingAreaDemolish &&
+      (s.demolishStartTile.tx !== tx || s.demolishStartTile.ty !== ty)
+    ) {
+      clearSingleDemolishTargets(s);
+      s.pendingAreaDemolish = planAreaDemolish(
+        s,
+        s.demolishStartTile.tx,
+        s.demolishStartTile.ty,
+        tx,
+        ty
+      );
+      s.terrainMesh.highlightArea(
+        s.pendingAreaDemolish.minX,
+        s.pendingAreaDemolish.minY,
+        s.pendingAreaDemolish.maxX,
+        s.pendingAreaDemolish.maxY,
+        s.pendingAreaDemolish.valid ? 0xf87171 : 0x94a3b8
+      );
+      hud.render();
+      return;
+    }
+
+    // First tap (or resetting after an area preview): select single tile & set anchor
+    s.demolishStartTile = { tx, ty };
+    s.pendingAreaDemolish = null;
+    clearSingleDemolishTargets(s);
     s.terrainMesh.highlightTile(tx, ty);
+
     const existingPortal = s.tunnelGrid.getPortalAt(tx, ty);
     const existingSignal = s.signalGrid.getSignalAt(tx, ty);
     const existingSubstation = s.powerGrid.getSubstationAt(tx, ty);
     const existingRoadStop = s.roadStopGrid.getStopAt(tx, ty);
     const existingRoadDepot = s.roadDepotGrid.getDepotAt(tx, ty);
-
-    s.pendingTunnelDemolish = null;
-    s.pendingSignalDemolish = null;
-    s.pendingSubstationDemolish = null;
-    s.pendingPowerLineDemolish = null;
-    s.pendingRoadStopDemolish = null;
-    s.pendingRoadDepotDemolish = null;
-    s.pendingCrossingLightDemolish = null;
-    s.pendingRoadDemolish = null;
-    s.pendingDemolish = null;
 
     if (existingPortal) {
       s.pendingTunnelDemolish = existingPortal.tunnel;
@@ -199,7 +233,14 @@ export function handleMapTap(
       if (s.terrainGrid.isWaterTile(tx, ty)) return;
       s.powerStartTile = { tx, ty };
       s.pendingPowerPlan = null;
-      s.powerMesh.setGhostLinePlan(s.terrainGrid, null, s.powerStartTile, true);
+      s.powerMesh.setGhostLinePlan(
+        s.terrainGrid,
+        null,
+        s.powerStartTile,
+        true,
+        s.railGrid,
+        s.roadGrid
+      );
     } else {
       s.pendingPowerPlan = planPowerLineRoute(
         s.powerStartTile.tx,
@@ -213,13 +254,16 @@ export function handleMapTap(
           s.isExternalBuildingAt(bx, by) ||
           s.stationGrid.hasStructureAt(bx, by) ||
           s.roadDepotGrid.hasDepotAt(bx, by) ||
-          s.roadStopGrid.getStopAt(bx, by)?.kind === 'freight_bay'
+          s.roadStopGrid.getStopAt(bx, by)?.kind === 'freight_bay',
+        (cx, cy) => s.railGrid.hasTrack(cx, cy) || s.roadGrid.hasRoad(cx, cy)
       );
       s.powerMesh.setGhostLinePlan(
         s.terrainGrid,
         s.pendingPowerPlan,
         s.powerStartTile,
-        s.finance.canAfford(s.pendingPowerPlan.totalCost)
+        s.finance.canAfford(s.pendingPowerPlan.totalCost),
+        s.railGrid,
+        s.roadGrid
       );
     }
     hud.render();
@@ -230,8 +274,7 @@ export function handleMapTap(
     const cx = Math.round(wx);
     const cy = Math.round(wz);
     if (!s.terrainGrid.isValidCorner(cx, cy)) return;
-    previewCorner(s, cx, cy);
-    hud.render();
+    applyImmediateTerraform(s, cx, cy, hud.render);
     return;
   }
 
