@@ -163,7 +163,8 @@ export const en = {
     toastMineLow: '{name} reserves running low!',
     toastMineDepleted: '{name} has been exhausted and closed!',
     toastFactoryWarn: '{name} warns: closing in {months} mo without deliveries!',
-    toastFactoryClosed: '{name} closed due to inactivity!'
+    toastFactoryClosed: '{name} closed due to inactivity!',
+    transportGraceActive: 'Closure paused for {months} mo (transport built nearby)',
   },
   stations: {
     waiting: 'Waiting Cargo',
@@ -187,7 +188,13 @@ export const en = {
     treasuryLabel: 'Town Treasury & Industry Growth',
     treasuryBalance: 'Treasury: {amount} / {goal}',
     donateBtn: 'Donate +{amount}',
-    toastInvestedIndustry: '{town} funded a new {industry}!'
+    toastInvestedIndustry: '{town} funded a new {industry}!',
+    idleFactoryDrain: 'idle factories',
+    cashCrisisHint: 'Cash crisis ($0): idle factories are closing faster!',
+    councilSupportingHint: 'Town council is cross-subsidizing {count} idle factory(ies)',
+    toastCouncilSubsidized: '{town} council is subsidizing {industry} from town funds',
+    toastCouncilCutLosses: '{town} council stopped supporting idle {industry}',
+    toastCouncilRescued: '{town} council used funds to rescue {industry}!',
   },
   depot: {
     title: 'Train Depot',
