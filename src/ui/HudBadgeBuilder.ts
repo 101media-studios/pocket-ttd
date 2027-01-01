@@ -227,7 +227,23 @@ export function buildHudBadgeState(c: HudRenderContext): HudBadgeState {
         ? `🚦 ${t('tools.signal')} (${dirLabel})`
         : `🚦 ${t('tools.signal')} (${dirLabel}) · ${formatCurrency(c.pendingSignalPlan.cost)}`;
     }
-  } else if (c.toolMode === 'demolish' && c.pendingTunnelDemolish) {
+    } else if (c.toolMode === 'demolish' && c.pendingAreaDemolish) {
+    showConfirmBar = true;
+    confirmLabel = `💣 ${t('hud.demolish')}`;
+    const plan = c.pendingAreaDemolish;
+    if (!plan.valid) {
+      badgeClass = 'tile-badge error';
+      badgeText = t('hud.nothingToDemolish');
+    } else if (!c.finance.canAfford(plan.totalCost)) {
+      badgeClass = 'tile-badge error';
+      badgeText = `${formatCurrency(plan.totalCost)} · ${t('hud.notEnoughCash')}`;
+    } else {
+      canConfirm = true;
+      badgeClass = 'tile-badge cost';
+      const w = plan.maxX - plan.minX + 1;
+      const h = plan.maxY - plan.minY + 1;
+      badgeText = `💣 ${t('hud.demolishArea', { w, h, count: plan.itemCount })} · ${formatCurrency(plan.totalCost)}`;
+    } else if (c.toolMode === 'demolish' && c.pendingTunnelDemolish) {
     showConfirmBar = true;
     confirmLabel = `💣 ${t('hud.demolish')}`;
     const len = c.tunnelGrid.getSpanLength(c.pendingTunnelDemolish);
@@ -407,7 +423,7 @@ export function buildHudBadgeState(c: HudRenderContext): HudBadgeState {
       badgeText = t('hud.selectEndTile');
     }
   } else if (c.pendingTerraform && c.pendingCorner) {
-    showConfirmBar = true;
+    showConfirmBar = false;
     if (!c.pendingTerraform.valid) {
       badgeClass = 'tile-badge error';
       badgeText =
