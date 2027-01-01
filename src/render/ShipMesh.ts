@@ -93,24 +93,25 @@ export class ShipMesh {
 
     const root = new THREE.Group();
 
-    // V-wake trail behind stern (-Z)
-    const wakeMesh = new THREE.Mesh(
-      new THREE.ConeGeometry(0.24, 0.62, 3),
-      this.wakeMat
-    );
-    wakeMesh.rotation.x = Math.PI * 0.5;
-    wakeMesh.scale.set(1, 1, 0.08);
-    wakeMesh.position.set(0, 0.01, -0.58);
-    root.add(wakeMesh);
-
-    // Main hull + pointed bow (+Z)
     const isLarge =
       visualKind === 'ship_barge' ||
       visualKind === 'ship_tanker' ||
       visualKind === 'ship_whaler';
-    const hullLen = isLarge ? 0.68 : 0.52;
+    const hullLen = isLarge ? 0.66 : 0.5;
     const hullW = isLarge ? 0.34 : 0.28;
 
+    // V-wake trail behind stern (-Z): tip touches stern, wide base trails behind
+    const wakeMesh = new THREE.Mesh(
+      new THREE.ConeGeometry(hullW * 0.85, 0.58, 4),
+      this.wakeMat
+    );
+    wakeMesh.rotation.x = Math.PI * 0.5;
+    wakeMesh.rotation.z = Math.PI * 0.25;
+    wakeMesh.scale.set(1, 1, 0.08);
+    wakeMesh.position.set(0, 0.012, -hullLen * 0.5 - 0.3);
+    root.add(wakeMesh);
+
+    // Main hull centered slightly aft + pointed bow pointing forward (+Z)
     const hull = new THREE.Mesh(
       new THREE.BoxGeometry(hullW, 0.14, hullLen),
       this.hullDarkMat
@@ -119,30 +120,30 @@ export class ShipMesh {
     root.add(hull);
 
     const bow = new THREE.Mesh(
-      new THREE.ConeGeometry(hullW * 0.52, 0.24, 4),
+      new THREE.ConeGeometry(hullW * 0.71, 0.24, 4),
       accentMat
     );
+    bow.rotation.y = Math.PI * 0.25;
     bow.rotation.x = Math.PI * 0.5;
-    bow.rotation.z = Math.PI * 0.25;
-    bow.scale.set(1, 1, 0.62);
-    bow.position.set(0, 0.08, hullLen * 0.5 + 0.06);
+    bow.scale.set(1, 1, 0.56);
+    bow.position.set(0, 0.07, hullLen * 0.5 + 0.08);
     root.add(bow);
 
     let cargoMesh: THREE.Mesh;
 
     if (visualKind === 'ship_ferry') {
       const lowerCabin = new THREE.Mesh(
-        new THREE.BoxGeometry(0.24, 0.14, 0.44),
+        new THREE.BoxGeometry(0.24, 0.14, 0.42),
         this.cabinWhiteMat
       );
       lowerCabin.position.set(0, 0.19, -0.02);
       root.add(lowerCabin);
 
       const bridge = new THREE.Mesh(
-        new THREE.BoxGeometry(0.2, 0.11, 0.2),
+        new THREE.BoxGeometry(0.2, 0.11, 0.18),
         accentMat
       );
-      bridge.position.set(0, 0.3, 0.06);
+      bridge.position.set(0, 0.3, 0.08);
       root.add(bridge);
 
       cargoMesh = new THREE.Mesh(
@@ -195,7 +196,6 @@ export class ShipMesh {
       cargoMesh.position.set(0, 0.18, 0.06);
       root.add(cargoMesh);
     } else {
-      // Cargo barge / freighter
       const sternCabin = new THREE.Mesh(
         new THREE.BoxGeometry(0.24, 0.18, 0.16),
         this.cabinWhiteMat
