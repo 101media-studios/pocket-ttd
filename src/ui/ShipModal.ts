@@ -1,8 +1,12 @@
 import { CARGOS } from '../data/cargos';
+import { getIndustryDef } from '../data/industries';
 import { getShipSpec } from '../data/vehicles';
+import type { IndustryInstance } from '../core/economy/IndustrySystem';
 import {
+  isMarineSiteRef,
   isWaterBuoyRef,
   isWaterDockRef,
+  MARINE_SITE_REF_OFFSET,
   WATER_BUOY_REF_OFFSET,
   WATER_DOCK_REF_OFFSET
 } from '../core/economy/TerminalRegistry';
@@ -20,6 +24,7 @@ export interface ShipModalState {
   selectedShip: Ship | null;
   docks: readonly Dock[];
   buoys: readonly Buoy[];
+  marineSites?: readonly IndustryInstance[];
   orderPickMode: boolean;
 }
 
@@ -33,7 +38,8 @@ function formatSignedMoney(value: number): string {
 export function resolveWaterStopLabel(
   stopRefId: number,
   docks: readonly Dock[],
-  buoys: readonly Buoy[]
+  buoys: readonly Buoy[],
+  marineSites: readonly IndustryInstance[] = []
 ): string {
   if (isWaterDockRef(stopRefId)) {
     const id = stopRefId - WATER_DOCK_REF_OFFSET;
@@ -45,13 +51,20 @@ export function resolveWaterStopLabel(
     const buoy = buoys.find((b) => b.id === id);
     return buoy ? `🛟 ${buoy.name}` : `🛟 Buoy #${id}`;
   }
+  if (isMarineSiteRef(stopRefId)) {
+    const id = stopRefId - MARINE_SITE_REF_OFFSET;
+    const ind = marineSites.find((m) => m.id === id);
+    const icon = ind ? (getIndustryDef(ind.defId)?.icon ?? '🐟') : '🐟';
+    return ind ? `${icon} ${ind.name}` : `${icon} #${id}`;
+  }
   return `#${stopRefId}`;
 }
 
 export function formatShipLiveStatus(
   ship: Ship,
   docks?: readonly Dock[],
-  buoys?: readonly Buoy[]
+  buoys?: readonly Buoy[],
+  marineSites?: readonly IndustryInstance[]
 ): string {
   if (ship.inDepot) {
     return `🏠 ${t('water.statusInDepot', { id: ship.homeDepotId })}`;
@@ -65,7 +78,9 @@ export function formatShipLiveStatus(
   if (ship.loadingTimer > 0) {
     const stopRef = ship.orders[ship.currentOrderIndex]?.stopRefId ?? 0;
     const label =
-      docks && buoys ? resolveWaterStopLabel(stopRef, docks, buoys) : `#${stopRef}`;
+      docks && buoys
+        ? resolveWaterStopLabel(stopRef, docks, buoys, marineSites ?? [])
+        : `#${stopRef}`;
     return `📦 ${t('orders.statusLoading', { station: label })}`;
   }
   const knots = Math.round(ship.speed * 18);
@@ -77,6 +92,8 @@ export function formatShipLiveStatus(
 
 export function renderShipSheetHtml(state: ShipModalState): string {
   const s = state.selectedShip;
+  const marineSites = state.marineSites ?? [];
+
   if (!s) {
     return `
       <div class="depot-sheet">
@@ -116,7 +133,7 @@ export function renderShipSheetHtml(state: ShipModalState): string {
               : `<button class="hud-btn order-mini-btn" data-cycle-ship-order="${idx}">${formatOrderActionLabel(ord.action)}</button>`;
             return `
               <div class="order-row ${active}">
-                <span class="order-title">${idx + 1}. ${resolveWaterStopLabel(ord.stopRefId, state.docks, state.buoys)}</span>
+                <span class="order-title">${idx + 1}. ${resolveWaterStopLabel(ord.stopRefId, state.docks, state.buoys, marineSites)}</span>
                 <div class="order-actions">
                   ${actBtn}
                   <button class="hud-btn cancel order-mini-btn" data-del-ship-order="${idx}">✕</button>
@@ -126,7 +143,17 @@ export function renderShipSheetHtml(state: ShipModalState): string {
           })
           .join('');
 
+  const supportedCargos = new Set(s.holds.map((h) => h.cargoType));
+  const compatibleMarineSites = marineSites.filter((ind) => {
+    const def = getIndustryDef(ind.defId);
+    return def?.produces.some((c) => supportedCargos.has(c)) ?? false;
+  });
+
   const addStopButtons = [
+    ...compatibleMarineSites.map((ind) => {
+      const icon = getIndustryDef(ind.defId)?.icon ?? '🐟';
+      return `<button class="hud-btn order-mini-btn" data-add-ship-order="${MARINE_SITE_REF_OFFSET + ind.id}">+ ${icon} ${ind.name}</button>`;
+    }),
     ...state.docks.map(
       (d) =>
         `<button class="hud-btn order-mini-btn" data-add-ship-order="${WATER_DOCK_REF_OFFSET + d.id}">+ ⚓ ${d.name}</button>`
@@ -150,7 +177,7 @@ export function renderShipSheetHtml(state: ShipModalState): string {
       </div>
       <div class="depot-body">
         <div class="train-status-banner ${bannerCls}" id="ship-live-status">
-          ${formatShipLiveStatus(s, state.docks, state.buoys)}
+          ${formatShipLiveStatus(s, state.docks, state.buoys, marineSites)}
         </div>
         <div class="consist-strip">
           ${holdChips}
