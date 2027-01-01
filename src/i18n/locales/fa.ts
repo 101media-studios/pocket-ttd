@@ -32,7 +32,8 @@ export const fa: TranslationDict = {
     tileInfo: 'خانه ({x}, {y}) · ارتفاع {h}',
     blockedBuilding: 'ساختمان سر راه است',
     blockedTrack: 'ریل، جاده یا پل سر راه است',
-    blockedRail: 'عبور از ریل فقط با زاویه ۹۰ درجه مجاز است'
+    blockedRail: 'عبور از ریل فقط با زاویه ۹۰ درجه مجاز است',
+    blockedRoad: 'ساخت ریل در امتداد جاده ممکن نیست (به‌صورت عمود عبور دهید)',
   },
   tools: {
     inspect: 'بررسی',
@@ -62,7 +63,8 @@ export const fa: TranslationDict = {
     crashToast: 'تصادف در تقاطع! خودرو {v} با قطار {t} برخورد کرد!',
     placeOnStraightRoad: 'روی یک خانه جاده صاف قرار دهید',
     busStopShort: 'اتوبوس',
-    cargoStopShort: 'باربری'
+    cargoStopShort: 'باربری',
+    depotHasVehicles: 'ابتدا {count} خودروی پارک‌شده در گاراژ را بفروشید یا اعزام کنید',
   },
   roadDepot: {
     title: 'گاراژ خودرو',
