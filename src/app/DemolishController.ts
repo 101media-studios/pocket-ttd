@@ -1,4 +1,8 @@
 import { ECONOMY } from '../data/economy';
+import {
+  WATER_BUOY_REF_OFFSET,
+  WATER_DOCK_REF_OFFSET
+} from '../core/economy/TerminalRegistry';
 import { applyDemolishPlan } from '../core/world/DemolishSystem';
 import { commitAreaDemolish } from './AreaDemolish';
 import type { GameSession } from './GameSession';
@@ -18,6 +22,14 @@ export function commitDemolish(s: GameSession, renderHud: () => void): void {
 
   if (s.pendingWaterDemolish) {
     const w = s.pendingWaterDemolish;
+    if (
+      w.kind === 'ship_depot' &&
+      s.shipSystem.getShipsInDepot(w.id).length > 0
+    ) {
+      renderHud();
+      return;
+    }
+
     const cost =
       w.kind === 'dock'
         ? ECONOMY.demolish.dock
@@ -28,11 +40,27 @@ export function commitDemolish(s: GameSession, renderHud: () => void): void {
     s.spawnCostPopup(w.tx, w.ty, cost);
 
     if (w.kind === 'dock') {
-      s.waterGrid.removeDock(w.id);
+      const removed = s.waterGrid.removeDock(w.id);
+      if (removed) {
+        const refId = WATER_DOCK_REF_OFFSET + removed.id;
+        s.shipSystem.onWaterStopRemoved(refId);
+        s.stationCargo.removeStation(refId);
+        if (s.selectedDock?.id === removed.id) {
+          s.selectedDock = null;
+          s.lastStationWaiting = -1;
+        }
+        s.refreshNamesAndCatchments();
+      }
     } else if (w.kind === 'ship_depot') {
       s.waterGrid.removeShipDepot(w.id);
+      if (s.selectedShipDepot?.id === w.id) {
+        s.selectedShipDepot = null;
+      }
     } else {
-      s.waterGrid.removeBuoy(w.id);
+      const removed = s.waterGrid.removeBuoy(w.id);
+      if (removed) {
+        s.shipSystem.onWaterStopRemoved(WATER_BUOY_REF_OFFSET + removed.id);
+      }
     }
 
     s.pendingWaterDemolish = null;
