@@ -13,6 +13,7 @@ import {
   wireDepotModal,
   wireEntityAndFinanceModals,
   wireFleetModal,
+  wireNotificationModal,
   wireRoadDepotModal,
   wireRoadVehicleModal,
   wireTrainModal
@@ -51,6 +52,7 @@ export class HudController {
     s.selectedDeposit = null;
     s.selectedSubstation = null;
     s.financeModalOpen = false;
+    s.notificationsModalOpen = false;
     s.fleetModalOpen = false;
     s.roadVehicleModalOpen = false;
     s.roadOrderPickMode = false;
@@ -80,6 +82,7 @@ export class HudController {
     s.selectedDeposit = null;
     s.selectedSubstation = null;
     s.financeModalOpen = false;
+    s.notificationsModalOpen = false;
     s.fleetModalOpen = false;
     s.trainModalOpen = false;
     s.orderPickMode = false;
@@ -187,6 +190,7 @@ export class HudController {
       selectedDepotTrainId: s.selectedDepotTrainId,
       depotTab: s.depotTab,
       selectedRoadDepot: s.selectedRoadDepot,
+      roadDepotTab: s.roadDepotTab,
       fleetModalOpen: s.fleetModalOpen,
       fleetTab: s.fleetTab,
       trainModalOpen: s.trainModalOpen,
@@ -197,6 +201,7 @@ export class HudController {
       selectedRoadVehicleId: s.selectedRoadVehicleId,
       roadOrderPickMode: s.roadOrderPickMode,
       financeModalOpen: s.financeModalOpen,
+      notificationsModalOpen: s.notificationsModalOpen,
       selectedIndustry: s.selectedIndustry,
       selectedStation: s.selectedStation,
       selectedRoadStop: s.selectedRoadStop,
@@ -225,6 +230,7 @@ export class HudController {
       pendingTunnelPlan: s.pendingTunnelPlan,
       pendingCrossingLight: s.pendingCrossingLight,
       pendingTownStructPlan: s.pendingTownStructPlan,
+      pendingAreaDemolish: s.pendingAreaDemolish,
       pendingDemolish: s.pendingDemolish,
       pendingSignalDemolish: s.pendingSignalDemolish,
       pendingTunnelDemolish: s.pendingTunnelDemolish,
@@ -388,11 +394,24 @@ export class HudController {
       roadVehicleSystem: s.roadVehicleSystem,
       terrainGrid: s.terrainGrid,
       bridgeGrid: s.bridgeGrid,
+      setRoadDepotTab: (tab) => {
+        s.roadDepotTab = tab;
+      },
       closeRoadDepot: () => {
         s.selectedRoadDepot = null;
       },
+      openRoadVehicleModal: this.openRoadVehicleModal,
       renderHud: this.render
     });
+
+    wireNotificationModal(
+      s.notificationsModalOpen,
+      s.notifications,
+      () => {
+        s.notificationsModalOpen = false;
+      },
+      this.render
+    );
 
     wireFleetModal(
       this.uiRoot,
