@@ -109,6 +109,33 @@ export class TerrainMesh {
     );
   }
 
+  /**
+   * Disposes of all WebGL resources allocated by the terrain mesh
+   * and its diorama skirt. Fixes GameSession.ts L570 build error.
+   */
+  public dispose(): void {
+    this.group.remove(
+      this.terrainSurface,
+      this.skirtBundle.group,
+      this.gridLines,
+      this.waterMesh,
+      this.cursorLines,
+      this.cornerMarker
+    );
+
+    this.terrainSurface.geometry.dispose();
+    (this.terrainSurface.material as THREE.Material).dispose();
+    this.gridLines.geometry.dispose();
+    (this.gridLines.material as THREE.Material).dispose();
+    this.waterMesh.geometry.dispose();
+    (this.waterMesh.material as THREE.Material).dispose();
+    this.skirtBundle.dispose();
+    this.cursorLines.geometry.dispose();
+    (this.cursorLines.material as THREE.Material).dispose();
+    this.cornerMarker.geometry.dispose();
+    (this.cornerMarker.material as THREE.Material).dispose();
+  }
+
   public setGridVisible(visible: boolean): void {
     this.gridLines.visible = visible;
   }
@@ -190,7 +217,6 @@ export class TerrainMesh {
         const ySE = se * HEIGHT_SCALE;
         const ySW = sw * HEIGHT_SCALE;
 
-        // Choose diagonal split that best preserves saddle/corner creases
         const splitDiagNWSE = Math.abs(nw - se) <= Math.abs(ne - sw);
 
         if (splitDiagNWSE) {
@@ -232,7 +258,6 @@ export class TerrainMesh {
     const coords: number[] = [];
     const lift = 0.014;
 
-    // Horizontal (X-axis) grid lines
     for (let cy = 0; cy <= grid.height; cy++) {
       for (let cx = 0; cx < grid.width; cx++) {
         const h0 = grid.getCorner(cx, cy);
@@ -245,7 +270,6 @@ export class TerrainMesh {
       }
     }
 
-    // Vertical (Z-axis) grid lines
     for (let cx = 0; cx <= grid.width; cx++) {
       for (let cy = 0; cy < grid.height; cy++) {
         const h0 = grid.getCorner(cx, cy);
