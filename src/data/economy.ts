@@ -1,4 +1,5 @@
 import type { CargoId } from './cargos';
+import type { DepositKind } from './deposits';
 
 export interface VehiclePriceSpec {
   cost: number;
@@ -85,13 +86,9 @@ export const ECONOMY = {
 
   /** Signal routing, waiting & train crash clearing balance */
   signals: {
-    /** Extra pathfinder cost when a branch enters an already-occupied signal block */
     occupiedBlockPathPenalty: 8.0,
-    /** Running cost multiplier while idling at a red signal */
     waitCostMultiplier: 0.35,
-    /** Seconds waiting at a red signal before flagging a possible deadlock */
     deadlockWarningSeconds: 18,
-    /** Seconds a train collision blocks the track before wreckage is cleared */
     crashClearSeconds: 10
   },
 
@@ -147,6 +144,59 @@ export const ECONOMY = {
     power_plant: { fundCost: 12500, baseMonthlyOutput: 0, inputMultiplier: 0 }
   } satisfies Record<string, IndustryEconomySpec>,
 
+  /**
+   * SINGLE TUNING KNOB BLOCK for mine reserves & idle factory death timers!
+   * - Change `baseMineReserveUnits` to scale all mine lifetimes globally.
+   * - Tweak `depositMultipliers` per resource kind.
+   * - Tweak `factoryIdleWarningMonths` & `factoryIdleCloseMonths` for factory closure timing.
+   */
+  industryLifecycle: {
+    /** Master reserve base unit count (multiplied by depositMultipliers[kind]) */
+    baseMineReserveUnits: 9600,
+    /** Random per-mine variance range around base * multiplier */
+    reserveRandomMin: 0.85,
+    reserveRandomMax: 1.2,
+    /** Per-deposit reserve size multipliers */
+    depositMultipliers: {
+      coal: 1.25,
+      iron_ore: 1.0,
+      crude_oil: 0.9,
+      silver: 0.45,
+      gold: 0.3
+    } satisfies Record<DepositKind, number>,
+    /** Reserve ratio (25%) below which a mine warns & gradually tapers output */
+    mineLowReserveRatio: 0.25,
+    /** Months at the start of a new map before factories begin counting idle months */
+    initialGraceMonths: 36,
+    /** Consecutive months without input deliveries before town issues closure warning */
+    factoryIdleWarningMonths: 24,
+    /** Consecutive months without input deliveries before factory closes permanently */
+    factoryIdleCloseMonths: 36,
+    /** Player emergency subsidy to keep an idle factory open */
+    factorySubsidyCost: 2200,
+    factorySubsidyExtendMonths: 24,
+    /** Months a closed mine/factory remains visible before clearing its footprint */
+    closedRuinMonths: 6
+  },
+
+  /** Town wealth accumulation, player donations & autonomous new industry investments */
+  townTreasury: {
+    startingTreasury: 1800,
+    baseMonthlyTax: 65,
+    monthlyTaxPerPop: 0.45,
+    /** Share of nearby transport delivery revenue added to local town wealth */
+    deliveryTaxShare: 0.12,
+    /** Treasury threshold at which a town council autonomously funds a new mine or factory */
+    autoInvestThreshold: 12000,
+    /** Cooldown months after a town funds an industry before it can fund another */
+    investCooldownMonths: 18,
+    /** Max Manhattan distance from town center to claim a natural deposit */
+    depositSearchRadius: 28,
+    /** Player donation button amounts in the Town modal */
+    donationSmall: 2500,
+    donationLarge: 10000
+  },
+
   /** Town passenger/mail generation & growth balance */
   towns: {
     passengersPerPopMonthly: 0.14,
@@ -166,9 +216,7 @@ export const ECONOMY = {
   payout: {
     distanceDivisor: 4,
     minPayout: 45,
-    /** Share of leg value credited immediately to a feeder vehicle on Transfer unload */
     feederLegCreditRatio: 0.65,
-    /** Minimum payout guaranteed to the final-leg carrier completing a feeder chain */
     minFinalLegPayout: 15
   },
 
@@ -229,6 +277,10 @@ export function getIndustryEconomy(industryId: string): IndustryEconomySpec {
       inputMultiplier: 0
     }
   );
+}
+
+export function getDepositReserveMultiplier(kind: DepositKind): number {
+  return ECONOMY.industryLifecycle.depositMultipliers[kind] ?? 1.0;
 }
 
 export function getTownStructureEconomy(structureId: string): TownStructureEconomySpec {
