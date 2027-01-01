@@ -2,7 +2,10 @@ import * as THREE from 'three';
 import { ECONOMY } from '../data/economy';
 import { FinanceSystem, type TransportCategory } from '../core/economy/FinanceSystem';
 import { IndustrySystem, type IndustryInstance } from '../core/economy/IndustrySystem';
-import { ResourceDepositSystem, type ResourceDeposit} from '../core/economy/ResourceDepositSystem';
+import {
+  ResourceDepositSystem,
+  type ResourceDeposit
+} from '../core/economy/ResourceDepositSystem';
 import { StationCargoSystem } from '../core/economy/StationCargoSystem';
 import {
   TownSystem,
@@ -10,6 +13,9 @@ import {
   type TownStructurePlan
 } from '../core/economy/TownSystem';
 import { TownTreasurySystem } from '../core/economy/TownTreasurySystem';
+import { PowerGrid, type Substation } from '../core/power/PowerGrid';
+import type { PowerLinePlan } from '../core/power/PowerPlanner';
+import { stepPowerMonthly } from '../core/power/PowerSimulation';
 import { RailGrid } from '../core/rail/RailGrid';
 import type { RailPlan } from '../core/rail/RailPlanner';
 import {
@@ -50,6 +56,7 @@ import { CrashMesh } from '../render/CrashMesh';
 import { DepositMesh } from '../render/DepositMesh';
 import { IndustryMesh } from '../render/IndustryMesh';
 import { IsoCamera } from '../render/IsoCamera';
+import { PowerMesh } from '../render/PowerMesh';
 import { RailMesh } from '../render/RailMesh';
 import { RoadMesh } from '../render/RoadMesh';
 import { RoadStopMesh } from '../render/RoadStopMesh';
@@ -95,6 +102,7 @@ export class GameSession {
   public roadGrid: RoadGrid;
   public roadDepotGrid: RoadDepotGrid;
   public roadStopGrid: RoadStopGrid;
+  public powerGrid: PowerGrid;
   public bridgeGrid: BridgeGrid;
   public tunnelGrid: TunnelGrid;
   public stationGrid: StationGrid;
@@ -110,6 +118,7 @@ export class GameSession {
   public terrainMesh: TerrainMesh;
   public treeMesh: TreeMesh;
   public readonly depositMesh = new DepositMesh();
+  public readonly powerMesh = new PowerMesh();
   public readonly railMesh = new RailMesh();
   public readonly roadMesh = new RoadMesh();
   public readonly roadStopMesh = new RoadStopMesh();
@@ -130,6 +139,7 @@ export class GameSession {
   public signalModeIndex = 0;
   public railMenuOpen = false;
   public roadMenuOpen = false;
+  public powerMenuOpen = false;
   public townMenuOpen = false;
   public activeTownStructId = 'park';
   public stationLength = 3;
@@ -158,6 +168,7 @@ export class GameSession {
   public selectedRoadStop: RoadStop | null = null;
   public selectedTown: Town | null = null;
   public selectedDeposit: ResourceDeposit | null = null;
+  public selectedSubstation: Substation | null = null;
 
   public revenueToastText: string | null = null;
   public revenueToastTimer = 0;
@@ -187,11 +198,15 @@ export class GameSession {
   public roadStartTile: { tx: number; ty: number } | null = null;
   public pendingRoadPlan: RoadPlan | null = null;
 
+  public powerStartTile: { tx: number; ty: number } | null = null;
+  public pendingPowerPlan: PowerLinePlan | null = null;
+
   public pendingBuildTile: { tx: number; ty: number } | null = null;
   public pendingStationPlan: StationPlan | null = null;
   public pendingDepotValid = false;
   public pendingRoadDepotValid = false;
   public pendingRoadStopValid = false;
+  public pendingSubstationValid = false;
   public pendingSignalPlan: SignalPlan | null = null;
   public pendingTunnelPlan: TunnelPlan | null = null;
   public pendingCrossingLight: {
@@ -209,6 +224,8 @@ export class GameSession {
   public pendingRoadStopDemolish: RoadStop | null = null;
   public pendingCrossingLightDemolish: { tx: number; ty: number } | null = null;
   public pendingRoadDemolish: { tx: number; ty: number } | null = null;
+  public pendingSubstationDemolish: Substation | null = null;
+  public pendingPowerLineDemolish: { tx: number; ty: number } | null = null;
 
   constructor(scene: THREE.Scene, aspect: number) {
     activeGameSessionRef = this;
@@ -223,6 +240,7 @@ export class GameSession {
     this.roadGrid = new RoadGrid(sz, sz);
     this.roadDepotGrid = new RoadDepotGrid(sz, sz);
     this.roadStopGrid = new RoadStopGrid(sz, sz);
+    this.powerGrid = new PowerGrid(sz, sz);
     this.bridgeGrid = new BridgeGrid(sz, sz);
     this.tunnelGrid = new TunnelGrid(sz, sz);
     this.stationGrid = new StationGrid(sz, sz);
@@ -236,6 +254,7 @@ export class GameSession {
     this.terrainMesh = new TerrainMesh(this.terrainGrid);
     this.treeMesh = new TreeMesh(this.terrainGrid, this.treeSystem);
     this.depositMesh.rebuild(this.terrainGrid, this.depositSystem);
+    this.powerMesh.rebuild(this.terrainGrid, this.powerGrid);
     this.roadMesh.rebuild(this.terrainGrid, this.roadGrid, this.bridgeGrid);
     this.industryMesh.rebuild(this.industrySystem);
     this.townMesh.rebuild(this.townSystem);
@@ -245,6 +264,7 @@ export class GameSession {
       this.terrainMesh.group,
       this.treeMesh.group,
       this.depositMesh.group,
+      this.powerMesh.group,
       this.railMesh.group,
       this.roadMesh.group,
       this.roadStopMesh.group,
@@ -305,7 +325,11 @@ export class GameSession {
   };
 
   public readonly isBlockingBuildingAt = (tx: number, ty: number): boolean => {
-    return this.isExternalBuildingAt(tx, ty) || this.isRoadBuildingAt(tx, ty);
+    return (
+      this.isExternalBuildingAt(tx, ty) ||
+      this.isRoadBuildingAt(tx, ty) ||
+      this.powerGrid.hasSubstationAt(tx, ty)
+    );
   };
 
   public readonly isSurfaceBuildingOrPortalAt = (tx: number, ty: number): boolean => {
@@ -314,7 +338,8 @@ export class GameSession {
       this.tunnelGrid.hasPortalAt(tx, ty) ||
       this.roadGrid.hasRoad(tx, ty) ||
       this.roadDepotGrid.hasDepotAt(tx, ty) ||
-      this.roadStopGrid.hasStopAt(tx, ty)
+      this.roadStopGrid.hasStopAt(tx, ty) ||
+      this.powerGrid.hasSubstationAt(tx, ty)
     );
   };
 
@@ -324,6 +349,7 @@ export class GameSession {
       this.roadGrid.hasRoad(tx, ty) ||
       this.roadDepotGrid.hasDepotAt(tx, ty) ||
       this.roadStopGrid.hasStopAt(tx, ty) ||
+      this.powerGrid.hasAnyPowerAt(tx, ty) ||
       this.bridgeGrid.hasBridgeAt(tx, ty) ||
       this.tunnelGrid.hasPortalAt(tx, ty) ||
       this.stationGrid.hasStructureAt(tx, ty) ||
@@ -342,6 +368,17 @@ export class GameSession {
 
   public refreshNamesAndCatchments(): void {
     refreshSessionNamesAndCatchments(this);
+  }
+
+  public refreshPowerPreviewState(): void {
+    stepPowerMonthly(
+      this.powerGrid,
+      this.industrySystem,
+      this.townSystem,
+      this.roadGrid,
+      false
+    );
+    this.powerMesh.rebuild(this.terrainGrid, this.powerGrid);
   }
 
   public donateToTown(townId: number, amount: number): boolean {
@@ -411,7 +448,6 @@ export class GameSession {
   }
 
   public showRevenueToast(amount: number): void {
-    // Also share a small local prosperity bonus with the nearest town
     if (this.selectedTown) {
       this.townTreasury.donateToTown(
         this.selectedTown,
@@ -478,6 +514,7 @@ export class GameSession {
     this.roadGrid = new RoadGrid(sz, sz);
     this.roadDepotGrid = new RoadDepotGrid(sz, sz);
     this.roadStopGrid = new RoadStopGrid(sz, sz);
+    this.powerGrid = new PowerGrid(sz, sz);
     this.bridgeGrid = new BridgeGrid(sz, sz);
     this.tunnelGrid = new TunnelGrid(sz, sz);
     this.stationGrid = new StationGrid(sz, sz);
@@ -499,6 +536,7 @@ export class GameSession {
     this.terrainMesh.setGridVisible(keepGridVisible);
     this.treeMesh = new TreeMesh(this.terrainGrid, this.treeSystem);
     this.depositMesh.rebuild(this.terrainGrid, this.depositSystem);
+    this.powerMesh.rebuild(this.terrainGrid, this.powerGrid);
     this.railMesh.rebuild(this.terrainGrid, this.railGrid, this.bridgeGrid);
     this.roadMesh.rebuild(this.terrainGrid, this.roadGrid, this.bridgeGrid);
     this.roadStopMesh.rebuild(this.roadStopGrid);
@@ -517,6 +555,12 @@ export class GameSession {
     this.isoCamera.setMapBounds(sz, sz);
     this.selectedTile = null;
     this.selectedDeposit = null;
+    this.selectedSubstation = null;
+    this.powerStartTile = null;
+    this.pendingPowerPlan = null;
+    this.pendingSubstationValid = false;
+    this.pendingSubstationDemolish = null;
+    this.pendingPowerLineDemolish = null;
     this.selectedTrainId = null;
     this.selectedRoadVehicleId = null;
     onBeforeHud();
