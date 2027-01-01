@@ -1,11 +1,13 @@
 import { ECONOMY } from '../data/economy';
+import { applyPowerLinePlan } from '../core/power/PowerPlanner';
 import { stepTile, type EdgeDir } from '../core/rail/Pathfinder';
 import { applyRailPlan } from '../core/rail/RailPlanner';
 import { SIGNAL_MODES } from '../core/rail/SignalGrid';
 import { ROAD_E, ROAD_N, ROAD_S, ROAD_W } from '../core/road/RoadGrid';
 import { applyRoadPlan } from '../core/road/RoadPlanner';
-import { applyDemolishPlan } from '../core/world/DemolishSystem';
 import { DEPOT_DIRS, type GameSession } from './GameSession';
+
+export { commitDemolish } from './DemolishController';
 
 function oppositeRoadBit(dir: EdgeDir): number {
   switch (dir) {
@@ -87,6 +89,11 @@ export function clearPendingAll(s: GameSession): void {
   s.pendingRoadPlan = null;
   s.roadMesh.clearGhost();
 
+  s.powerStartTile = null;
+  s.pendingPowerPlan = null;
+  s.pendingSubstationValid = false;
+  s.powerMesh.clearGhost();
+
   s.pendingBuildTile = null;
   s.pendingStationPlan = null;
   s.pendingDepotValid = false;
@@ -113,6 +120,9 @@ export function clearPendingAll(s: GameSession): void {
   s.pendingRoadStopDemolish = null;
   s.pendingCrossingLightDemolish = null;
   s.pendingRoadDemolish = null;
+  s.pendingSubstationDemolish = null;
+  s.pendingPowerLineDemolish = null;
+
   s.selectedDepot = null;
   s.selectedDepotTrainId = null;
   s.selectedRoadDepot = null;
@@ -121,6 +131,7 @@ export function clearPendingAll(s: GameSession): void {
   s.selectedRoadStop = null;
   s.selectedTown = null;
   s.selectedDeposit = null;
+  s.selectedSubstation = null;
   s.lastStationWaiting = -1;
 
   s.fleetModalOpen = false;
@@ -175,7 +186,10 @@ export function previewBuilding(s: GameSession, tx: number, ty: number): void {
       s.bridgeGrid,
       s.stationGrid,
       s.tunnelGrid,
-      (x, y) => s.isExternalBuildingAt(x, y) || s.roadStopGrid.hasStopAt(x, y)
+      (x, y) =>
+        s.isExternalBuildingAt(x, y) ||
+        s.roadStopGrid.hasStopAt(x, y) ||
+        s.powerGrid.hasSubstationAt(x, y)
     );
     s.roadVehicleMesh.setGhostDepot(
       s.terrainGrid,
@@ -196,7 +210,7 @@ export function previewBuilding(s: GameSession, tx: number, ty: number): void {
       s.bridgeGrid,
       s.stationGrid,
       s.tunnelGrid,
-      s.isExternalBuildingAt
+      (x, y) => s.isExternalBuildingAt(x, y) || s.powerGrid.hasSubstationAt(x, y)
     );
     s.terrainMesh.highlightTile(tx, ty);
     s.roadStopMesh.setGhostStop(
@@ -206,6 +220,24 @@ export function previewBuilding(s: GameSession, tx: number, ty: number): void {
       s.roadStopKind,
       DEPOT_DIRS[s.depotDirIndex],
       s.pendingRoadStopValid && s.finance.canAfford(ECONOMY.road.stationTile)
+    );
+  } else if (s.toolMode === 'substation') {
+    s.pendingSubstationValid = s.powerGrid.canPlaceSubstation(
+      tx,
+      ty,
+      s.terrainGrid,
+      (x, y) =>
+        s.isSurfaceBuildingOrPortalAt(x, y) ||
+        s.railGrid.hasTrack(x, y) ||
+        s.bridgeGrid.hasBridgeAt(x, y) ||
+        s.stationGrid.hasStructureAt(x, y)
+    );
+    s.terrainMesh.highlightTile(tx, ty);
+    s.powerMesh.setGhostSubstation(
+      s.terrainGrid,
+      tx,
+      ty,
+      s.pendingSubstationValid && s.finance.canAfford(ECONOMY.power.substation)
     );
   } else if (s.toolMode === 'signal') {
     s.pendingSignalPlan = s.signalGrid.planSignalPlacement(
@@ -334,6 +366,19 @@ export function commitBuilding(s: GameSession, renderHud: () => void): void {
     s.roadStopMesh.rebuild(s.roadStopGrid);
     s.roadStopMesh.clearGhost();
     s.terrainMesh.clearTileHighlight();
+  } else if (s.toolMode === 'substation') {
+    if (!s.pendingSubstationValid || !s.finance.recordConstruction(ECONOMY.power.substation)) {
+      return;
+    }
+    s.powerGrid.placeSubstation(
+      s.pendingBuildTile.tx,
+      s.pendingBuildTile.ty,
+      s.terrainGrid,
+      s.treeSystem
+    );
+    s.powerMesh.clearGhost();
+    s.terrainMesh.clearTileHighlight();
+    s.refreshPowerPreviewState();
   } else if (s.toolMode === 'signal') {
     if (!s.pendingSignalPlan || !s.pendingSignalPlan.valid) return;
     if (!s.finance.recordConstruction(s.pendingSignalPlan.cost)) return;
@@ -385,6 +430,7 @@ export function commitBuilding(s: GameSession, renderHud: () => void): void {
   s.pendingDepotValid = false;
   s.pendingRoadDepotValid = false;
   s.pendingRoadStopValid = false;
+  s.pendingSubstationValid = false;
   s.pendingSignalPlan = null;
   s.pendingTunnelPlan = null;
   s.pendingCrossingLight = null;
@@ -421,7 +467,8 @@ export function previewCorner(s: GameSession, cx: number, cy: number): void {
       blockReason === null &&
       (s.railGrid.hasTrack(tile.tx, tile.ty) ||
         s.roadGrid.hasRoad(tile.tx, tile.ty) ||
-        s.bridgeGrid.hasBridgeAt(tile.tx, tile.ty))
+        s.bridgeGrid.hasBridgeAt(tile.tx, tile.ty) ||
+        s.powerGrid.hasLine(tile.tx, tile.ty))
     ) {
       blockReason = 'track';
     } else if (
@@ -429,7 +476,8 @@ export function previewCorner(s: GameSession, cx: number, cy: number): void {
       (s.isExternalBuildingAt(tile.tx, tile.ty) ||
         s.stationGrid.hasStructureAt(tile.tx, tile.ty) ||
         s.roadDepotGrid.hasDepotAt(tile.tx, tile.ty) ||
-        s.roadStopGrid.hasStopAt(tile.tx, tile.ty))
+        s.roadStopGrid.hasStopAt(tile.tx, tile.ty) ||
+        s.powerGrid.hasSubstationAt(tile.tx, tile.ty))
     ) {
       blockReason = 'building';
     }
@@ -459,6 +507,7 @@ export function commitTerraform(s: GameSession, renderHud: () => void): void {
   s.treeMesh.rebuild(s.terrainGrid, s.treeSystem);
   s.railMesh.rebuild(s.terrainGrid, s.railGrid, s.bridgeGrid);
   s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
+  s.powerMesh.rebuild(s.terrainGrid, s.powerGrid);
   s.signalMesh.rebuild(
     s.terrainGrid,
     s.signalGrid,
@@ -495,6 +544,7 @@ export function commitRoad(s: GameSession, renderHud: () => void): void {
   syncRoadConnections(s);
   s.treeMesh.rebuild(s.terrainGrid, s.treeSystem);
   s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
+  s.refreshPowerPreviewState();
 
   const lastTile = s.pendingRoadPlan.tiles[s.pendingRoadPlan.tiles.length - 1];
   s.pendingRoadPlan = null;
@@ -503,143 +553,16 @@ export function commitRoad(s: GameSession, renderHud: () => void): void {
   renderHud();
 }
 
-export function commitDemolish(s: GameSession, renderHud: () => void): void {
-  if (s.pendingTunnelDemolish) {
-    if (
-      s.pendingTunnelDemolish.mode === 'rail' &&
-      s.trainSystem.isTunnelOccupied(s.pendingTunnelDemolish.id, s.tunnelGrid)
-    ) {
-      renderHud();
-      return;
-    }
-    const len = s.tunnelGrid.getSpanLength(s.pendingTunnelDemolish);
-    const cost = len * ECONOMY.demolish.tunnelTile;
-    if (!s.finance.recordConstruction(cost)) return;
-    s.tunnelGrid.removeTunnel(s.pendingTunnelDemolish.id);
-    s.pendingTunnelDemolish = null;
-    s.tunnelMesh.rebuild(s.tunnelGrid);
-    s.refreshSignals();
-    s.terrainMesh.clearTileHighlight();
-    renderHud();
-    return;
-  }
+export function commitPowerLine(s: GameSession, renderHud: () => void): void {
+  if (!s.pendingPowerPlan || !s.pendingPowerPlan.valid) return;
+  if (!s.finance.recordConstruction(s.pendingPowerPlan.totalCost)) return;
 
-  if (s.pendingSignalDemolish) {
-    if (!s.finance.recordConstruction(ECONOMY.demolish.signal)) return;
-    s.signalGrid.removeSignalAt(
-      s.pendingSignalDemolish.tx,
-      s.pendingSignalDemolish.ty
-    );
-    s.pendingSignalDemolish = null;
-    s.refreshSignals();
-    s.terrainMesh.clearTileHighlight();
-    renderHud();
-    return;
-  }
-
-  if (s.pendingRoadStopDemolish) {
-    if (!s.finance.recordConstruction(ECONOMY.demolish.station)) return;
-    const removed = s.roadStopGrid.removeStopAt(
-      s.pendingRoadStopDemolish.tx,
-      s.pendingRoadStopDemolish.ty,
-      s.roadGrid
-    );
-    if (removed) {
-      s.roadVehicleSystem.onStopRemoved(-removed.id);
-      s.stationCargo.removeStation(-removed.id);
-      if (s.selectedRoadStop?.id === removed.id) {
-        s.selectedRoadStop = null;
-        s.lastStationWaiting = -1;
-      }
-      s.refreshNamesAndCatchments();
-    }
-    s.pendingRoadStopDemolish = null;
-    s.roadStopMesh.rebuild(s.roadStopGrid);
-    s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
-    s.terrainMesh.clearTileHighlight();
-    renderHud();
-    return;
-  }
-
-  if (s.pendingRoadDepotDemolish) {
-    if (!s.finance.recordConstruction(ECONOMY.demolish.depot)) return;
-    s.roadDepotGrid.removeDepotAt(
-      s.pendingRoadDepotDemolish.tx,
-      s.pendingRoadDepotDemolish.ty,
-      s.roadGrid
-    );
-    s.pendingRoadDepotDemolish = null;
-    s.roadVehicleMesh.rebuildDepots(s.roadDepotGrid);
-    s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
-    s.terrainMesh.clearTileHighlight();
-    renderHud();
-    return;
-  }
-
-  if (s.pendingCrossingLightDemolish) {
-    if (!s.finance.recordConstruction(ECONOMY.demolish.crossingLight)) return;
-    s.roadGrid.removeCrossingLight(
-      s.pendingCrossingLightDemolish.tx,
-      s.pendingCrossingLightDemolish.ty
-    );
-    s.pendingCrossingLightDemolish = null;
-    s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
-    s.terrainMesh.clearTileHighlight();
-    renderHud();
-    return;
-  }
-
-  if (s.pendingRoadDemolish) {
-    if (!s.finance.recordConstruction(ECONOMY.demolish.roadTile)) return;
-    s.roadGrid.removeRoad(s.pendingRoadDemolish.tx, s.pendingRoadDemolish.ty);
-    s.pendingRoadDemolish = null;
-    s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
-    s.terrainMesh.clearTileHighlight();
-    renderHud();
-    return;
-  }
-
-  if (!s.pendingDemolish || !s.pendingDemolish.valid) return;
-  if (!s.finance.recordConstruction(s.pendingDemolish.totalCost)) return;
-
-  const removedStationId = s.pendingDemolish.removeStationId;
-  const removedTownBuilding =
-    s.pendingDemolish.removeHouseId !== null ||
-    s.pendingDemolish.removeTownStructId !== null;
-
-  applyDemolishPlan(s.pendingDemolish, {
-    terrain: s.terrainGrid,
-    trees: s.treeSystem,
-    railGrid: s.railGrid,
-    bridgeGrid: s.bridgeGrid,
-    stationGrid: s.stationGrid,
-    industrySystem: s.industrySystem,
-    townSystem: s.townSystem
-  });
-
-  if (removedStationId !== null) {
-    s.trainSystem.onStationRemoved(removedStationId);
-    s.roadVehicleSystem.onStopRemoved(removedStationId);
-    s.stationCargo.removeStation(removedStationId);
-    if (s.selectedStation?.id === removedStationId) {
-      s.selectedStation = null;
-      s.lastStationWaiting = -1;
-    }
-    s.refreshNamesAndCatchments();
-  }
-  if (removedTownBuilding) {
-    s.refreshNamesAndCatchments();
-    s.townMesh.rebuild(s.townSystem);
-  }
-
-  s.roadGrid.pruneInvalidCrossingLights(s.railGrid);
+  applyPowerLinePlan(s.pendingPowerPlan, s.powerGrid, s.treeSystem);
+  const lastTile = s.pendingPowerPlan.tiles[s.pendingPowerPlan.tiles.length - 1];
+  s.pendingPowerPlan = null;
+  s.powerStartTile = lastTile ? { tx: lastTile.tx, ty: lastTile.ty } : null;
   s.treeMesh.rebuild(s.terrainGrid, s.treeSystem);
-  s.railMesh.rebuild(s.terrainGrid, s.railGrid, s.bridgeGrid);
-  s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
-  s.stationMesh.rebuild(s.stationGrid);
-  s.refreshSignals();
-
-  s.pendingDemolish = null;
-  s.terrainMesh.clearTileHighlight();
+  s.refreshPowerPreviewState();
+  s.powerMesh.setGhostLinePlan(s.terrainGrid, null, s.powerStartTile, true);
   renderHud();
 }
