@@ -165,7 +165,8 @@ export const fi: TranslationDict = {
     toastMineLow: 'Kaivoksen {name} varannot käyvät vähiin!',
     toastMineDepleted: '{name} on ehtynyt ja suljettu!',
     toastFactoryWarn: '{name} varoittaa: suljetaan {months} kk päästä ilman kuljetuksia!',
-    toastFactoryClosed: '{name} suljettiin käyttämättömänä!'
+    toastFactoryClosed: '{name} suljettiin käyttämättömänä!',
+    transportGraceActive: 'Sulkeminen tauotettu {months} kk (kuljetusrakennus lähellä)',
   },
   stations: {
     waiting: 'Odottava rahti',
@@ -189,7 +190,13 @@ export const fi: TranslationDict = {
     treasuryLabel: 'Kaupungin kassa & uudet laitokset',
     treasuryBalance: 'Kassa: {amount} / {goal}',
     donateBtn: 'Lahjoita +{amount}',
-    toastInvestedIndustry: '{town} rakennutti uuden laitoksen: {industry}!'
+    toastInvestedIndustry: '{town} rakennutti uuden laitoksen: {industry}!',
+    idleFactoryDrain: 'tyhjät tehtaat',
+    cashCrisisHint: 'Kassakriisi ($0): tyhjät tehtaat sulkeutuvat nopeammin!',
+    councilSupportingHint: 'Kaupunginhallitus tukee {count} tyhjää tehdasta kassastaan',
+    toastCouncilSubsidized: '{town} tukee kohdetta {industry} kassastaan',
+    toastCouncilCutLosses: '{town} lopetti tappiollisen kohteen {industry} tukemisen',
+    toastCouncilRescued: '{town} käytti varoja pelastaakseen kohteen {industry}!',
   },
   depot: {
     title: 'Veturivarikko',
