@@ -73,6 +73,48 @@ export function buildHudBadgeState(c: HudRenderContext): HudBadgeState {
       badgeClass = 'tile-badge cost';
       badgeText = `🏭 ${t('tools.depot')} (${c.depotDir}) · ${formatCurrency(ECONOMY.rail.depot)}`;
     }
+  } else if (c.toolMode === 'dock' && c.pendingDockPlan) {
+    showConfirmBar = true;
+    if (!c.pendingDockPlan.valid) {
+      badgeClass = 'tile-badge error';
+      badgeText =
+        c.pendingDockPlan.reason === 'blocked'
+          ? t('hud.blockedBuilding')
+          : t('water.needShore');
+    } else if (!c.finance.canAfford(ECONOMY.water.dock)) {
+      badgeClass = 'tile-badge error';
+      badgeText = `${formatCurrency(ECONOMY.water.dock)} · ${t('hud.notEnoughCash')}`;
+    } else {
+      canConfirm = true;
+      badgeClass = 'tile-badge cost';
+      badgeText = `⚓ ${t('water.dockTool')} (${c.pendingDockPlan.dir}) · ${formatCurrency(ECONOMY.water.dock)}`;
+    }
+  } else if (c.toolMode === 'ship_depot' && c.pendingBuildTile) {
+    showConfirmBar = true;
+    if (!c.pendingShipDepotValid) {
+      badgeClass = 'tile-badge error';
+      badgeText = t('water.needWater');
+    } else if (!c.finance.canAfford(ECONOMY.water.depot)) {
+      badgeClass = 'tile-badge error';
+      badgeText = `${formatCurrency(ECONOMY.water.depot)} · ${t('hud.notEnoughCash')}`;
+    } else {
+      canConfirm = true;
+      badgeClass = 'tile-badge cost';
+      badgeText = `🏭 ${t('water.depotTool')} (${c.depotDir}) · ${formatCurrency(ECONOMY.water.depot)}`;
+    }
+  } else if (c.toolMode === 'buoy' && c.pendingBuildTile) {
+    showConfirmBar = true;
+    if (!c.pendingBuoyValid) {
+      badgeClass = 'tile-badge error';
+      badgeText = t('water.needWater');
+    } else if (!c.finance.canAfford(ECONOMY.water.buoy)) {
+      badgeClass = 'tile-badge error';
+      badgeText = `${formatCurrency(ECONOMY.water.buoy)} · ${t('hud.notEnoughCash')}`;
+    } else {
+      canConfirm = true;
+      badgeClass = 'tile-badge cost';
+      badgeText = `🛟 ${t('water.buoyTool')} · ${formatCurrency(ECONOMY.water.buoy)}`;
+    }
   } else if (c.toolMode === 'substation' && c.pendingBuildTile) {
     showConfirmBar = true;
     if (!c.pendingSubstationValid) {
@@ -243,6 +285,30 @@ export function buildHudBadgeState(c: HudRenderContext): HudBadgeState {
       const w = plan.maxX - plan.minX + 1;
       const h = plan.maxY - plan.minY + 1;
       badgeText = `💣 ${t('hud.demolishArea', { w, h, count: plan.itemCount })} · ${formatCurrency(plan.totalCost)}`;
+    }
+  } else if (c.toolMode === 'demolish' && c.pendingWaterDemolish) {
+    showConfirmBar = true;
+    confirmLabel = `💣 ${t('hud.demolish')}`;
+    const w = c.pendingWaterDemolish;
+    const cost =
+      w.kind === 'dock'
+        ? ECONOMY.demolish.dock
+        : w.kind === 'ship_depot'
+          ? ECONOMY.demolish.shipDepot
+          : ECONOMY.demolish.buoy;
+    const labelKey =
+      w.kind === 'dock'
+        ? 'water.demolishDock'
+        : w.kind === 'ship_depot'
+          ? 'water.demolishDepot'
+          : 'water.demolishBuoy';
+    if (!c.finance.canAfford(cost)) {
+      badgeClass = 'tile-badge error';
+      badgeText = `${formatCurrency(cost)} · ${t('hud.notEnoughCash')}`;
+    } else {
+      canConfirm = true;
+      badgeClass = 'tile-badge cost';
+      badgeText = `💣 ${t(labelKey)} · ${formatCurrency(cost)}`;
     }
   } else if (c.toolMode === 'demolish' && c.pendingTunnelDemolish) {
     showConfirmBar = true;
@@ -450,6 +516,7 @@ export function buildHudBadgeState(c: HudRenderContext): HudBadgeState {
     !c.trainModalOpen &&
     !c.roadVehicleModalOpen &&
     !c.financeModalOpen &&
+    !c.notificationsModalOpen &&
     !c.selectedIndustry &&
     !c.selectedStation &&
     !c.selectedRoadStop &&
@@ -460,13 +527,25 @@ export function buildHudBadgeState(c: HudRenderContext): HudBadgeState {
     c.terrainGrid.isValidTile(c.selectedTile.tx, c.selectedTile.ty)
   ) {
     const { tx, ty } = c.selectedTile;
+    const inspectedDock = c.waterGrid?.getDockAt(tx, ty);
+    const inspectedShipDepot = c.waterGrid?.getShipDepotAt(tx, ty);
+    const inspectedBuoy = c.waterGrid?.getBuoyAt(tx, ty);
     const inspectedPortal = c.tunnelGrid.getPortalAt(tx, ty);
     const inspectedSignal = c.signalGrid.getSignalAt(tx, ty);
     const inspectedStop = c.roadStopGrid.getStopAt(tx, ty);
     const inspectedDeposit = c.depositSystem?.getDepositAt(tx, ty, true);
     const inspectedPowerLine = c.powerGrid?.hasLine(tx, ty) ?? false;
 
-    if (inspectedPortal) {
+    if (inspectedDock) {
+      badgeClass = 'tile-badge';
+      badgeText = `⚓ ${inspectedDock.name} (${inspectedDock.dir})`;
+    } else if (inspectedShipDepot) {
+      badgeClass = 'tile-badge';
+      badgeText = `🏭 ${t('water.depotTool')} #${inspectedShipDepot.id} (${inspectedShipDepot.dir})`;
+    } else if (inspectedBuoy) {
+      badgeClass = 'tile-badge';
+      badgeText = `🛟 ${inspectedBuoy.name}`;
+    } else if (inspectedPortal) {
       const len = c.tunnelGrid.getSpanLength(inspectedPortal.tunnel);
       const key =
         inspectedPortal.tunnel.mode === 'road'
