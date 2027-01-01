@@ -1,10 +1,15 @@
 import * as THREE from 'three';
+import { WATER_LEVEL } from '../core/world/TerrainGrid';
 import { IsoCamera } from '../render/IsoCamera';
+import { HEIGHT_SCALE } from '../render/TerrainMesh';
 
 interface PointerPos {
   x: number;
   y: number;
 }
+
+const WATER_SURFACE_Y = (WATER_LEVEL + 0.35) * HEIGHT_SCALE;
+const WATER_PICK_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), -WATER_SURFACE_Y);
 
 export class TouchController {
   private readonly canvas: HTMLCanvasElement;
@@ -13,6 +18,7 @@ export class TouchController {
   private readonly onTileTap: (tx: number, ty: number, wx: number, wz: number) => void;
 
   private readonly raycaster = new THREE.Raycaster();
+  private readonly waterHitPoint = new THREE.Vector3();
   private readonly pointers = new Map<number, PointerPos>();
   private downPos: PointerPos | null = null;
   private movedPx = 0;
@@ -105,9 +111,28 @@ export class TouchController {
 
     this.raycaster.setFromCamera(ndc, this.isoCamera.camera);
     const hits = this.raycaster.intersectObject(this.getPickTarget(), false);
-    if (hits.length > 0) {
-      const p = hits[0].point;
-      this.onTileTap(Math.floor(p.x), Math.floor(p.z), p.x, p.z);
+    if (hits.length === 0) return;
+
+    const p = hits[0].point;
+
+    // When tapping over water (seabed lies below WATER_SURFACE_Y), project onto the
+    // water surface plane so ships, shipyards, buoys, and sea deposits match visuals.
+    if (p.y < WATER_SURFACE_Y - 0.01) {
+      const waterHit = this.raycaster.ray.intersectPlane(
+        WATER_PICK_PLANE,
+        this.waterHitPoint
+      );
+      if (waterHit) {
+        this.onTileTap(
+          Math.floor(waterHit.x),
+          Math.floor(waterHit.z),
+          waterHit.x,
+          waterHit.z
+        );
+        return;
+      }
     }
+
+    this.onTileTap(Math.floor(p.x), Math.floor(p.z), p.x, p.z);
   }
 }
