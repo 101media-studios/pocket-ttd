@@ -91,12 +91,23 @@ export function commitDemolish(s: GameSession, renderHud: () => void): void {
   }
 
   if (s.pendingRoadDepotDemolish) {
+    const parkedInDepot = s.roadVehicleSystem.getVehiclesInDepot(
+      s.pendingRoadDepotDemolish.id
+    );
+    if (parkedInDepot.length > 0) {
+      renderHud();
+      return;
+    }
     if (!s.finance.recordConstruction(ECONOMY.demolish.depot)) return;
+    const removedId = s.pendingRoadDepotDemolish.id;
     s.roadDepotGrid.removeDepotAt(
       s.pendingRoadDepotDemolish.tx,
       s.pendingRoadDepotDemolish.ty,
       s.roadGrid
     );
+    if (s.selectedRoadDepot?.id === removedId) {
+      s.selectedRoadDepot = null;
+    }
     s.pendingRoadDepotDemolish = null;
     s.roadVehicleMesh.rebuildDepots(s.roadDepotGrid);
     s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
