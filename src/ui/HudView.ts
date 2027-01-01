@@ -1,4 +1,5 @@
 import { getActiveGameSession } from '../app/GameSession';
+import type { AreaDemolishPlan } from '../app/AreaDemolish';
 import type { FinanceSystem, TransportCategory } from '../core/economy/FinanceSystem';
 import type { IndustryInstance } from '../core/economy/IndustrySystem';
 import type {
@@ -155,6 +156,7 @@ export interface HudRenderContext {
     reason?: 'not_crossing' | 'exists';
   } | null;
   pendingTownStructPlan: TownStructurePlan | null;
+  pendingAreaDemolish?: AreaDemolishPlan | null;
   pendingDemolish: DemolishPlan | null;
   pendingSignalDemolish: Signal | null;
   pendingTunnelDemolish: TunnelSpan | null;
@@ -195,6 +197,10 @@ export function buildHudHtml(rawCtx: HudRenderContext): string {
       rawCtx.pendingSubstationDemolish !== undefined
         ? rawCtx.pendingSubstationDemolish
         : (session?.pendingSubstationDemolish ?? null),
+    pendingAreaDemolish:
+      rawCtx.pendingAreaDemolish !== undefined
+        ? rawCtx.pendingAreaDemolish
+        : (session?.pendingAreaDemolish ?? null),
     pendingPowerLineDemolish:
       rawCtx.pendingPowerLineDemolish !== undefined
         ? rawCtx.pendingPowerLineDemolish
