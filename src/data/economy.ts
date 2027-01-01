@@ -90,8 +90,9 @@ export const ECONOMY = {
     townHouse: 220,
     playerTownStructure: 140,
     powerLineTile: 12,
-    substation: 90,
+    substation: 90
   },
+
   /** Power grid infrastructure, fuel-to-MW conversion, sales tariffs & upkeep */
   power: {
     lineTile: 28,
@@ -120,6 +121,7 @@ export const ECONOMY = {
       }
     } as Record<string, PowerGeneratorEconomySpec | undefined>
   },
+
   /** Signal routing, waiting & train crash clearing balance */
   signals: {
     occupiedBlockPathPenalty: 8.0,
@@ -182,9 +184,6 @@ export const ECONOMY = {
 
   /**
    * SINGLE TUNING KNOB BLOCK for mine reserves & idle factory death timers!
-   * - Change `baseMineReserveUnits` to scale all mine lifetimes globally.
-   * - Tweak `depositMultipliers` per resource kind.
-   * - Tweak `factoryIdleWarningMonths` & `factoryIdleCloseMonths` for factory closure timing.
    */
   industryLifecycle: {
     /** Master reserve base unit count (multiplied by depositMultipliers[kind]) */
@@ -209,6 +208,14 @@ export const ECONOMY = {
     factoryIdleWarningMonths: 24,
     /** Consecutive months without input deliveries before factory closes permanently */
     factoryIdleCloseMonths: 36,
+    /** Closure timer speed when owner town is bankrupt ($0) */
+    bankruptClosureMultiplier: 2.0,
+    /** Closure timer speed when a wealthy town council cross-subsidizes an idle factory */
+    richSubsidyClosureMultiplier: 0.5,
+    /** Grace months granted when player builds a station/stop/depot near a factory */
+    transportBuildGraceMonths: 18,
+    /** Tile radius around a new transport structure that pauses factory closure timers */
+    transportGraceRadius: 5,
     /** Player emergency subsidy to keep an idle factory open */
     factorySubsidyCost: 2200,
     factorySubsidyExtendMonths: 24,
@@ -216,11 +223,32 @@ export const ECONOMY = {
     closedRuinMonths: 6
   },
 
-  /** Town wealth accumulation, player donations & autonomous new industry investments */
+  /** Town wealth accumulation, owner margins, hidden Town Council & autonomous investments */
   townTreasury: {
     startingTreasury: 1800,
     baseMonthlyTax: 65,
     monthlyTaxPerPop: 0.45,
+    /** Owner town margin earned per unit of cargo produced by its owned industries */
+    ownerMarginPerUnit: 6,
+    /** Monthly drain on owner town treasury per idle processing factory */
+    idleFactoryMonthlyDrain: 160,
+    /** Treasury level above which the Town Council cross-subsidizes idle factories */
+    richCouncilThreshold: 4500,
+    /** Buffer the Town Council keeps when triaging crises from player donations */
+    crisisBufferTarget: 1200,
+    /** Treasury cost & rescue duration when Town Council saves an endangered factory */
+    councilRescueCost: 1500,
+    councilRescueMonths: 12,
+    /** Base months a wealthy council tolerates cross-subsidizing a zero-activity factory */
+    councilBasePatienceMonths: 24,
+    /** Archetype patience multipliers for the hidden Town Council */
+    archetypePatienceMultipliers: {
+      industrial: 1.35,
+      mountain: 1.05,
+      woodland: 1.0,
+      market: 0.75,
+      coastal: 0.75
+    } as Record<string, number>,
     /** Share of nearby transport delivery revenue added to local town wealth */
     deliveryTaxShare: 0.12,
     /** Treasury threshold at which a town council autonomously funds a new mine or factory */
