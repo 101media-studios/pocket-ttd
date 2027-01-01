@@ -278,6 +278,21 @@ export const fi: TranslationDict = {
     shortCoalMine: 'Kaivos',
     shortPowerPlant: 'Voimala'
   },
+  power: {
+    menu: 'Sähkö',
+    lineTool: 'Voimalinja',
+    substationTool: 'Muuntamo',
+    selectEndTile: 'Valitse voimalinjan kohderuutu tai muuntamo',
+    waterTooWide: 'Vesistö on liian leveä sähköpylväille',
+    electrified: 'Sähköistetty',
+    substationTitle: 'Muuntamo #{id}',
+    statusLive: 'Verkko toiminnassa: syöttää {gen} / {demand} MW',
+    statusNoFuel: 'Ei sähköä — voimalaitos tarvitsee hiili-/polttoainekuljetuksia!',
+    statusNoConsumers: 'Voimala valmiina ({cap} MW) — yhdistä linja kaupungin tai tehtaan muuntamoon',
+    gridFlow: 'Syöttö / Kulutus',
+    monthlySales: 'Sähkönmyynti kuukaudessa',
+    substationHint: 'Rakenna muuntamo voimalaitoksen viereen ja toinen kaupungin tai tehtaan viereen, ja vedä niiden välille voimalinja.'
+  },
   finance: {
     title: 'Yrityksen talous',
     cash: 'Kassa',
@@ -296,6 +311,7 @@ export const fi: TranslationDict = {
     netTotal: 'Tulos',
     borrow: 'Lainaa +{amount}',
     repay: 'Lyhennä -{amount}',
-    deliveredToast: 'Toimitus +{amount}'
+    deliveredToast: 'Toimitus +{amount}',
+    utilityIncome: 'Sähkö & verkot',
   }
 };
