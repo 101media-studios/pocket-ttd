@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ECONOMY } from '../data/economy';
 import { FinanceSystem, type TransportCategory } from '../core/economy/FinanceSystem';
 import { IndustrySystem, type IndustryInstance } from '../core/economy/IndustrySystem';
-import { ResourceDepositSystem } from '../core/economy/ResourceDepositSystem';
+import { ResourceDepositSystem, type ResourceDeposit} from '../core/economy/ResourceDepositSystem';
 import { StationCargoSystem } from '../core/economy/StationCargoSystem';
 import {
   TownSystem,
@@ -157,6 +157,7 @@ export class GameSession {
   public selectedStation: Station | null = null;
   public selectedRoadStop: RoadStop | null = null;
   public selectedTown: Town | null = null;
+  public selectedDeposit: ResourceDeposit | null = null;
 
   public revenueToastText: string | null = null;
   public revenueToastTimer = 0;
@@ -282,7 +283,8 @@ export class GameSession {
       this.mapSeed + 409,
       this.industrySystem,
       this.townSystem,
-      this.isBlockedForWorldGrowth
+      this.isBlockedForWorldGrowth,
+      this.currentYear
     );
     this.townTreasury.syncTownFields(this.townSystem);
     this.refreshNamesAndCatchments();
@@ -514,6 +516,7 @@ export class GameSession {
 
     this.isoCamera.setMapBounds(sz, sz);
     this.selectedTile = null;
+    this.selectedDeposit = null;
     this.selectedTrainId = null;
     this.selectedRoadVehicleId = null;
     onBeforeHud();
