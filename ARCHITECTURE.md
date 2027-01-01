@@ -78,6 +78,8 @@ Pocket Transport Tycoon (`PocketTTD`) is a mobile-first isometric low-poly 3D tr
 - `HudController.ts`, `HudView.ts`, `ModalWiring.ts`, `MapTapHandler.ts`, `TouchController.ts`.
 - Modals: `DepotModal.ts`, `RoadDepotModal.ts`, `TrainModal.ts`, `RoadVehicleModal.ts`, `FleetModal.ts`, `EntityInfoModal.ts` (including `🏛+🚏` multimodal hub header), `FinanceModal.ts`.
 - `src/ui/VehicleModalWiring.ts` — Extracted fleet, train, and road vehicle modal event wiring.
+- `src/ui/HudBadgeBuilder.ts` — Tile status badge, deposit inspection summary & build confirmation state builder.
+- `src/ui/HudToolbarBuilder.ts` — Sub-menu rows (`Rail`, `Road`, `Civic`) and main bottom toolbar HTML builder.
 
 ### `src/i18n/` — Localization
 - `index.ts`: Typed `t(key, params)` helper, locale state, and formatters.
