@@ -4,6 +4,7 @@ import {
   previewCorner
 } from '../app/BuildController';
 import type { GameSession } from '../app/GameSession';
+import { planPowerLineRoute } from '../core/power/PowerPlanner';
 import { stepTile } from '../core/rail/Pathfinder';
 import { planRailRoute } from '../core/rail/RailPlanner';
 import { SIGNAL_MODES } from '../core/rail/SignalGrid';
@@ -45,6 +46,7 @@ export function handleMapTap(
     s.toolMode === 'depot' ||
     s.toolMode === 'road_depot' ||
     s.toolMode === 'road_stop' ||
+    s.toolMode === 'substation' ||
     s.toolMode === 'tunnel' ||
     s.toolMode === 'road_tunnel' ||
     s.toolMode === 'crossing_light' ||
@@ -61,11 +63,14 @@ export function handleMapTap(
     s.terrainMesh.highlightTile(tx, ty);
     const existingPortal = s.tunnelGrid.getPortalAt(tx, ty);
     const existingSignal = s.signalGrid.getSignalAt(tx, ty);
+    const existingSubstation = s.powerGrid.getSubstationAt(tx, ty);
     const existingRoadStop = s.roadStopGrid.getStopAt(tx, ty);
     const existingRoadDepot = s.roadDepotGrid.getDepotAt(tx, ty);
 
     s.pendingTunnelDemolish = null;
     s.pendingSignalDemolish = null;
+    s.pendingSubstationDemolish = null;
+    s.pendingPowerLineDemolish = null;
     s.pendingRoadStopDemolish = null;
     s.pendingRoadDepotDemolish = null;
     s.pendingCrossingLightDemolish = null;
@@ -76,6 +81,10 @@ export function handleMapTap(
       s.pendingTunnelDemolish = existingPortal.tunnel;
     } else if (existingSignal) {
       s.pendingSignalDemolish = existingSignal;
+    } else if (existingSubstation) {
+      s.pendingSubstationDemolish = existingSubstation;
+    } else if (s.powerGrid.hasLine(tx, ty)) {
+      s.pendingPowerLineDemolish = { tx, ty };
     } else if (existingRoadStop) {
       s.pendingRoadStopDemolish = existingRoadStop;
     } else if (existingRoadDepot) {
@@ -183,6 +192,39 @@ export function handleMapTap(
     return;
   }
 
+  if (s.toolMode === 'power_line') {
+    if (!s.terrainGrid.isValidTile(tx, ty)) return;
+    if (!s.powerStartTile) {
+      if (s.terrainGrid.isWaterTile(tx, ty)) return;
+      s.powerStartTile = { tx, ty };
+      s.pendingPowerPlan = null;
+      s.powerMesh.setGhostLinePlan(s.terrainGrid, null, s.powerStartTile, true);
+    } else {
+      s.pendingPowerPlan = planPowerLineRoute(
+        s.powerStartTile.tx,
+        s.powerStartTile.ty,
+        tx,
+        ty,
+        s.terrainGrid,
+        s.powerGrid,
+        s.treeSystem,
+        (bx, by) =>
+          s.isExternalBuildingAt(bx, by) ||
+          s.stationGrid.hasStructureAt(bx, by) ||
+          s.roadDepotGrid.hasDepotAt(bx, by) ||
+          s.roadStopGrid.getStopAt(bx, by)?.kind === 'freight_bay'
+      );
+      s.powerMesh.setGhostLinePlan(
+        s.terrainGrid,
+        s.pendingPowerPlan,
+        s.powerStartTile,
+        s.finance.canAfford(s.pendingPowerPlan.totalCost)
+      );
+    }
+    hud.render();
+    return;
+  }
+
   if (s.toolMode === 'raise' || s.toolMode === 'lower') {
     const cx = Math.round(wx);
     const cy = Math.round(wz);
@@ -236,9 +278,10 @@ export function handleMapTap(
     return;
   }
 
-s.selectedTile = { tx, ty };
+  s.selectedTile = { tx, ty };
   const tappedDepot = s.stationGrid.getDepotAt(tx, ty) ?? null;
   const tappedRoadDepot = s.roadDepotGrid.getDepotAt(tx, ty) ?? null;
+  const tappedSubstation = s.powerGrid.getSubstationAt(tx, ty) ?? null;
   const tappedRoadStop = s.roadStopGrid.getStopAt(tx, ty) ?? null;
   const tappedStation = s.stationGrid.getStationAt(tx, ty) ?? null;
   const tappedIndustry = s.industrySystem.getIndustryAt(tx, ty) ?? null;
@@ -259,6 +302,9 @@ s.selectedTile = { tx, ty };
   } else if (tappedRoadDepot) {
     clearPendingAll(s);
     s.selectedRoadDepot = tappedRoadDepot;
+  } else if (tappedSubstation) {
+    clearPendingAll(s);
+    s.selectedSubstation = tappedSubstation;
   } else if (tappedRoadStop) {
     clearPendingAll(s);
     s.selectedRoadStop = tappedRoadStop;
@@ -279,6 +325,7 @@ s.selectedTile = { tx, ty };
   } else {
     s.selectedDepot = null;
     s.selectedRoadDepot = null;
+    s.selectedSubstation = null;
     s.selectedRoadStop = null;
     s.selectedStation = null;
     s.selectedIndustry = null;
