@@ -6,6 +6,13 @@ export interface VehiclePriceSpec {
   runningCostPerYear: number;
 }
 
+export interface PowerGeneratorEconomySpec {
+  fuelCargo: CargoId;
+  /** Megawatts generated for 1 month per 1 unit of delivered fuel burned */
+  mwPerFuelUnit: number;
+  maxOutputMw: number;
+}
+
 export interface CargoEconomySpec {
   baseRate: number;
   graceDays: number;
@@ -81,9 +88,38 @@ export const ECONOMY = {
     station: 120,
     depot: 90,
     townHouse: 220,
-    playerTownStructure: 140
+    playerTownStructure: 140,
+    powerLineTile: 12,
+    substation: 90,
   },
-
+  /** Power grid infrastructure, fuel-to-MW conversion, sales tariffs & upkeep */
+  power: {
+    lineTile: 28,
+    waterSpanTile: 65,
+    substation: 420,
+    lineTileUpkeepPerYear: 4,
+    substationUpkeepPerYear: 48,
+    /** Tile radius around a substation within which it links power plants, towns, or factories */
+    substationCatchmentRadius: 3,
+    /** Monthly electricity sales income earned per 1 MW delivered to towns/factories */
+    revenuePerMegawattMonth: 16,
+    /** Town electricity demand per resident (e.g. 250 pop -> ~25 MW) */
+    townMegawattsPerPop: 0.1,
+    /** Extra monthly population growth bonus when a town is electrified */
+    poweredTownGrowthBonus: 4,
+    /** Electricity demand of a connected processing factory (e.g. Sawmill) */
+    factoryDemandMw: 16,
+    /** Output bonus multiplier for electrified processing factories (+25%) */
+    poweredFactoryOutputMultiplier: 1.25,
+    /** Fuel-burning power plants (0 fuel in storedInput = 0 MW output!) */
+    generators: {
+      power_plant: {
+        fuelCargo: 'coal',
+        mwPerFuelUnit: 3,
+        maxOutputMw: 140
+      }
+    } as Record<string, PowerGeneratorEconomySpec | undefined>
+  },
   /** Signal routing, waiting & train crash clearing balance */
   signals: {
     occupiedBlockPathPenalty: 8.0,
