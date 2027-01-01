@@ -3,7 +3,9 @@ import './style.css';
 import { GameSession, SPEEDS } from './app/GameSession';
 import { ECONOMY } from './data/economy';
 import { onLocaleChange } from './i18n';
+import { FloatingTextOverlay } from './ui/FloatingTextOverlay';
 import { HudController } from './ui/HudController';
+import { MapLabelsOverlay } from './ui/MapLabelsOverlay';
 import { handleMapTap } from './ui/MapTapHandler';
 import { TouchController } from './ui/TouchController';
 
@@ -24,6 +26,8 @@ scene.add(new THREE.HemisphereLight(0xcfe8ff, 0x5c4d3c, 0.75));
 
 const session = new GameSession(scene, window.innerWidth / window.innerHeight);
 const hud = new HudController(session, uiRoot);
+const mapLabels = new MapLabelsOverlay();
+const floatingText = new FloatingTextOverlay();
 
 new TouchController(
   canvas,
@@ -161,6 +165,9 @@ function animate(now: number): void {
 
   session.isoCamera.update(dt);
   renderer.render(scene, session.isoCamera.camera);
+
+  mapLabels.sync(session, hud, window.innerWidth, window.innerHeight);
+  floatingText.sync(session, dt, window.innerWidth, window.innerHeight);
 }
 
 requestAnimationFrame(animate);
