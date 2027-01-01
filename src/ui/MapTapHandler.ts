@@ -179,7 +179,8 @@ export function handleMapTap(
         s.treeSystem,
         s.stationGrid,
         s.isBlockingBuildingAt,
-        s.tunnelGrid
+        s.tunnelGrid,
+        s.roadGrid
       );
       s.railMesh.setGhostPlan(
         s.terrainGrid,
