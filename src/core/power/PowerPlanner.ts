@@ -52,7 +52,8 @@ export function planPowerLineRoute(
   terrain: TerrainGrid,
   powerGrid: PowerGrid,
   trees: TreeSystem,
-  isBlockingBuildingAt: (tx: number, ty: number) => boolean
+  isBlockingBuildingAt: (tx: number, ty: number) => boolean,
+  isTransportCorridorAt?: (tx: number, ty: number) => boolean
 ): PowerLinePlan {
   const invalid = (reason: PowerLinePlan['reason']): PowerLinePlan => ({
     valid: false,
@@ -141,7 +142,9 @@ export function planPowerLineRoute(
       }
 
       const existing = powerGrid.hasAnyPowerAt(nx, ny);
-      const stepCost = existing ? 0.35 : isWater ? 2.1 : 1.0;
+      const corridorPenalty =
+        !existing && !isWater && isTransportCorridorAt?.(nx, ny) ? 0.45 : 0;
+      const stepCost = (existing ? 0.35 : isWater ? 2.1 : 1.0) + corridorPenalty;
       const tentativeG = cur.g + stepCost;
       const nKey = stateKey(nx, ny, nextWaterRun);
 
