@@ -1,11 +1,21 @@
-export type DepositKind = 'coal' | 'iron_ore' | 'gold' | 'silver' | 'crude_oil';
+export type DepositKind =
+  | 'coal'
+  | 'iron_ore'
+  | 'silver'
+  | 'crude_oil'
+  | 'gold'
+  | 'lithium';
 
 export interface DepositDef {
   id: DepositKind;
   nameKey: string;
   icon: string;
-  /** IndustryDef.id built when a wealthy town develops this deposit (null = future era/chain) */
+  /** Game year when geological surveys reveal this resource on the map */
+  discoveryYear: number;
+  /** IndustryDef.id built when a wealthy town develops this deposit (null = future chain) */
   industryDefId: string | null;
+  /** Optional year shown in UI when extraction industry technology unlocks */
+  industryUnlockYear: number;
   minElevation: number;
   maxElevation: number;
   /** Relative spawn weight on map generation */
@@ -19,30 +29,19 @@ export interface DepositDef {
  * Automatically scaled down slightly on 64x64 maps and up on 256x256 / 512x512 maps.
  */
 export const INDUSTRY_SPACING = {
-  /** Minimum center-to-center distance between ANY two industries */
   minIndustryDist: 18,
-  /** Minimum center-to-center distance between two industries of the SAME type */
   minSameIndustryDist: 28,
-  /** Empty tile buffer kept clear between any industry footprint and town houses */
   industryTownHouseBuffer: 4,
 
-  /** Minimum distance between two different resource deposits */
   minDepositToDepositDist: 18,
-  /** Minimum distance between two deposits of the SAME resource kind */
   minSameDepositDist: 26,
-  /** Minimum distance from a deposit to any unrelated industry */
   minDepositToIndustryDist: 16,
-  /** Minimum distance from a deposit to an industry of its own chain (e.g. coal <-> coal_mine) */
   minDepositToMatchingIndustryDist: 26,
-  /** Minimum distance from a deposit to a town center */
   minDepositToTownCenterDist: 11,
-  /** Empty tile buffer between a deposit marker and town houses */
   depositTownHouseBuffer: 5,
 
-  /** Search ring around town center when a wealthy town builds a non-mine factory */
   townInvestMinRadius: 9,
   townInvestMaxRadius: 26,
-  /** Cap on total active industries relative to initial map target count (prevents overcrowding) */
   maxMapIndustryMultiplier: 1.5
 } as const;
 
@@ -59,7 +58,9 @@ export const DEPOSIT_DEFS: readonly DepositDef[] = [
     id: 'coal',
     nameKey: 'deposits.coal',
     icon: '🪨',
+    discoveryYear: 1930,
     industryDefId: 'coal_mine',
+    industryUnlockYear: 1930,
     minElevation: 2,
     maxElevation: 7,
     spawnWeight: 14,
@@ -70,7 +71,9 @@ export const DEPOSIT_DEFS: readonly DepositDef[] = [
     id: 'iron_ore',
     nameKey: 'deposits.ironOre',
     icon: '⛏️',
+    discoveryYear: 1930,
     industryDefId: null,
+    industryUnlockYear: 1938,
     minElevation: 3,
     maxElevation: 8,
     spawnWeight: 8,
@@ -78,37 +81,56 @@ export const DEPOSIT_DEFS: readonly DepositDef[] = [
     accentColor: 0xb45309
   },
   {
-    id: 'crude_oil',
-    nameKey: 'deposits.crudeOil',
-    icon: '🛢️',
-    industryDefId: null,
-    minElevation: 2,
-    maxElevation: 3,
-    spawnWeight: 6,
-    markerColor: 0x1e293b,
-    accentColor: 0x38bdf8
-  },
-  {
     id: 'silver',
     nameKey: 'deposits.silver',
     icon: '🥈',
+    discoveryYear: 1942,
     industryDefId: null,
+    industryUnlockYear: 1945,
     minElevation: 4,
     maxElevation: 9,
-    spawnWeight: 4,
+    spawnWeight: 5,
     markerColor: 0x94a3b8,
     accentColor: 0xe2e8f0
+  },
+  {
+    id: 'crude_oil',
+    nameKey: 'deposits.crudeOil',
+    icon: '🛢️',
+    discoveryYear: 1950,
+    industryDefId: null,
+    industryUnlockYear: 1950,
+    minElevation: 2,
+    maxElevation: 3,
+    spawnWeight: 7,
+    markerColor: 0x1e293b,
+    accentColor: 0x38bdf8
   },
   {
     id: 'gold',
     nameKey: 'deposits.gold',
     icon: '🥇',
+    discoveryYear: 1960,
     industryDefId: null,
+    industryUnlockYear: 1960,
     minElevation: 5,
     maxElevation: 10,
-    spawnWeight: 3,
+    spawnWeight: 4,
     markerColor: 0xd97706,
     accentColor: 0xfacc15
+  },
+  {
+    id: 'lithium',
+    nameKey: 'deposits.lithium',
+    icon: '🔋',
+    discoveryYear: 1985,
+    industryDefId: null,
+    industryUnlockYear: 1990,
+    minElevation: 4,
+    maxElevation: 9,
+    spawnWeight: 3,
+    markerColor: 0x0f766e,
+    accentColor: 0x2dd4bf
   }
 ];
 
