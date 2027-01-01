@@ -114,6 +114,13 @@ export const fa: TranslationDict = {
     mail: 'نامه',
     goods: 'کالا'
   },
+  deposits: {
+    coal: 'رگه زغال‌سنگ',
+    ironOre: 'رگه سنگ آهن',
+    crudeOil: 'میدان نفتی',
+    silver: 'رگه نقره',
+    gold: 'رگه طلا'
+  },
   vehicles: {
     steamPioneer: 'لوکوموتیو بخار K3',
     steamHeavy: 'لوکوموتیو سنگین Hr1',
@@ -137,7 +144,17 @@ export const fa: TranslationDict = {
     production: 'تولید و انبار',
     none: 'هیچ',
     monthlyOutput: '{n} / ماه',
-    powerSinkHint: 'زغال‌سنگ را برای تولید برق منطقه مصرف می‌کند.'
+    powerSinkHint: 'زغال‌سنگ را برای تولید برق منطقه مصرف می‌کند.',
+    reservesLabel: 'ذخیره معدن',
+    reservesRemaining: '{rem} از {max} تن باقی‌مانده',
+    statusClosed: 'تعطیل شد — در حال پاک‌سازی زمین',
+    closingWarning: 'بدون فعالیت! تعطیلی تا {months} ماه دیگر',
+    subsidyHint: 'حمایت مالی برای +{months} ماه فعالیت',
+    subsidyActive: 'حمایت مالی فعال ({months} ماه باقی‌مانده)',
+    toastMineLow: 'ذخیره {name} رو به اتمام است!',
+    toastMineDepleted: 'ذخیره {name} تمام شد و بسته شد!',
+    toastFactoryWarn: 'هشدار {name}: بدون باررسانی تا {months} ماه دیگر بسته می‌شود!',
+    toastFactoryClosed: '{name} به دلیل نبود فعالیت تعطیل شد!'
   },
   stations: {
     waiting: 'بار در انتظار',
@@ -157,7 +174,11 @@ export const fa: TranslationDict = {
     archetypeMountain: 'شهر کوهستانی',
     archetypeIndustrial: 'شهر صنعتی',
     archetypeMarket: 'شهر تجاری',
-    archetypeWoodland: 'روستای جنگلی'
+    archetypeWoodland: 'روستای جنگلی',
+    treasuryLabel: 'خزانه شهر و توسعه صنایع',
+    treasuryBalance: 'خزانه: {amount} / {goal}',
+    donateBtn: 'کمک مالی +{amount}',
+    toastInvestedIndustry: 'شهر {town} یک {industry} جدید ساخت!'
   },
   depot: {
     title: 'گاراژ قطار',
