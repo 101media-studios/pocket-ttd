@@ -7,6 +7,7 @@ import {
   type ResourceDeposit
 } from '../core/economy/ResourceDepositSystem';
 import { StationCargoSystem } from '../core/economy/StationCargoSystem';
+import { createWaterTerminalProvider } from '../core/economy/TerminalRegistry';
 import {
   TownSystem,
   type Town,
@@ -40,10 +41,13 @@ import {
   type RoadStopKind
 } from '../core/road/RoadStopGrid';
 import { RoadVehicleSystem } from '../core/vehicles/RoadVehicleSystem';
+import { ShipSystem } from '../core/vehicles/ShipSystem';
 import { TrainSystem } from '../core/vehicles/TrainSystem';
 import {
   WaterStructureGrid,
-  type DockPlan
+  type Dock,
+  type DockPlan,
+  type ShipDepot
 } from '../core/water/WaterStructureGrid';
 import { BridgeGrid } from '../core/world/BridgeGrid';
 import type { DemolishPlan } from '../core/world/DemolishSystem';
@@ -65,6 +69,7 @@ import { RailMesh } from '../render/RailMesh';
 import { RoadMesh } from '../render/RoadMesh';
 import { RoadStopMesh } from '../render/RoadStopMesh';
 import { RoadVehicleMesh } from '../render/RoadVehicleMesh';
+import { ShipMesh } from '../render/ShipMesh';
 import { SignalMesh } from '../render/SignalMesh';
 import { StationMesh } from '../render/StationMesh';
 import { HEIGHT_SCALE, TerrainMesh } from '../render/TerrainMesh';
@@ -76,6 +81,7 @@ import { WaterStructureMesh } from '../render/WaterStructureMesh';
 import type { DepotCatalogTab } from '../ui/DepotModal';
 import type { ToolMode } from '../ui/HudView';
 import type { RoadDepotCatalogTab } from '../ui/RoadDepotModal';
+import type { ShipDepotCatalogTab } from '../ui/ShipDepotModal';
 import type { AreaDemolishPlan } from './AreaDemolish';
 import { runMonthlySessionTick } from './MonthlyTickRunner';
 import { NotificationLog } from './NotificationLog';
@@ -132,6 +138,7 @@ export class GameSession {
   public readonly stationCargo = new StationCargoSystem();
   public readonly trainSystem = new TrainSystem();
   public readonly roadVehicleSystem = new RoadVehicleSystem();
+  public readonly shipSystem = new ShipSystem();
 
   public terrainMesh: TerrainMesh;
   public treeMesh: TreeMesh;
@@ -142,6 +149,7 @@ export class GameSession {
   public readonly roadStopMesh = new RoadStopMesh();
   public readonly roadVehicleMesh = new RoadVehicleMesh();
   public readonly waterMesh = new WaterStructureMesh();
+  public readonly shipMesh = new ShipMesh();
   public readonly tunnelMesh = new TunnelMesh();
   public readonly stationMesh = new StationMesh();
   public readonly signalMesh = new SignalMesh();
@@ -170,6 +178,8 @@ export class GameSession {
   public depotTab: DepotCatalogTab = 'engines';
   public selectedRoadDepot: RoadDepot | null = null;
   public roadDepotTab: RoadDepotCatalogTab = 'all';
+  public selectedShipDepot: ShipDepot | null = null;
+  public shipDepotTab: ShipDepotCatalogTab = 'all';
 
   public fleetModalOpen = false;
   public fleetTab: TransportCategory = 'rail';
@@ -181,6 +191,10 @@ export class GameSession {
   public roadVehicleModalOpen = false;
   public selectedRoadVehicleId: number | null = null;
   public roadOrderPickMode = false;
+
+  public shipModalOpen = false;
+  public selectedShipId: number | null = null;
+  public shipOrderPickMode = false;
 
   public financeModalOpen = false;
   public notificationsModalOpen = false;
@@ -195,6 +209,7 @@ export class GameSession {
   public selectedIndustry: IndustryInstance | null = null;
   public selectedStation: Station | null = null;
   public selectedRoadStop: RoadStop | null = null;
+  public selectedDock: Dock | null = null;
   public selectedTown: Town | null = null;
   public selectedDeposit: ResourceDeposit | null = null;
   public selectedSubstation: Substation | null = null;
@@ -214,6 +229,7 @@ export class GameSession {
   public lastObservedCrashed = false;
   public lastObservedTrainCount = 0;
   public lastObservedRoadCount = 0;
+  public lastObservedShipCount = 0;
 
   // Pending build & demolish plans
   public pendingCorner: { cx: number; cy: number } | null = null;
@@ -285,6 +301,12 @@ export class GameSession {
     this.industrySystem = new IndustrySystem(sz, sz);
     this.depositSystem = new ResourceDepositSystem(sz, sz);
 
+    // Dynamic adapter always reads current this.waterGrid across map rebuilds
+    this.stationCargo.registerTerminalProvider({
+      mode: 'water',
+      collectFacilities: () => createWaterTerminalProvider(this.waterGrid).collectFacilities()
+    });
+
     this.populateWorldEntities();
 
     this.terrainMesh = new TerrainMesh(this.terrainGrid);
@@ -307,6 +329,7 @@ export class GameSession {
       this.roadStopMesh.group,
       this.roadVehicleMesh.group,
       this.waterMesh.group,
+      this.shipMesh.group,
       this.tunnelMesh.group,
       this.stationMesh.group,
       this.signalMesh.group,
@@ -609,8 +632,10 @@ export class GameSession {
 
     this.trainSystem.clear();
     this.roadVehicleSystem.clear();
+    this.shipSystem.clear();
     this.trainMesh.clear();
     this.roadVehicleMesh.clear();
+    this.shipMesh.clear();
     this.crashMesh.clear();
 
     this.terrainMesh = new TerrainMesh(this.terrainGrid);
@@ -636,6 +661,8 @@ export class GameSession {
 
     this.isoCamera.setMapBounds(sz, sz);
     this.selectedTile = null;
+    this.selectedDock = null;
+    this.selectedShipDepot = null;
     this.selectedDeposit = null;
     this.selectedSubstation = null;
     this.powerStartTile = null;
@@ -651,6 +678,7 @@ export class GameSession {
     this.pendingAreaDemolish = null;
     this.selectedTrainId = null;
     this.selectedRoadVehicleId = null;
+    this.selectedShipId = null;
     onBeforeHud();
   }
 }
