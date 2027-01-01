@@ -5,7 +5,9 @@ import {
   previewBuilding
 } from '../app/BuildController';
 import type { GameSession } from '../app/GameSession';
+import { getIndustryDef } from '../data/industries';
 import {
+  MARINE_SITE_REF_OFFSET,
   WATER_BUOY_REF_OFFSET,
   WATER_DOCK_REF_OFFSET
 } from '../core/economy/TerminalRegistry';
@@ -340,6 +342,13 @@ export function handleMapTap(
   }
 
   if (s.shipModalOpen && s.shipOrderPickMode && s.selectedShipId !== null) {
+    const tappedInd = s.industrySystem.getIndustryAt(tx, ty);
+    if (tappedInd && getIndustryDef(tappedInd.defId)?.placementOnWater) {
+      s.shipSystem.addOrder(s.selectedShipId, MARINE_SITE_REF_OFFSET + tappedInd.id);
+      s.terrainMesh.highlightTile(tappedInd.tx, tappedInd.ty);
+      hud.render();
+      return;
+    }
     const tappedDock = s.waterGrid.getDockAt(tx, ty);
     const tappedBuoy = s.waterGrid.getBuoyAt(tx, ty);
     if (tappedDock) {
