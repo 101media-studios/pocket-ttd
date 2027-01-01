@@ -40,5 +40,22 @@ export const PROCESSING_INDUSTRIES: readonly IndustryDef[] = [
     modelPath: 'models/industries/Industry_Coal_Power_Plant_3x3.glb',
     modelAuthoredWidth: 3,
     modelAuthoredDepth: 3
+  },
+  {
+    id: 'oil_refinery',
+    category: 'processing',
+    nameKey: 'industries.oilRefinery',
+    icon: '🏭',
+    introYear: 1950,
+    width: 3,
+    height: 3,
+    produces: ['goods'],
+    accepts: ['crude_oil'],
+    minElevation: 2,
+    maxElevation: 4,
+    visualKind: 'oil_refinery',
+    primaryColor: 0x64748b,
+    accentColor: 0xd97706,
+    indestructible: true
   }
 ];
