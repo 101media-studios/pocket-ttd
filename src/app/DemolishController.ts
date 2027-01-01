@@ -27,6 +27,11 @@ export function commitDemolish(s: GameSession, renderHud: () => void): void {
     const len = s.tunnelGrid.getSpanLength(s.pendingTunnelDemolish);
     const cost = len * ECONOMY.demolish.tunnelTile;
     if (!s.finance.recordConstruction(cost)) return;
+    s.spawnCostPopup(
+      (s.pendingTunnelDemolish.startX + s.pendingTunnelDemolish.endX) * 0.5,
+      (s.pendingTunnelDemolish.startY + s.pendingTunnelDemolish.endY) * 0.5,
+      cost
+    );
     s.tunnelGrid.removeTunnel(s.pendingTunnelDemolish.id);
     s.pendingTunnelDemolish = null;
     s.demolishStartTile = null;
@@ -39,6 +44,11 @@ export function commitDemolish(s: GameSession, renderHud: () => void): void {
 
   if (s.pendingSignalDemolish) {
     if (!s.finance.recordConstruction(ECONOMY.demolish.signal)) return;
+    s.spawnCostPopup(
+      s.pendingSignalDemolish.tx,
+      s.pendingSignalDemolish.ty,
+      ECONOMY.demolish.signal
+    );
     s.signalGrid.removeSignalAt(
       s.pendingSignalDemolish.tx,
       s.pendingSignalDemolish.ty
@@ -53,6 +63,11 @@ export function commitDemolish(s: GameSession, renderHud: () => void): void {
 
   if (s.pendingSubstationDemolish) {
     if (!s.finance.recordConstruction(ECONOMY.demolish.substation)) return;
+    s.spawnCostPopup(
+      s.pendingSubstationDemolish.tx,
+      s.pendingSubstationDemolish.ty,
+      ECONOMY.demolish.substation
+    );
     const removedId = s.pendingSubstationDemolish.id;
     s.powerGrid.removePowerAt(
       s.pendingSubstationDemolish.tx,
@@ -71,6 +86,11 @@ export function commitDemolish(s: GameSession, renderHud: () => void): void {
 
   if (s.pendingPowerLineDemolish) {
     if (!s.finance.recordConstruction(ECONOMY.demolish.powerLineTile)) return;
+    s.spawnCostPopup(
+      s.pendingPowerLineDemolish.tx,
+      s.pendingPowerLineDemolish.ty,
+      ECONOMY.demolish.powerLineTile
+    );
     s.powerGrid.removePowerAt(
       s.pendingPowerLineDemolish.tx,
       s.pendingPowerLineDemolish.ty
@@ -85,6 +105,11 @@ export function commitDemolish(s: GameSession, renderHud: () => void): void {
 
   if (s.pendingRoadStopDemolish) {
     if (!s.finance.recordConstruction(ECONOMY.demolish.station)) return;
+    s.spawnCostPopup(
+      s.pendingRoadStopDemolish.tx,
+      s.pendingRoadStopDemolish.ty,
+      ECONOMY.demolish.station
+    );
     const removed = s.roadStopGrid.removeStopAt(
       s.pendingRoadStopDemolish.tx,
       s.pendingRoadStopDemolish.ty,
@@ -118,6 +143,11 @@ export function commitDemolish(s: GameSession, renderHud: () => void): void {
       return;
     }
     if (!s.finance.recordConstruction(ECONOMY.demolish.depot)) return;
+    s.spawnCostPopup(
+      s.pendingRoadDepotDemolish.tx,
+      s.pendingRoadDepotDemolish.ty,
+      ECONOMY.demolish.depot
+    );
     const removedId = s.pendingRoadDepotDemolish.id;
     s.roadDepotGrid.removeDepotAt(
       s.pendingRoadDepotDemolish.tx,
@@ -139,6 +169,11 @@ export function commitDemolish(s: GameSession, renderHud: () => void): void {
 
   if (s.pendingCrossingLightDemolish) {
     if (!s.finance.recordConstruction(ECONOMY.demolish.crossingLight)) return;
+    s.spawnCostPopup(
+      s.pendingCrossingLightDemolish.tx,
+      s.pendingCrossingLightDemolish.ty,
+      ECONOMY.demolish.crossingLight
+    );
     s.roadGrid.removeCrossingLight(
       s.pendingCrossingLightDemolish.tx,
       s.pendingCrossingLightDemolish.ty
@@ -153,6 +188,11 @@ export function commitDemolish(s: GameSession, renderHud: () => void): void {
 
   if (s.pendingRoadDemolish) {
     if (!s.finance.recordConstruction(ECONOMY.demolish.roadTile)) return;
+    s.spawnCostPopup(
+      s.pendingRoadDemolish.tx,
+      s.pendingRoadDemolish.ty,
+      ECONOMY.demolish.roadTile
+    );
     s.roadGrid.removeRoad(s.pendingRoadDemolish.tx, s.pendingRoadDemolish.ty);
     s.pendingRoadDemolish = null;
     s.demolishStartTile = null;
@@ -165,6 +205,11 @@ export function commitDemolish(s: GameSession, renderHud: () => void): void {
 
   if (!s.pendingDemolish || !s.pendingDemolish.valid) return;
   if (!s.finance.recordConstruction(s.pendingDemolish.totalCost)) return;
+  s.spawnCostPopup(
+    s.pendingDemolish.tx,
+    s.pendingDemolish.ty,
+    s.pendingDemolish.totalCost
+  );
 
   const removedStationId = s.pendingDemolish.removeStationId;
   const removedTownBuilding =
