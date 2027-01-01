@@ -3,6 +3,8 @@ export type DepositKind =
   | 'iron_ore'
   | 'silver'
   | 'crude_oil'
+  | 'offshore_oil'
+  | 'whale_pod'
   | 'gold'
   | 'lithium';
 
@@ -10,14 +12,18 @@ export interface DepositDef {
   id: DepositKind;
   nameKey: string;
   icon: string;
-  /** Game year when geological surveys reveal this resource on the map */
+  /** Game year when surveys reveal this resource on the map */
   discoveryYear: number;
-  /** IndustryDef.id built when a wealthy town develops this deposit (null = future chain) */
+  /** IndustryDef.id built when developed (null = future chain) */
   industryDefId: string | null;
   /** Optional year shown in UI when extraction industry technology unlocks */
   industryUnlockYear: number;
   minElevation: number;
   maxElevation: number;
+  /** True when this deposit spawns on open water tiles rather than dry land */
+  onWater?: boolean;
+  /** Minimum distance in tiles from dry land for offshore deposits */
+  minShoreClearance?: number;
   /** Relative spawn weight on map generation */
   spawnWeight: number;
   markerColor: number;
@@ -42,7 +48,7 @@ export const INDUSTRY_SPACING = {
 
   townInvestMinRadius: 9,
   townInvestMaxRadius: 26,
-  maxMapIndustryMultiplier: 1.5
+  maxMapIndustryMultiplier: 1.65
 } as const;
 
 export function getSpacingScale(mapWidth: number, mapHeight: number): number {
@@ -102,9 +108,39 @@ export const DEPOSIT_DEFS: readonly DepositDef[] = [
     industryUnlockYear: 1950,
     minElevation: 2,
     maxElevation: 3,
-    spawnWeight: 7,
+    spawnWeight: 6,
     markerColor: 0x1e293b,
     accentColor: 0x38bdf8
+  },
+  {
+    id: 'offshore_oil',
+    nameKey: 'deposits.offshoreOil',
+    icon: '🛢️',
+    discoveryYear: 1950,
+    industryDefId: 'oil_rig',
+    industryUnlockYear: 1950,
+    minElevation: 0,
+    maxElevation: 1,
+    onWater: true,
+    minShoreClearance: 2,
+    spawnWeight: 12,
+    markerColor: 0x0f172a,
+    accentColor: 0xf59e0b
+  },
+  {
+    id: 'whale_pod',
+    nameKey: 'deposits.whalePod',
+    icon: '🐋',
+    discoveryYear: 1930,
+    industryDefId: 'whale_grounds',
+    industryUnlockYear: 1935,
+    minElevation: 0,
+    maxElevation: 1,
+    onWater: true,
+    minShoreClearance: 3,
+    spawnWeight: 5,
+    markerColor: 0x1e3a5f,
+    accentColor: 0x7dd3fc
   },
   {
     id: 'gold',
