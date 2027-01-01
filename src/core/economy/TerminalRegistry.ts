@@ -7,16 +7,21 @@ export type TransportMode = 'rail' | 'road' | 'water' | 'air';
 
 export type TerminalCargoProfile = 'all' | 'pax_mail' | 'freight';
 
-/** Dedicated positive ID namespaces for water docks & waypoint buoys */
+/** Dedicated positive ID namespaces for water docks, waypoint buoys & offshore marine sites */
 export const WATER_DOCK_REF_OFFSET = 1_000_000;
 export const WATER_BUOY_REF_OFFSET = 2_000_000;
+export const MARINE_SITE_REF_OFFSET = 3_000_000;
 
 export function isWaterDockRef(refId: number): boolean {
   return refId > WATER_DOCK_REF_OFFSET && refId < WATER_BUOY_REF_OFFSET;
 }
 
 export function isWaterBuoyRef(refId: number): boolean {
-  return refId > WATER_BUOY_REF_OFFSET;
+  return refId > WATER_BUOY_REF_OFFSET && refId < MARINE_SITE_REF_OFFSET;
+}
+
+export function isMarineSiteRef(refId: number): boolean {
+  return refId > MARINE_SITE_REF_OFFSET;
 }
 
 export interface TerminalFacility {
