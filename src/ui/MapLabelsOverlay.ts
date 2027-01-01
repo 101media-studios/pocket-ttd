@@ -187,19 +187,20 @@ export class MapLabelsOverlay {
           alert: false
         });
       }
+
       for (const dock of s.waterGrid.getAllDocks()) {
-       out.push({
-         key: `dock:${dock.id}`,
-         kind: 'dock',
-         id: dock.id,
-         wx: dock.shoreX + 0.5,
-         wy: dock.elevation * HEIGHT_SCALE + 0.85,
-         wz: dock.shoreY + 0.5,
-         text: `⚓ ${dock.name}`,
-         tier: 'secondary',
-         alert: false
-       });
-     }
+        out.push({
+          key: `dock:${dock.id}`,
+          kind: 'dock',
+          id: dock.id,
+          wx: dock.shoreX + 0.5,
+          wy: dock.elevation * HEIGHT_SCALE + 0.85,
+          wz: dock.shoreY + 0.5,
+          text: `⚓ ${dock.name}`,
+          tier: 'secondary',
+          alert: false
+        });
+      }
     }
 
     return out;
@@ -240,19 +241,19 @@ export class MapLabelsOverlay {
           s.lastStationWaiting = -1;
           s.terrainMesh.highlightTile(st.startX, st.startY);
         }
-      } else if (d.kind === 'dock') {
-        const dock = s.waterGrid.getDockById(d.id);
-        if (dock) {
-           s.selectedDock = dock;
-           s.lastStationWaiting = -1;
-           s.terrainMesh.highlightTile(dock.shoreX, dock.shoreY);
-       }
-       } else if (d.kind === 'road_stop') {
+      } else if (d.kind === 'road_stop') {
         const stop = s.roadStopGrid.getStopById(d.id);
         if (stop) {
           s.selectedRoadStop = stop;
           s.lastStationWaiting = -1;
           s.terrainMesh.highlightTile(stop.tx, stop.ty);
+        }
+      } else if (d.kind === 'dock') {
+        const dock = s.waterGrid.getDockById(d.id);
+        if (dock) {
+          s.selectedDock = dock;
+          s.lastStationWaiting = -1;
+          s.terrainMesh.highlightTile(dock.shoreX, dock.shoreY);
         }
       }
       hud.render();
