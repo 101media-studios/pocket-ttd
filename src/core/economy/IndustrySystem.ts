@@ -16,6 +16,7 @@ import { TreeSystem } from '../world/TreeSystem';
 import {
   resolveInitialMineReserves,
   stepIndustriesMonthly,
+  type IdleFactoryAdvisor,
   type LifecycleMonthlyResult
 } from './IndustryLifecycle';
 
@@ -28,6 +29,8 @@ export interface IndustryInstance {
   width: number;
   height: number;
   elevation: number;
+  /** Town that owns this industry (receives owner margin & bears idle drain) */
+  ownerTownId: number | null;
   lastMonthProduced: Partial<Record<CargoId, number>>;
   producedThisMonth: Partial<Record<CargoId, number>>;
   storedOutput: Partial<Record<CargoId, number>>;
@@ -42,6 +45,10 @@ export interface IndustryInstance {
   receivedInputThisMonth: boolean;
   closureWarned: boolean;
   subsidyMonthsRemaining: number;
+  /** Months of closure-timer pause granted by nearby transport construction */
+  transportGraceMonthsRemaining: number;
+  /** Consecutive months the owner Town Council has cross-subsidized this idle factory */
+  councilSupportMonths: number;
   /** True when supplied with electricity from a connected substation */
   powered?: boolean;
   /** True while closed and awaiting footprint removal */
@@ -52,6 +59,7 @@ export interface IndustryInstance {
 export interface PlaceIndustryOptions {
   depositKind?: DepositKind | null;
   seed?: number;
+  ownerTownId?: number | null;
 }
 
 function hashRand(seed: number, step: number): number {
@@ -226,6 +234,7 @@ export class IndustrySystem {
       width: def.width,
       height: def.height,
       elevation,
+      ownerTownId: options?.ownerTownId ?? null,
       lastMonthProduced,
       producedThisMonth: {},
       storedOutput,
@@ -238,6 +247,8 @@ export class IndustrySystem {
       receivedInputThisMonth: false,
       closureWarned: false,
       subsidyMonthsRemaining: 0,
+      transportGraceMonthsRemaining: 0,
+      councilSupportMonths: 0,
       powered: false,
       closed: false,
       closedMonthsRemaining: 0
@@ -280,9 +291,46 @@ export class IndustrySystem {
     if (!def || def.category !== 'processing') return false;
 
     ind.idleMonths = 0;
+    ind.councilSupportMonths = 0;
     ind.closureWarned = false;
     ind.subsidyMonthsRemaining += ECONOMY.industryLifecycle.factorySubsidyExtendMonths;
     return true;
+  }
+
+  /**
+   * Pauses/resets idle closure timers for any processing factory near a newly built
+   * station, road stop, or depot so the player has time to set up routes.
+   */
+  public notifyTransportBuiltNear(
+    tx: number,
+    ty: number,
+    w = 1,
+    h = 1
+  ): number {
+    const cfg = ECONOMY.industryLifecycle;
+    const r = cfg.transportGraceRadius;
+    let protectedCount = 0;
+
+    for (const ind of this.industries.values()) {
+      if (ind.closed) continue;
+      const def = getIndustryDef(ind.defId);
+      if (!def || def.category !== 'processing') continue;
+
+      const dx = Math.max(0, ind.tx - (tx + w - 1), tx - (ind.tx + ind.width - 1));
+      const dy = Math.max(0, ind.ty - (ty + h - 1), ty - (ind.ty + ind.height - 1));
+      if (Math.max(dx, dy) <= r) {
+        ind.idleMonths = 0;
+        ind.councilSupportMonths = 0;
+        ind.closureWarned = false;
+        ind.transportGraceMonthsRemaining = Math.max(
+          ind.transportGraceMonthsRemaining,
+          cfg.transportBuildGraceMonths
+        );
+        protectedCount++;
+      }
+    }
+
+    return protectedCount;
   }
 
   public populateInitialIndustries(
@@ -345,6 +393,7 @@ export class IndustrySystem {
     ind.storedInput[cargo] = (ind.storedInput[cargo] ?? 0) + amount;
     ind.receivedInputThisMonth = true;
     ind.idleMonths = 0;
+    ind.councilSupportMonths = 0;
     ind.closureWarned = false;
 
     const econ = getIndustryEconomy(def.id);
@@ -366,8 +415,15 @@ export class IndustrySystem {
     }
   }
 
-  public tickMonthly(elapsedGameMonths = 0): LifecycleMonthlyResult {
-    const res = stepIndustriesMonthly(this.industries.values(), elapsedGameMonths);
+  public tickMonthly(
+    elapsedGameMonths = 0,
+    idleAdvisor?: IdleFactoryAdvisor
+  ): LifecycleMonthlyResult {
+    const res = stepIndustriesMonthly(
+      this.industries.values(),
+      elapsedGameMonths,
+      idleAdvisor
+    );
     for (const id of res.removedIndustryIds) {
       this.removeIndustry(id);
     }
