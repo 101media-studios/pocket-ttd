@@ -1,8 +1,21 @@
 import { ECONOMY } from '../data/economy';
 import { applyDemolishPlan } from '../core/world/DemolishSystem';
+import { commitAreaDemolish } from './AreaDemolish';
 import type { GameSession } from './GameSession';
 
 export function commitDemolish(s: GameSession, renderHud: () => void): void {
+  if (s.pendingAreaDemolish) {
+    if (!commitAreaDemolish(s, s.pendingAreaDemolish)) {
+      renderHud();
+      return;
+    }
+    s.pendingAreaDemolish = null;
+    s.demolishStartTile = null;
+    s.terrainMesh.clearTileHighlight();
+    renderHud();
+    return;
+  }
+
   if (s.pendingTunnelDemolish) {
     if (
       s.pendingTunnelDemolish.mode === 'rail' &&
@@ -16,6 +29,7 @@ export function commitDemolish(s: GameSession, renderHud: () => void): void {
     if (!s.finance.recordConstruction(cost)) return;
     s.tunnelGrid.removeTunnel(s.pendingTunnelDemolish.id);
     s.pendingTunnelDemolish = null;
+    s.demolishStartTile = null;
     s.tunnelMesh.rebuild(s.tunnelGrid);
     s.refreshSignals();
     s.terrainMesh.clearTileHighlight();
@@ -30,6 +44,7 @@ export function commitDemolish(s: GameSession, renderHud: () => void): void {
       s.pendingSignalDemolish.ty
     );
     s.pendingSignalDemolish = null;
+    s.demolishStartTile = null;
     s.refreshSignals();
     s.terrainMesh.clearTileHighlight();
     renderHud();
@@ -47,6 +62,7 @@ export function commitDemolish(s: GameSession, renderHud: () => void): void {
       s.selectedSubstation = null;
     }
     s.pendingSubstationDemolish = null;
+    s.demolishStartTile = null;
     s.refreshPowerPreviewState();
     s.terrainMesh.clearTileHighlight();
     renderHud();
@@ -60,6 +76,7 @@ export function commitDemolish(s: GameSession, renderHud: () => void): void {
       s.pendingPowerLineDemolish.ty
     );
     s.pendingPowerLineDemolish = null;
+    s.demolishStartTile = null;
     s.refreshPowerPreviewState();
     s.terrainMesh.clearTileHighlight();
     renderHud();
@@ -83,8 +100,10 @@ export function commitDemolish(s: GameSession, renderHud: () => void): void {
       s.refreshNamesAndCatchments();
     }
     s.pendingRoadStopDemolish = null;
+    s.demolishStartTile = null;
     s.roadStopMesh.rebuild(s.roadStopGrid);
     s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
+    s.refreshPowerPreviewState();
     s.terrainMesh.clearTileHighlight();
     renderHud();
     return;
@@ -109,8 +128,10 @@ export function commitDemolish(s: GameSession, renderHud: () => void): void {
       s.selectedRoadDepot = null;
     }
     s.pendingRoadDepotDemolish = null;
+    s.demolishStartTile = null;
     s.roadVehicleMesh.rebuildDepots(s.roadDepotGrid);
     s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
+    s.refreshPowerPreviewState();
     s.terrainMesh.clearTileHighlight();
     renderHud();
     return;
@@ -123,6 +144,7 @@ export function commitDemolish(s: GameSession, renderHud: () => void): void {
       s.pendingCrossingLightDemolish.ty
     );
     s.pendingCrossingLightDemolish = null;
+    s.demolishStartTile = null;
     s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
     s.terrainMesh.clearTileHighlight();
     renderHud();
@@ -133,6 +155,7 @@ export function commitDemolish(s: GameSession, renderHud: () => void): void {
     if (!s.finance.recordConstruction(ECONOMY.demolish.roadTile)) return;
     s.roadGrid.removeRoad(s.pendingRoadDemolish.tx, s.pendingRoadDemolish.ty);
     s.pendingRoadDemolish = null;
+    s.demolishStartTile = null;
     s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
     s.refreshPowerPreviewState();
     s.terrainMesh.clearTileHighlight();
@@ -171,7 +194,6 @@ export function commitDemolish(s: GameSession, renderHud: () => void): void {
   if (removedTownBuilding) {
     s.refreshNamesAndCatchments();
     s.townMesh.rebuild(s.townSystem);
-    s.refreshPowerPreviewState();
   }
 
   s.roadGrid.pruneInvalidCrossingLights(s.railGrid);
@@ -179,9 +201,11 @@ export function commitDemolish(s: GameSession, renderHud: () => void): void {
   s.railMesh.rebuild(s.terrainGrid, s.railGrid, s.bridgeGrid);
   s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
   s.stationMesh.rebuild(s.stationGrid);
+  s.refreshPowerPreviewState();
   s.refreshSignals();
 
   s.pendingDemolish = null;
+  s.demolishStartTile = null;
   s.terrainMesh.clearTileHighlight();
   renderHud();
 }
