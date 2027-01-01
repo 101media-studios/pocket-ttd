@@ -34,6 +34,7 @@ export function renderFinanceSheetHtml(finance: FinanceSystem): string {
   const stepText = formatCurrency(finance.getLoanStep());
 
   const yearHeaders = years.map((y) => `<th>${y}</th>`).join('');
+  const colSpan = years.length + 1;
 
   const buildRow = (
     label: string,
@@ -71,7 +72,9 @@ export function renderFinanceSheetHtml(finance: FinanceSystem): string {
           <tbody>
             ${buildRow(t('finance.deliveryIncome'), (l) => l.deliveryIncome, 'fin-group')}
             ${incomeSubRows}
+            <tr><td colspan="${colSpan}" style="height:6px;border:none;padding:0;"></td></tr>
             ${buildRow(`⚡ ${t('finance.utilityIncome')}`, (l) => l.utilityIncome, 'fin-group')}
+            <tr><td colspan="${colSpan}" style="height:6px;border:none;padding:0;"></td></tr>
             ${buildRow(t('finance.construction'), (l) => l.construction)}
             ${buildRow(t('finance.vehicles'), (l) => l.vehicles)}
             ${buildRow(t('finance.runningCosts'), (l) => l.runningCosts)}
