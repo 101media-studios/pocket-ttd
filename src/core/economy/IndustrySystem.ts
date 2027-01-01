@@ -1,5 +1,6 @@
 import type { CargoId } from '../../data/cargos';
-import { getIndustryEconomy } from '../../data/economy';
+import type { DepositKind } from '../../data/deposits';
+import { ECONOMY, getIndustryEconomy } from '../../data/economy';
 import {
   getAvailableIndustries,
   getIndustryDef,
@@ -8,6 +9,11 @@ import {
 import { getMapScaleBalance, WORLD_GEN } from '../../data/worldGen';
 import { TerrainGrid } from '../world/TerrainGrid';
 import { TreeSystem } from '../world/TreeSystem';
+import {
+  resolveInitialMineReserves,
+  stepIndustriesMonthly,
+  type LifecycleMonthlyResult
+} from './IndustryLifecycle';
 
 export interface IndustryInstance {
   id: number;
@@ -19,8 +25,27 @@ export interface IndustryInstance {
   height: number;
   elevation: number;
   lastMonthProduced: Partial<Record<CargoId, number>>;
+  producedThisMonth: Partial<Record<CargoId, number>>;
   storedOutput: Partial<Record<CargoId, number>>;
   storedInput: Partial<Record<CargoId, number>>;
+  /** Natural deposit type for mines (null for renewable/processing industries) */
+  depositKind: DepositKind | null;
+  maxReserves: number | null;
+  remainingReserves: number | null;
+  lowReserveWarned: boolean;
+  /** Processing plant inactivity tracking */
+  idleMonths: number;
+  receivedInputThisMonth: boolean;
+  closureWarned: boolean;
+  subsidyMonthsRemaining: number;
+  /** True while closed and awaiting footprint removal */
+  closed: boolean;
+  closedMonthsRemaining: number;
+}
+
+export interface PlaceIndustryOptions {
+  depositKind?: DepositKind | null;
+  seed?: number;
 }
 
 function hashRand(seed: number, step: number): number {
@@ -45,6 +70,10 @@ export class IndustrySystem {
 
   public isValid(tx: number, ty: number): boolean {
     return tx >= 0 && ty >= 0 && tx < this.width && ty < this.height;
+  }
+
+  public getIndustryById(id: number): IndustryInstance | undefined {
+    return this.industries.get(id);
   }
 
   public getIndustryAt(tx: number, ty: number): IndustryInstance | undefined {
@@ -100,11 +129,26 @@ export class IndustrySystem {
     startX: number,
     startY: number,
     terrain: TerrainGrid,
-    trees: TreeSystem
+    trees: TreeSystem,
+    options?: PlaceIndustryOptions
   ): IndustryInstance {
     const id = this.nextId++;
     const elevation = terrain.getTileMinHeight(startX, startY);
     const econ = getIndustryEconomy(def.id);
+
+    const inferredDeposit: DepositKind | null =
+      options?.depositKind !== undefined
+        ? options.depositKind
+        : def.id === 'coal_mine'
+          ? 'coal'
+          : null;
+
+    const initialReserves = resolveInitialMineReserves(
+      def,
+      inferredDeposit,
+      options?.seed ?? startX * 131 + startY * 97,
+      id
+    );
 
     const lastMonthProduced: Partial<Record<CargoId, number>> = {};
     const storedOutput: Partial<Record<CargoId, number>> = {};
@@ -123,8 +167,19 @@ export class IndustrySystem {
       height: def.height,
       elevation,
       lastMonthProduced,
+      producedThisMonth: {},
       storedOutput,
-      storedInput: {}
+      storedInput: {},
+      depositKind: inferredDeposit,
+      maxReserves: initialReserves,
+      remainingReserves: initialReserves,
+      lowReserveWarned: false,
+      idleMonths: 0,
+      receivedInputThisMonth: false,
+      closureWarned: false,
+      subsidyMonthsRemaining: 0,
+      closed: false,
+      closedMonthsRemaining: 0
     };
 
     this.industries.set(id, instance);
@@ -139,6 +194,34 @@ export class IndustrySystem {
     }
 
     return instance;
+  }
+
+  public removeIndustry(id: number): boolean {
+    const ind = this.industries.get(id);
+    if (!ind) return false;
+
+    for (let dy = 0; dy < ind.height; dy++) {
+      for (let dx = 0; dx < ind.width; dx++) {
+        const idx = (ind.ty + dy) * this.width + (ind.tx + dx);
+        if (this.tileToIndustry[idx] === id) {
+          this.tileToIndustry[idx] = 0;
+        }
+      }
+    }
+    this.industries.delete(id);
+    return true;
+  }
+
+  public grantFactorySubsidy(industryId: number): boolean {
+    const ind = this.industries.get(industryId);
+    if (!ind || ind.closed) return false;
+    const def = getIndustryDef(ind.defId);
+    if (!def || def.category !== 'processing') return false;
+
+    ind.idleMonths = 0;
+    ind.closureWarned = false;
+    ind.subsidyMonthsRemaining += ECONOMY.industryLifecycle.factorySubsidyExtendMonths;
+    return true;
   }
 
   public populateInitialIndustries(
@@ -177,7 +260,7 @@ export class IndustrySystem {
           }
           if (tooClose) continue;
 
-          this.placeIndustry(def, tx, ty, terrain, trees);
+          this.placeIndustry(def, tx, ty, terrain, trees, { seed: seed + step });
           break;
         }
       }
@@ -186,11 +269,14 @@ export class IndustrySystem {
 
   public receiveInputCargo(industryId: number, cargo: CargoId, amount: number): void {
     const ind = this.industries.get(industryId);
-    if (!ind || amount <= 0) return;
+    if (!ind || ind.closed || amount <= 0) return;
     const def = getIndustryDef(ind.defId);
     if (!def || !def.accepts.includes(cargo)) return;
 
     ind.storedInput[cargo] = (ind.storedInput[cargo] ?? 0) + amount;
+    ind.receivedInputThisMonth = true;
+    ind.idleMonths = 0;
+    ind.closureWarned = false;
 
     const econ = getIndustryEconomy(def.id);
     if (econ.inputMultiplier > 0 && def.produces.length > 0) {
@@ -200,32 +286,20 @@ export class IndustrySystem {
           240,
           (ind.storedOutput[outCargo] ?? 0) + generated
         );
+        ind.producedThisMonth[outCargo] =
+          (ind.producedThisMonth[outCargo] ?? 0) + generated;
         ind.lastMonthProduced[outCargo] =
           (ind.lastMonthProduced[outCargo] ?? 0) + generated;
       }
     }
   }
 
-  public tickMonthly(): void {
-    for (const ind of this.industries.values()) {
-      const def = getIndustryDef(ind.defId);
-      if (!def) continue;
-      const econ = getIndustryEconomy(def.id);
-
-      if (def.category === 'primary') {
-        for (const outCargo of def.produces) {
-          ind.lastMonthProduced[outCargo] = econ.baseMonthlyOutput;
-          ind.storedOutput[outCargo] = Math.min(
-            180,
-            (ind.storedOutput[outCargo] ?? 0) + econ.baseMonthlyOutput
-          );
-        }
-      } else {
-        for (const outCargo of def.produces) {
-          ind.lastMonthProduced[outCargo] = 0;
-        }
-      }
+  public tickMonthly(elapsedGameMonths = 0): LifecycleMonthlyResult {
+    const res = stepIndustriesMonthly(this.industries.values(), elapsedGameMonths);
+    for (const id of res.removedIndustryIds) {
+      this.removeIndustry(id);
     }
+    return res;
   }
 
   public clear(): void {
