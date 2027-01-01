@@ -88,7 +88,9 @@ export function renderShipDepotSheetHtml(state: ShipDepotModalState): string {
           })
           .join('');
 
-  const available = getAvailableShips(state.year).filter((spec) =>
+  const allAvailable = getAvailableShips(state.year);
+  const hasTankers = allAvailable.some((spec) => spec.shipCategory === 'tanker');
+  const available = allAvailable.filter((spec) =>
     state.tab === 'all' ? true : spec.shipCategory === state.tab
   );
 
@@ -116,6 +118,10 @@ export function renderShipDepotSheetHtml(state: ShipDepotModalState): string {
     })
     .join('');
 
+  const tankerTabHtml = hasTankers
+    ? `<button class="hud-btn ${state.tab === 'tanker' ? 'active' : ''}" data-ship-depot-tab="tanker">🛢️ ${t('cargos.crudeOil')}</button>`
+    : '';
+
   return `
     <div class="depot-sheet">
       <div class="depot-header">
@@ -139,6 +145,7 @@ export function renderShipDepotSheetHtml(state: ShipDepotModalState): string {
           <button class="hud-btn ${state.tab === 'fishing' ? 'active' : ''}" data-ship-depot-tab="fishing">
             🎣 ${t('water.tabFishing')}
           </button>
+          ${tankerTabHtml}
         </div>
 
         <div class="catalog-list">${catalogHtml}</div>
