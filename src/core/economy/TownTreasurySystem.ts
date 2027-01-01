@@ -13,8 +13,18 @@ import {
 import { getMapScaleBalance } from '../../data/worldGen';
 import type { TerrainGrid } from '../world/TerrainGrid';
 import type { TreeSystem } from '../world/TreeSystem';
+import type { IdleFactoryAdvisor } from './IndustryLifecycle';
 import type { IndustryInstance, IndustrySystem } from './IndustrySystem';
 import type { ResourceDepositSystem } from './ResourceDepositSystem';
+import {
+  creditProductionOwnerMargins,
+  evaluateIdleFactoryWithCouncil,
+  hasTownCrisisIndustry,
+  runCouncilCrisisTriage,
+  type CouncilEvent,
+  type TownFiscalSummary,
+  type TreasuryStore
+} from './TownCouncil';
 import type { Town, TownSystem } from './TownSystem';
 
 export interface TownInvestmentEvent {
@@ -33,9 +43,28 @@ function hashRand(seed: number, step: number): number {
 export class TownTreasurySystem {
   private readonly treasuries = new Map<number, number>();
   private readonly cooldownMonths = new Map<number, number>();
+  private readonly fiscalSummaries = new Map<number, TownFiscalSummary>();
+
+  private readonly store: TreasuryStore = {
+    get: (townId) => this.getTreasury(townId),
+    set: (townId, amount) => {
+      this.treasuries.set(townId, Math.max(0, amount));
+    }
+  };
 
   public getTreasury(townId: number): number {
     return this.treasuries.get(townId) ?? ECONOMY.townTreasury.startingTreasury;
+  }
+
+  public getTownFiscalSummary(townId: number): TownFiscalSummary {
+    return (
+      this.fiscalSummaries.get(townId) ?? {
+        monthlyOwnerIncome: 0,
+        monthlyIdleDrain: 0,
+        supportedIdleCount: 0,
+        inCrisis: this.getTreasury(townId) <= 0
+      }
+    );
   }
 
   public syncTownFields(townSystem: TownSystem): void {
@@ -50,11 +79,46 @@ export class TownTreasurySystem {
     }
   }
 
-  public donateToTown(town: Town, amount: number): void {
-    if (amount <= 0) return;
-    const next = this.getTreasury(town.id) + amount;
+  /**
+   * Assigns every unowned industry to its nearest town so owner margins & idle drain work from day 1.
+   */
+  public assignInitialOwners(
+    townSystem: TownSystem,
+    industrySystem: IndustrySystem
+  ): void {
+    const towns = townSystem.getAllTowns();
+    if (towns.length === 0) return;
+
+    for (const ind of industrySystem.getAllIndustries()) {
+      if (ind.ownerTownId !== null) continue;
+      const cx = ind.tx + ind.width * 0.5;
+      const cy = ind.ty + ind.height * 0.5;
+      let nearest = towns[0];
+      let bestDist = Infinity;
+      for (const town of towns) {
+        const d = Math.hypot(town.centerX - cx, town.centerY - cy);
+        if (d < bestDist) {
+          bestDist = d;
+          nearest = town;
+        }
+      }
+      ind.ownerTownId = nearest.id;
+    }
+  }
+
+  public donateToTown(
+    town: Town,
+    amount: number,
+    industrySystem?: IndustrySystem
+  ): CouncilEvent[] {
+    if (amount <= 0) return [];
+    const next = Math.max(0, this.getTreasury(town.id) + amount);
     this.treasuries.set(town.id, next);
     town.treasury = next;
+    if (industrySystem) {
+      return runCouncilCrisisTriage(town, industrySystem, this.store);
+    }
+    return [];
   }
 
   public creditDeliveryNear(
@@ -81,6 +145,34 @@ export class TownTreasurySystem {
     this.donateToTown(nearest, bonus);
   }
 
+  /**
+   * Prepares monthly fiscal tracking and returns the hidden Town Council advisor callback
+   * for `IndustrySystem.tickMonthly(...)`.
+   */
+  public beginMonthlyCouncilCycle(
+    townSystem: TownSystem,
+    councilEventsOut: CouncilEvent[]
+  ): IdleFactoryAdvisor {
+    this.fiscalSummaries.clear();
+    for (const town of townSystem.getAllTowns()) {
+      this.fiscalSummaries.set(town.id, {
+        monthlyOwnerIncome: 0,
+        monthlyIdleDrain: 0,
+        supportedIdleCount: 0,
+        inCrisis: this.getTreasury(town.id) <= 0
+      });
+    }
+
+    return (ind) =>
+      evaluateIdleFactoryWithCouncil(
+        ind,
+        townSystem,
+        this.store,
+        this.fiscalSummaries,
+        councilEventsOut
+      );
+  }
+
   public tickMonthly(
     year: number,
     seed: number,
@@ -95,6 +187,14 @@ export class TownTreasurySystem {
     const events: TownInvestmentEvent[] = [];
     let step = 1;
 
+    // 1. Credit owner towns with margins from actual industry production
+    creditProductionOwnerMargins(
+      townSystem,
+      industrySystem,
+      this.store,
+      this.fiscalSummaries
+    );
+
     const availableTypes = Math.max(1, getAvailableIndustries(year).length);
     const baseTarget =
       getMapScaleBalance(industrySystem.width).industriesPerType * availableTypes;
@@ -106,9 +206,14 @@ export class TownTreasurySystem {
       const tax =
         cfg.baseMonthlyTax +
         Math.round(town.population * cfg.monthlyTaxPerPop * town.passengerMultiplier);
-      const balance = this.getTreasury(town.id) + tax;
+      const balance = Math.max(0, this.getTreasury(town.id) + tax);
       this.treasuries.set(town.id, balance);
       town.treasury = balance;
+
+      const summary = this.fiscalSummaries.get(town.id);
+      if (summary) {
+        summary.inCrisis = balance <= 0 || summary.inCrisis;
+      }
 
       const cd = this.cooldownMonths.get(town.id) ?? 0;
       if (cd > 0) {
@@ -116,6 +221,8 @@ export class TownTreasurySystem {
         continue;
       }
 
+      // Council won't fund new industries while any owned factory is in crisis
+      if (hasTownCrisisIndustry(town.id, industrySystem)) continue;
       if (balance < cfg.autoInvestThreshold) continue;
       if (industrySystem.getActiveIndustryCount() >= maxActiveIndustries) continue;
 
@@ -132,6 +239,7 @@ export class TownTreasurySystem {
       );
 
       if (built) {
+        built.ownerTownId = town.id;
         const cost = Math.min(balance, getIndustryEconomy(built.defId).fundCost);
         const remaining = Math.max(0, balance - cost);
         this.treasuries.set(town.id, remaining);
@@ -151,6 +259,7 @@ export class TownTreasurySystem {
   public clear(): void {
     this.treasuries.clear();
     this.cooldownMonths.clear();
+    this.fiscalSummaries.clear();
   }
 
   private tryTownAutonomousInvestment(
@@ -188,6 +297,7 @@ export class TownTreasurySystem {
           seed,
           deposit.kind,
           deposit.id,
+          town.id,
           industrySystem,
           depositSystem,
           terrain,
@@ -228,6 +338,7 @@ export class TownTreasurySystem {
       seed + 19,
       null,
       undefined,
+      town.id,
       industrySystem,
       depositSystem,
       terrain,
@@ -246,6 +357,7 @@ export class TownTreasurySystem {
     seed: number,
     depositKind: DepositKind | null,
     claimingDepositId: number | undefined,
+    ownerTownId: number,
     industrySystem: IndustrySystem,
     depositSystem: ResourceDepositSystem,
     terrain: TerrainGrid,
@@ -264,7 +376,6 @@ export class TownTreasurySystem {
       const tx = Math.round(cx + Math.cos(angle) * dist);
       const ty = Math.round(cy + Math.sin(angle) * dist);
 
-      // Keep non-mine factories away from unclaimed mineral deposits
       const centerX = tx + def.width * 0.5;
       const centerY = ty + def.height * 0.5;
       if (
@@ -293,7 +404,8 @@ export class TownTreasurySystem {
 
       return industrySystem.placeIndustry(def, tx, ty, terrain, trees, {
         depositKind,
-        seed: seed + attempt
+        seed: seed + attempt,
+        ownerTownId
       });
     }
     return null;
