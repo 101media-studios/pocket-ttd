@@ -146,9 +146,23 @@ export function applyDemolishPlan(plan: DemolishPlan, ctx: DemolishContext): voi
     ctx.townSystem.removePlayerStructure(plan.removeTownStructId);
   }
   if (plan.removeStationId !== null) {
+    const station = ctx.stationGrid.getStationById(plan.removeStationId);
+    if (station) {
+      const w = station.axis === 'x' ? station.length : station.platforms;
+      const h = station.axis === 'y' ? station.length : station.platforms;
+      for (let dy = 0; dy < h; dy++) {
+        for (let dx = 0; dx < w; dx++) {
+          ctx.railGrid.removeTrack(station.startX + dx, station.startY + dy);
+        }
+      }
+    }
     ctx.stationGrid.removeStation(plan.removeStationId);
   }
   if (plan.removeDepotId !== null) {
+    const depot = ctx.stationGrid.getDepotById(plan.removeDepotId);
+    if (depot) {
+      ctx.railGrid.removeTrack(depot.tx, depot.ty);
+    }
     ctx.stationGrid.removeDepot(plan.removeDepotId);
   }
   if (plan.removeBridgeId !== null) {
