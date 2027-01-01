@@ -114,12 +114,20 @@ export const fi: TranslationDict = {
     mail: 'Posti',
     goods: 'Tavara'
   },
-  deposits: {
+   deposits: {
     coal: 'Hiilisuoni',
     ironOre: 'Rautamalmiesiintymä',
     crudeOil: 'Öljykenttä',
     silver: 'Hopeasuoni',
-    gold: 'Kultasuoni'
+    gold: 'Kultasuoni',
+    lithium: 'Litiumesiintymä',
+    discoveredSince: 'Kartoitettu {year}',
+    estimatedYield: 'Arvio {min}–{max} t',
+    multiplierInfo: 'Esiintymän kerroin ×{mult}',
+    developReady: 'Varakas lähikaupunki voi perustaa tähän laitoksen: {industry}.',
+    developFutureIndustry: '{industry} avautuu käyttöön vuonna {year}.',
+    developFutureTech: 'Hyödyntävä teollisuus avautuu noin vuonna {year}.',
+    toastDiscovered: 'Geologinen löytö ({year}): {resource} havaittu kartalla!'
   },
   vehicles: {
     steamPioneer: 'K3 Höyryveturi',
