@@ -1,5 +1,6 @@
 import { getDepositDef } from '../data/deposits';
 import { getIndustryDef } from '../data/industries';
+import type { CouncilEvent } from '../core/economy/TownCouncil';
 import { stepPowerMonthly } from '../core/power/PowerSimulation';
 import { t } from '../i18n';
 import type { GameSession } from './GameSession';
@@ -29,7 +30,7 @@ export function runMonthlySessionTick(s: GameSession): void {
       powerTick.monthlyUpkeep
   );
   s.finance.tickMonthlyInterest();
-  s.powerMesh.rebuild(s.terrainGrid, s.powerGrid);
+  s.powerMesh.rebuild(s.terrainGrid, s.powerGrid, s.railGrid, s.roadGrid);
 
   s.elapsedMonths++;
   s.currentMonth++;
@@ -62,11 +63,36 @@ export function runMonthlySessionTick(s: GameSession): void {
     }
   }
 
-  const lifecycle = s.industrySystem.tickMonthly(s.elapsedMonths);
+  // Run industry lifecycle with hidden Town Council idle-factory evaluation
+  const councilEvents: CouncilEvent[] = [];
+  const idleAdvisor = s.townTreasury.beginMonthlyCouncilCycle(
+    s.townSystem,
+    councilEvents
+  );
+  const lifecycle = s.industrySystem.tickMonthly(s.elapsedMonths, idleAdvisor);
+
   for (const removedId of lifecycle.removedIndustryIds) {
     s.depositSystem.markIndustryClosed(removedId);
     if (s.selectedIndustry?.id === removedId) {
       s.selectedIndustry = null;
+    }
+  }
+
+  for (const cev of councilEvents) {
+    if (cev.kind === 'council_subsidized') {
+      s.showInfoToast(
+        `🏛️ ${t('towns.toastCouncilSubsidized', {
+          town: cev.townName,
+          industry: cev.industryName
+        })}`
+      );
+    } else if (cev.kind === 'council_cut_losses') {
+      s.showAlertToast(
+        `🏛️ ${t('towns.toastCouncilCutLosses', {
+          town: cev.townName,
+          industry: cev.industryName
+        })}`
+      );
     }
   }
 
@@ -102,7 +128,7 @@ export function runMonthlySessionTick(s: GameSession): void {
     )
   ) {
     s.townMesh.rebuild(s.townSystem);
-    s.treeMesh.rebuild(thisTerrainOrGrid(s), s.treeSystem);
+    s.treeMesh.rebuild(s.terrainGrid, s.treeSystem);
     s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
   }
 
@@ -159,8 +185,4 @@ export function runMonthlySessionTick(s: GameSession): void {
   ) {
     s.treeMesh.rebuild(s.terrainGrid, s.treeSystem);
   }
-}
-
-function thisTerrainOrGrid(s: GameSession) {
-  return s.terrainGrid;
 }
