@@ -323,5 +323,6 @@ export const fa: TranslationDict = {
     repay: 'بازپرداخت -{amount}',
     deliveredToast: 'بار تحویل شد +{amount}',
     utilityIncome: 'برق و خدمات شهری',
+    incomePower: 'برق',
   }
 };
