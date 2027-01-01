@@ -64,6 +64,7 @@ export interface Town {
   monthlyPassengerOutput: number;
   monthlyMailOutput: number;
   treasury?: number;
+  powered?: boolean;
 }
 
 export interface TownStructurePlan {
