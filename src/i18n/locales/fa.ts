@@ -169,7 +169,9 @@ export const fa: TranslationDict = {
     developReady: 'شهرهای ثروتمند نزدیک می‌توانند در اینجا {industry} بسازند.',
     developFutureIndustry: 'فناوری {industry} در سال {year} باز می‌شود.',
     developFutureTech: 'صنعت استخراج حدود سال {year} باز می‌شود.',
-    toastDiscovered: 'کشف زمین‌شناسی ({year}): {resource} در نقشه پیدا شد!'
+    toastDiscovered: 'کشف زمین‌شناسی ({year}): {resource} در نقشه پیدا شد!',
+    offshoreOil: 'میدان نفتی دریایی', 
+    whalePod: 'زیستگاه نهنگ‌ها',
   },
   vehicles: {
     steamPioneer: 'لوکوموتیو بخار K3',
@@ -214,6 +216,11 @@ export const fa: TranslationDict = {
     toastFactoryWarn: 'هشدار {name}: بدون باررسانی تا {months} ماه دیگر بسته می‌شود!',
     toastFactoryClosed: '{name} به دلیل نبود فعالیت تعطیل شد!',
     transportGraceActive: 'تعطیلی برای {months} ماه متوقف شد (ایستگاه نزدیک ساخته شد)',
+    coastalFishery: 'صیدگاه ماهی ساحلی',
+    tunaGrounds: 'گله ماهی تن اقیانوسی',
+    whaleGrounds: 'منطقه صید نهنگ',
+    oilRig: 'سکوی نفتی دریایی',
+    oilRefinery: 'پالایشگاه نفت',
   },
   stations: {
     waiting: 'بار در انتظار',
