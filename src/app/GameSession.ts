@@ -63,7 +63,7 @@ import { RoadStopMesh } from '../render/RoadStopMesh';
 import { RoadVehicleMesh } from '../render/RoadVehicleMesh';
 import { SignalMesh } from '../render/SignalMesh';
 import { StationMesh } from '../render/StationMesh';
-import { TerrainMesh } from '../render/TerrainMesh';
+import { HEIGHT_SCALE,TerrainMesh } from '../render/TerrainMesh';
 import { TownMesh } from '../render/TownMesh';
 import { TrainMesh } from '../render/TrainMesh';
 import { TreeMesh } from '../render/TreeMesh';
@@ -168,7 +168,13 @@ export class GameSession {
 
   public financeModalOpen = false;
   public notificationsModalOpen = false;
-
+  public labelsVisible = true;
+  public readonly pendingCostPopups: Array<{
+    x: number;
+    y: number;
+    z: number;
+    amount: number;
+  }> = [];
   public selectedIndustry: IndustryInstance | null = null;
   public selectedStation: Station | null = null;
   public selectedRoadStop: RoadStop | null = null;
@@ -400,6 +406,7 @@ export class GameSession {
       amount,
       this.industrySystem
     );
+    this.spawnCostPopup(town.centerX, town.centerY, amount);
     if (triageEvents.length > 0) {
       const first = triageEvents[0];
       this.showInfoToast(
@@ -417,6 +424,10 @@ export class GameSession {
     if (!this.finance.canAfford(cost)) return false;
     if (!this.industrySystem.grantFactorySubsidy(industryId)) return false;
     this.finance.recordConstruction(cost);
+    const ind = this.industrySystem.getIndustryById(industryId);
+    if (ind) {
+      this.spawnCostPopup(ind.tx + ind.width * 0.5 - 0.5, ind.ty + ind.height * 0.5 - 0.5, cost);
+    }
     return true;
   }
 
@@ -468,7 +479,18 @@ export class GameSession {
       light.activeRed = active;
     }
   }
-
+  public spawnCostPopup(tx: number, ty: number, amount: number): void {
+    if (amount <= 0) return;
+    const cx = Math.max(0, Math.min(this.terrainGrid.width - 1, Math.round(tx)));
+    const cy = Math.max(0, Math.min(this.terrainGrid.height - 1, Math.round(ty)));
+    const elev = this.terrainGrid.getTileCenterHeight(cx, cy);
+    this.pendingCostPopups.push({
+      x: tx + 0.5,
+      y: elev * HEIGHT_SCALE + 0.65,
+      z: ty + 0.5,
+      amount
+    });
+  }
   public showRevenueToast(amount: number): void {
     this.revenueToastText = `💰 ${t('finance.deliveredToast', {
       amount: formatCurrency(amount)
@@ -525,6 +547,7 @@ export class GameSession {
     this.revenueToastTimer = 0;
     this.crashToastText = null;
     this.crashToastTimer = 0;
+    this.pendingCostPopups.length = 0;
 
     this.scene.remove(this.terrainMesh.group, this.treeMesh.group);
     this.terrainMesh.dispose();
