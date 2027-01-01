@@ -134,7 +134,24 @@ function animate(now: number): void {
     session.industrySystem,
     session.townSystem
   );
-
+  session.shipSystem.tick(
+    simDt,
+    session.terrainGrid,
+    session.waterGrid,
+    session.stationGrid,
+    session.roadStopGrid,
+    session.stationCargo,
+    session.industrySystem,
+    session.townSystem,
+    session.getCurrentDay(),
+    (revenue) => {
+      session.finance.recordDeliveryIncome(revenue, 'ship');
+      session.showRevenueToast(revenue);
+      hud.render();
+    }
+  );
+  const currentShips = session.shipSystem.getAllShips();
+  session.shipMesh.sync(currentShips, simDt);
   const currentRoadVehicles = session.roadVehicleSystem.getAllVehicles();
   session.trainMesh.sync(currentTrains, simDt, session.tunnelGrid);
   session.roadVehicleMesh.syncVehicles(currentRoadVehicles, session.tunnelGrid);
@@ -150,7 +167,8 @@ function animate(now: number): void {
   if (
     crashOccurredThisFrame ||
     currentTrains.length !== session.lastObservedTrainCount ||
-    currentRoadVehicles.length !== session.lastObservedRoadCount
+    currentRoadVehicles.length !== session.lastObservedRoadCount ||
+    currentShips.length !== session.lastObservedShipCount
   ) {
     hud.render();
   }
@@ -161,7 +179,7 @@ function animate(now: number): void {
   );
   session.signalMesh.sync(session.signalGrid, dt);
 
-  hud.updateLiveDom(dt, currentTrains, currentRoadVehicles, signalAspectsChanged);
+  hud.updateLiveDom(dt, currentTrains, currentRoadVehicles, currentShips, signalAspectsChanged);
 
   session.isoCamera.update(dt);
   renderer.render(scene, session.isoCamera.camera);
