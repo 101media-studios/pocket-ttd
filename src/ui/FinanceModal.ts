@@ -49,6 +49,8 @@ export function renderFinanceSheetHtml(finance: FinanceSystem): string {
     buildRow(getCategoryLabel(cat), (l) => l.incomeByCategory[cat], 'fin-subrow')
   ).join('');
 
+  const dividerRow = `<tr><td colspan="${colSpan}" style="height:8px;padding:0;border-bottom:1px solid rgba(255,255,255,0.18);"></td></tr>`;
+
   return `
     <div class="depot-sheet">
       <div class="depot-header">
@@ -72,9 +74,10 @@ export function renderFinanceSheetHtml(finance: FinanceSystem): string {
           <tbody>
             ${buildRow(t('finance.deliveryIncome'), (l) => l.deliveryIncome, 'fin-group')}
             ${incomeSubRows}
-            <tr><td colspan="${colSpan}" style="height:6px;border:none;padding:0;"></td></tr>
-            ${buildRow(`⚡ ${t('finance.utilityIncome')}`, (l) => l.utilityIncome, 'fin-group')}
-            <tr><td colspan="${colSpan}" style="height:6px;border:none;padding:0;"></td></tr>
+            ${dividerRow}
+            ${buildRow(t('finance.utilityIncome'), (l) => l.utilityIncome, 'fin-group')}
+            ${buildRow(`⚡ ${t('finance.incomePower')}`, (l) => l.utilityIncome, 'fin-subrow')}
+            ${dividerRow}
             ${buildRow(t('finance.construction'), (l) => l.construction)}
             ${buildRow(t('finance.vehicles'), (l) => l.vehicles)}
             ${buildRow(t('finance.runningCosts'), (l) => l.runningCosts)}
