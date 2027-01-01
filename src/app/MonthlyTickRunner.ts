@@ -1,3 +1,4 @@
+import { getDepositDef } from '../data/deposits';
 import { getIndustryDef } from '../data/industries';
 import { t } from '../i18n';
 import type { GameSession } from './GameSession';
@@ -15,12 +16,33 @@ export function runMonthlySessionTick(s: GameSession): void {
 
   s.elapsedMonths++;
   s.currentMonth++;
+  let newYearStarted = false;
   if (s.currentMonth >= 12) {
     s.currentMonth = 0;
     s.currentYear++;
+    newYearStarted = true;
     s.finance.onNewYear(s.currentYear);
     s.trainSystem.onNewYear();
     s.roadVehicleSystem.onNewYear();
+  }
+
+  // Reveal era-gated mineral/oil deposits when their discoveryYear arrives
+  let depositsRevealed = false;
+  if (newYearStarted) {
+    const discoveredKinds = s.depositSystem.revealDepositsForYear(
+      s.currentYear,
+      s.isBlockedForWorldGrowth
+    );
+    if (discoveredKinds.length > 0) {
+      depositsRevealed = true;
+      const firstDef = getDepositDef(discoveredKinds[0]);
+      s.showInfoToast(
+        `🧭 ${t('deposits.toastDiscovered', {
+          year: s.currentYear,
+          resource: t(firstDef.nameKey)
+        })}`
+      );
+    }
   }
 
   const lifecycle = s.industrySystem.tickMonthly(s.elapsedMonths);
@@ -78,7 +100,14 @@ export function runMonthlySessionTick(s: GameSession): void {
     s.isBlockedForWorldGrowth
   );
 
-  if (lifecycle.visualsChanged || investments.length > 0) {
+  if (
+    s.selectedDeposit &&
+    (s.selectedDeposit.claimedByIndustryId !== null || s.selectedDeposit.exhausted)
+  ) {
+    s.selectedDeposit = null;
+  }
+
+  if (depositsRevealed || lifecycle.visualsChanged || investments.length > 0) {
     s.refreshNamesAndCatchments();
     s.industryMesh.rebuild(s.industrySystem);
     s.depositMesh.rebuild(s.terrainGrid, s.depositSystem);
