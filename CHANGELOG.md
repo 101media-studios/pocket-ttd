@@ -3,6 +3,12 @@
 Kaikki **Pocket Transport Tycoon (`PocketTTD`)** -pelin merkittävät muutokset kirjataan tähän tiedostoon.
 Versiointi noudattaa [Semantic Versioning](https://semver.org/) -mallia (`PÄÄ.OMINAISUUS.KORJAUS`).
 
+## [0.4.1] - 2027-01-01
+
+### Korjattu ja tasapainotettu
+- **Tehtaiden ja luonnonvaraesiintymien suojaetäisyydet (`INDUSTRY_SPACING`):** Keskitetty euklidiset minimietäisyydet `src/data/deposits.ts`-moduuliin. Esiintymät eivät enää synny toisten esiintymien, valmiiden kaivosten tai kaupunkien asuintalojen kylkeen.
+- **Kaupunkien laitosinvestointien sijoittelu:** Kaupunkien rahoittamat uudet laitokset noudattavat nyt samoja minimietäisyyksiä kuin kartan alkulaitokset, väistävät vapaita malmiesiintymiä ja sijoittuvat väljemmälle vyöhykkeelle kaupungin ulkopuolelle.
+
 ## [0.4.0] - 2027-01-01
 
 ### Lisätty
