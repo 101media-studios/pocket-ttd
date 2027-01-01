@@ -3,6 +3,13 @@
 Kaikki **Pocket Transport Tycoon (`PocketTTD`)** -pelin merkittävät muutokset kirjataan tähän tiedostoon.
 Versiointi noudattaa [Semantic Versioning](https://semver.org/) -mallia (`PÄÄ.OMINAISUUS.KORJAUS`).
 
+## [0.3.1] - 2027-01-01
+
+### Korjattu ja parannettu
+- **Kartan dioraama-poikkileikkausreunus (`TerrainSkirtBuilder.ts`):** Lisätty kartan kaikille neljälle ulkosivulle pystysuora maakerros- ja kallioreunus sekä läpikuultavat vesipäädyt jokien ja meren kohdalle, jotta kartan reuna ei leiju ohuena ilmassa.
+- **Rajattu vesipinta:** Vesitaso generoidaan nyt vain todellisiin vesi- ja rantaruutuihin koko kartan alaisen levyn sijaan, joten sininen vesi ei enää paista kuivan maan reunojen alta.
+- **Modulaarisuus:** Reunus- ja vesigeometrian rakennus eriytetty omaan `src/render/TerrainSkirtBuilder.ts`-moduuliinsa, ja molemmat päivittyvät dynaamisesti maansiirron (`Raise` / `Lower`) yhteydessä.
+
 ## [0.3.0] - 2026-12-31
 
 ### Lisätty
