@@ -32,7 +32,8 @@ export const fi: TranslationDict = {
     tileInfo: 'Ruutu ({x}, {y}) · Korkeus {h}',
     blockedBuilding: 'Rakennus tiellä',
     blockedTrack: 'Kisko, tie tai silta tiellä',
-    blockedRail: 'Radan ylitys vain suorassa 90° tasoristeyksessä'
+    blockedRail: 'Radan ylitys vain suorassa 90° tasoristeyksessä',
+    blockedRoad: 'Rataa ei voi vetää tien päälle (ylitä kohtisuoraan)',
   },
   tools: {
     inspect: 'Tutki',
@@ -62,7 +63,8 @@ export const fi: TranslationDict = {
     crashToast: 'Tasoristeyskolari! Ajoneuvo {v} jäi junan {t} alle!',
     placeOnStraightRoad: 'Aseta suoralle tieruudulle',
     busStopShort: 'Bussi',
-    cargoStopShort: 'Rahti'
+    cargoStopShort: 'Rahti',
+    depotHasVehicles: 'Myy tai lähetä ensin {count} varikossa olevaa ajoneuvoa',
   },
   roadDepot: {
     title: 'Autovarikko',
