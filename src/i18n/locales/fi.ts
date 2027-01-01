@@ -74,7 +74,10 @@ export const fi: TranslationDict = {
     buy: 'Osta',
     launch: 'Lähetä',
     recall: 'Varikolle',
-    sell: 'Myy'
+    sell: 'Myy',
+    tabAll: 'Kaikki',
+    tabBuses: 'Bussit',
+    tabTrucks: 'Rekat',
   },
   tunnels: {
     needSlope: 'Napauta suoraa rinneruutua kaivaaksesi tunnelin',
