@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import { getIndustryDef, type IndustryDef } from '../data/industries';
 import { IndustrySystem, type IndustryInstance } from '../core/economy/IndustrySystem';
+import { WATER_LEVEL } from '../core/world/TerrainGrid';
 import { fitModelToFootprint, getCachedModelClone, loadModelClone } from './ModelCache';
 import { HEIGHT_SCALE } from './TerrainMesh';
+
+const WATER_SURFACE_Y = (WATER_LEVEL + 0.35) * HEIGHT_SCALE;
 
 export class IndustryMesh {
   public readonly group = new THREE.Group();
@@ -38,7 +41,7 @@ export class IndustryMesh {
       mat = new THREE.MeshStandardMaterial({
         color,
         flatShading: true,
-        roughness: 0.88
+        roughness: 0.86
       });
       this.matCache.set(color, mat);
     }
@@ -63,7 +66,7 @@ export class IndustryMesh {
 
   private addIndustryModel(ind: IndustryInstance, def: IndustryDef, seq: number): void {
     const g = new THREE.Group();
-    const y = ind.elevation * HEIGHT_SCALE;
+    const y = def.placementOnWater ? WATER_SURFACE_Y : ind.elevation * HEIGHT_SCALE;
     g.position.set(ind.tx + ind.width * 0.5, y, ind.ty + ind.height * 0.5);
 
     if (def.modelPath) {
@@ -94,7 +97,7 @@ export class IndustryMesh {
             g.add(fitModelToFootprint(clone, fitOpts));
           })
           .catch(() => {
-            // Keep procedural fallback visible if the .glb asset could not be loaded
+            // Keep procedural fallback visible if .glb could not be loaded
           });
       }
     } else {
@@ -111,8 +114,134 @@ export class IndustryMesh {
     const primaryMat = this.getMat(def.primaryColor);
     const accentMat = this.getMat(def.accentColor);
     const darkMat = this.getMat(0x2a2e33);
+    const whiteMat = this.getMat(0xf1f5f9);
 
-    // Base industrial pad
+    // Marine offshore visuals float on WATER_SURFACE_Y without a dirt ground pad
+    if (def.placementOnWater) {
+      switch (def.visualKind) {
+        case 'coastal_fishery':
+        case 'tuna_grounds': {
+          const ringRadius = def.visualKind === 'tuna_grounds' ? 0.36 : 0.3;
+          for (let i = 0; i < 5; i++) {
+            const a = (i / 5) * Math.PI * 2;
+            const floatBall = new THREE.Mesh(
+              new THREE.SphereGeometry(0.055, 6, 5),
+              accentMat
+            );
+            floatBall.position.set(Math.cos(a) * ringRadius, 0.03, Math.sin(a) * ringRadius);
+            visual.add(floatBall);
+          }
+
+          // Center marker mast + leaping fish silhouettes
+          const pole = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.02, 0.025, 0.32, 5),
+            whiteMat
+          );
+          pole.position.set(0, 0.16, 0);
+          visual.add(pole);
+
+          const flag = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 0.02), accentMat);
+          flag.position.set(0.07, 0.28, 0);
+          visual.add(flag);
+
+          for (const [fx, fz, rot] of [
+            [-0.12, 0.1, 0.5],
+            [0.14, -0.08, -0.4]
+          ]) {
+            const fish = new THREE.Mesh(
+              new THREE.ConeGeometry(0.05, 0.16, 5),
+              primaryMat
+            );
+            fish.rotation.z = rot;
+            fish.position.set(fx, 0.07, fz);
+            visual.add(fish);
+          }
+          return visual;
+        }
+
+        case 'whale_grounds': {
+          // Surfacing whale back + tail fluke + mist spout + marker buoy
+          const whaleBack = new THREE.Mesh(
+            new THREE.BoxGeometry(0.36, 0.16, 0.78),
+            primaryMat
+          );
+          whaleBack.position.set(-0.12, 0.03, 0.05);
+          visual.add(whaleBack);
+
+          const tailFluke = new THREE.Mesh(
+            new THREE.BoxGeometry(0.46, 0.05, 0.18),
+            primaryMat
+          );
+          tailFluke.position.set(-0.12, 0.09, -0.4);
+          tailFluke.rotation.x = 0.35;
+          visual.add(tailFluke);
+
+          const spout = new THREE.Mesh(
+            new THREE.ConeGeometry(0.14, 0.42, 6),
+            accentMat
+          );
+          spout.rotation.x = Math.PI;
+          spout.position.set(-0.12, 0.32, 0.24);
+          visual.add(spout);
+
+          const buoy = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.07, 0.09, 0.22, 6),
+            this.getMat(0xdc2626)
+          );
+          buoy.position.set(0.45, 0.1, -0.35);
+          visual.add(buoy);
+          return visual;
+        }
+
+        case 'oil_rig': {
+          // 4 steel legs down to seabed + raised platform deck + derrick tower + helipad
+          for (const lx of [-0.58, 0.58]) {
+            for (const lz of [-0.58, 0.58]) {
+              const leg = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.09, 0.11, 0.95, 7),
+                accentMat
+              );
+              leg.position.set(lx, 0.12, lz);
+              visual.add(leg);
+            }
+          }
+
+          const deck = new THREE.Mesh(
+            new THREE.BoxGeometry(1.52, 0.14, 1.52),
+            accentMat
+          );
+          deck.position.set(0, 0.58, 0);
+          visual.add(deck);
+
+          const quarters = new THREE.Mesh(
+            new THREE.BoxGeometry(0.58, 0.32, 0.52),
+            whiteMat
+          );
+          quarters.position.set(-0.36, 0.81, -0.34);
+          visual.add(quarters);
+
+          const derrick = new THREE.Mesh(
+            new THREE.ConeGeometry(0.28, 0.95, 4),
+            primaryMat
+          );
+          derrick.position.set(0.26, 1.12, 0.18);
+          visual.add(derrick);
+
+          const helipad = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.32, 0.32, 0.05, 10),
+            this.getMat(0x0f766e)
+          );
+          helipad.position.set(-0.38, 0.99, 0.38);
+          visual.add(helipad);
+          return visual;
+        }
+
+        default:
+          break;
+      }
+    }
+
+    // Land industrial pad
     const pad = new THREE.Mesh(
       new THREE.BoxGeometry(ind.width - 0.14, 0.08, ind.height - 0.14),
       yardMat
@@ -214,6 +343,56 @@ export class IndustryMesh {
         visual.add(coalYard);
         break;
       }
+
+      case 'oil_refinery': {
+        // Cylindrical storage tanks + distillation columns + flare tower
+        for (const [tx, tz] of [
+          [-0.75, -0.7],
+          [-0.75, 0.2],
+          [0.05, 0.75]
+        ]) {
+          const tank = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.38, 0.38, 0.52, 10),
+            whiteMat
+          );
+          tank.position.set(tx, 0.3, tz);
+          visual.add(tank);
+        }
+
+        const cracker = new THREE.Mesh(
+          new THREE.BoxGeometry(0.95, 0.68, 0.85),
+          primaryMat
+        );
+        cracker.position.set(0.55, 0.38, -0.45);
+        visual.add(cracker);
+
+        for (const cx of [0.25, 0.82]) {
+          const col = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.12, 0.14, 1.25, 8),
+            accentMat
+          );
+          col.position.set(cx, 0.66, -0.45);
+          visual.add(col);
+        }
+
+        const flareStack = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.05, 0.08, 1.55, 6),
+          darkMat
+        );
+        flareStack.position.set(0.95, 0.82, 0.82);
+        visual.add(flareStack);
+
+        const flame = new THREE.Mesh(
+          new THREE.ConeGeometry(0.1, 0.24, 6),
+          this.getMat(0xf97316)
+        );
+        flame.position.set(0.95, 1.68, 0.82);
+        visual.add(flame);
+        break;
+      }
+
+      default:
+        break;
     }
 
     return visual;
