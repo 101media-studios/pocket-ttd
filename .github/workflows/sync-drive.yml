@@ -1,0 +1,35 @@
+name: Sync Code to Google Drive
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare files and rename .ts to .ts.txt
+        run: |
+          mkdir -p sync_staging
+          cp -r ./src ./sync_staging/src
+          find ./sync_staging/src -type f -name "*.ts" -exec mv "{}" "{}.txt" \;
+          [ -f ./ARCHITECTURE.md ] && cp ./ARCHITECTURE.md ./sync_staging/
+          [ -f ./CHANGELOG.md ] && cp ./CHANGELOG.md ./sync_staging/
+
+      - name: Setup rclone
+        uses: AnimMouse/setup-rclone@v1
+
+      - name: Sync staging folder to Google Drive
+        env:
+          GDRIVE_SA_JSON: ${{ secrets.GDRIVE_SA_JSON }}
+          GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
+        run: |
+          echo "$GDRIVE_SA_JSON" > sa.json
+          rclone sync ./sync_staging :drive: \
+            --drive-service-account-file=sa.json \
+            --drive-root-folder-id="$GDRIVE_FOLDER_ID"
+          rm -f sa.json
