@@ -252,6 +252,23 @@ export function renderRoadStopSheetHtml(
   `;
 }
 
+export function renderDockSheetHtml(
+  dock: import('../core/water/WaterStructureGrid').Dock,
+  pool: StationCargoPool,
+  isMultimodal = false
+): string {
+  const icon = isMultimodal ? '⚓+🏛' : '⚓';
+  return `
+    <div class="depot-sheet">
+      <div class="depot-header">
+        <strong>${icon} ${dock.name}</strong>
+        <button id="btn-close-entity" class="hud-btn">✕</button>
+      </div>
+      ${renderCargoPoolBodyHtml(pool)}
+    </div>
+  `;
+}
+
 export function renderTownSheetHtml(
   town: Town,
   structures: readonly PlacedTownStructure[],
