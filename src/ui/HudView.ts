@@ -10,6 +10,7 @@ import type {
   ResourceDepositSystem
 } from '../core/economy/ResourceDepositSystem';
 import type { StationCargoSystem } from '../core/economy/StationCargoSystem';
+import { WATER_DOCK_REF_OFFSET } from '../core/economy/TerminalRegistry';
 import type { Town, TownStructurePlan, TownSystem } from '../core/economy/TownSystem';
 import type { PowerGrid, Substation } from '../core/power/PowerGrid';
 import type { PowerLinePlan } from '../core/power/PowerPlanner';
@@ -33,9 +34,12 @@ import type {
   RoadStopKind
 } from '../core/road/RoadStopGrid';
 import type { RoadVehicleSystem } from '../core/vehicles/RoadVehicleSystem';
+import type { ShipSystem } from '../core/vehicles/ShipSystem';
 import type { TrainSystem } from '../core/vehicles/TrainSystem';
 import type {
+  Dock,
   DockPlan,
+  ShipDepot,
   WaterStructureGrid
 } from '../core/water/WaterStructureGrid';
 import type { DemolishPlan } from '../core/world/DemolishSystem';
@@ -46,6 +50,7 @@ import { formatCurrency, formatGameDate, getLocale, getLocaleLabel, t } from '..
 import { renderDepotSheetHtml, type DepotCatalogTab } from './DepotModal';
 import {
   renderDepositSheetHtml,
+  renderDockSheetHtml,
   renderIndustrySheetHtml,
   renderRoadStopSheetHtml,
   renderStationSheetHtml,
@@ -62,6 +67,11 @@ import {
   type RoadDepotCatalogTab
 } from './RoadDepotModal';
 import { renderRoadVehicleSheetHtml } from './RoadVehicleModal';
+import {
+  renderShipDepotSheetHtml,
+  type ShipDepotCatalogTab
+} from './ShipDepotModal';
+import { renderShipSheetHtml } from './ShipModal';
 import { renderTrainSheetHtml } from './TrainModal';
 
 export type ToolMode =
@@ -122,12 +132,15 @@ export interface HudRenderContext {
   stationCargo: StationCargoSystem;
   trainSystem: TrainSystem;
   roadVehicleSystem: RoadVehicleSystem;
+  shipSystem?: ShipSystem;
 
   selectedDepot: Depot | null;
   selectedDepotTrainId: number | null;
   depotTab: DepotCatalogTab;
   selectedRoadDepot: RoadDepot | null;
   roadDepotTab?: RoadDepotCatalogTab;
+  selectedShipDepot?: ShipDepot | null;
+  shipDepotTab?: ShipDepotCatalogTab;
   fleetModalOpen: boolean;
   fleetTab: TransportCategory;
   trainModalOpen: boolean;
@@ -137,11 +150,15 @@ export interface HudRenderContext {
   roadVehicleModalOpen: boolean;
   selectedRoadVehicleId: number | null;
   roadOrderPickMode: boolean;
+  shipModalOpen?: boolean;
+  selectedShipId?: number | null;
+  shipOrderPickMode?: boolean;
   financeModalOpen: boolean;
   notificationsModalOpen?: boolean;
   selectedIndustry: IndustryInstance | null;
   selectedStation: Station | null;
   selectedRoadStop: RoadStop | null;
+  selectedDock?: Dock | null;
   selectedTown: Town | null;
   selectedDeposit?: ResourceDeposit | null;
   selectedSubstation?: Substation | null;
@@ -196,10 +213,27 @@ export function buildHudHtml(rawCtx: HudRenderContext): string {
     ...rawCtx,
     waterMenuOpen: rawCtx.waterMenuOpen ?? session?.waterMenuOpen ?? false,
     waterGrid: rawCtx.waterGrid ?? session?.waterGrid,
+    shipSystem: rawCtx.shipSystem ?? session?.shipSystem,
     powerMenuOpen: rawCtx.powerMenuOpen ?? session?.powerMenuOpen ?? false,
     powerGrid: rawCtx.powerGrid ?? session?.powerGrid,
     depositSystem: rawCtx.depositSystem ?? session?.depositSystem,
     roadDepotTab: rawCtx.roadDepotTab ?? session?.roadDepotTab ?? 'all',
+    selectedShipDepot:
+      rawCtx.selectedShipDepot !== undefined
+        ? rawCtx.selectedShipDepot
+        : (session?.selectedShipDepot ?? null),
+    shipDepotTab: rawCtx.shipDepotTab ?? session?.shipDepotTab ?? 'all',
+    shipModalOpen: rawCtx.shipModalOpen ?? session?.shipModalOpen ?? false,
+    selectedShipId:
+      rawCtx.selectedShipId !== undefined
+        ? rawCtx.selectedShipId
+        : (session?.selectedShipId ?? null),
+    shipOrderPickMode:
+      rawCtx.shipOrderPickMode ?? session?.shipOrderPickMode ?? false,
+    selectedDock:
+      rawCtx.selectedDock !== undefined
+        ? rawCtx.selectedDock
+        : (session?.selectedDock ?? null),
     notificationsModalOpen:
       rawCtx.notificationsModalOpen ?? session?.notificationsModalOpen ?? false,
     selectedDeposit:
@@ -251,7 +285,8 @@ export function buildHudHtml(rawCtx: HudRenderContext): string {
   const speedLabel = c.speed === 0 ? `⏸ ${t('hud.pause')}` : `${c.speed}x`;
   const allTrains = c.trainSystem.getAllTrains();
   const allRoadVehicles = c.roadVehicleSystem.getAllVehicles();
-  const totalFleetCount = allTrains.length + allRoadVehicles.length;
+  const allShips = c.shipSystem?.getAllShips() ?? [];
+  const totalFleetCount = allTrains.length + allRoadVehicles.length + allShips.length;
 
   const unreadCount = session?.notifications.getUnreadCount() ?? 0;
   const unreadBadgeHtml =
@@ -273,6 +308,13 @@ export function buildHudHtml(rawCtx: HudRenderContext): string {
       ? c.roadVehicleSystem.getVehicleById(c.selectedRoadVehicleId)
       : undefined) ??
     allRoadVehicles[0] ??
+    null;
+
+  const activeSelectedShip =
+    (c.selectedShipId !== null && c.selectedShipId !== undefined
+      ? c.shipSystem?.getShipById(c.selectedShipId)
+      : undefined) ??
+    allShips[0] ??
     null;
 
   const depotSheetHtml =
@@ -299,12 +341,25 @@ export function buildHudHtml(rawCtx: HudRenderContext): string {
         })
       : '';
 
+  const shipDepotSheetHtml =
+    c.toolMode === 'inspect' && c.selectedShipDepot && c.shipSystem
+      ? renderShipDepotSheetHtml({
+          depot: c.selectedShipDepot,
+          year: c.currentYear,
+          cash,
+          parked: c.shipSystem.getShipsInDepot(c.selectedShipDepot.id),
+          active: c.shipSystem.getActiveShipsForDepot(c.selectedShipDepot.id),
+          tab: c.shipDepotTab ?? 'all'
+        })
+      : '';
+
   const fleetSheetHtml =
     c.toolMode === 'inspect' && c.fleetModalOpen
       ? renderFleetSheetHtml({
           activeTab: c.fleetTab,
           trains: allTrains,
           roadVehicles: allRoadVehicles,
+          ships: allShips,
           stationGrid: c.stationGrid
         })
       : '';
@@ -329,6 +384,17 @@ export function buildHudHtml(rawCtx: HudRenderContext): string {
           stations: c.stationGrid.getAllStations(),
           stops: c.roadStopGrid.getAllStops(),
           orderPickMode: c.roadOrderPickMode
+        })
+      : '';
+
+  const shipSheetHtml =
+    c.toolMode === 'inspect' && c.shipModalOpen && c.waterGrid
+      ? renderShipSheetHtml({
+          ships: allShips,
+          selectedShip: activeSelectedShip,
+          docks: c.waterGrid.getAllDocks(),
+          buoys: c.waterGrid.getAllBuoys(),
+          orderPickMode: c.shipOrderPickMode ?? false
         })
       : '';
 
@@ -362,6 +428,13 @@ export function buildHudHtml(rawCtx: HudRenderContext): string {
         c.stationCargo.getPool(-c.selectedRoadStop.id),
         c.stationCargo.isMultimodal(-c.selectedRoadStop.id)
       );
+    } else if (c.selectedDock) {
+      const refId = WATER_DOCK_REF_OFFSET + c.selectedDock.id;
+      entitySheetHtml = renderDockSheetHtml(
+        c.selectedDock,
+        c.stationCargo.getPool(refId),
+        c.stationCargo.isMultimodal(refId)
+      );
     } else if (c.selectedTown) {
       entitySheetHtml = renderTownSheetHtml(
         c.selectedTown,
@@ -377,6 +450,9 @@ export function buildHudHtml(rawCtx: HudRenderContext): string {
     }
   }
 
+  const fleetActive =
+    c.fleetModalOpen || c.trainModalOpen || c.roadVehicleModalOpen || c.shipModalOpen;
+
   return `
     <div class="hud-top">
       <div class="hud-row">
@@ -386,7 +462,7 @@ export function buildHudHtml(rawCtx: HudRenderContext): string {
           <button id="btn-speed" class="hud-btn" style="min-height:32px;padding:0 10px;">${speedLabel}</button>
         </div>
         <button id="btn-notifications" class="hud-btn notif-btn ${c.notificationsModalOpen ? 'active' : ''}">🔔${unreadBadgeHtml}</button>
-        <button id="btn-fleet" class="hud-btn ${c.fleetModalOpen || c.trainModalOpen || c.roadVehicleModalOpen ? 'active' : ''}">🚦 ${totalFleetCount}</button>
+        <button id="btn-fleet" class="hud-btn ${fleetActive ? 'active' : ''}">🚦 ${totalFleetCount}</button>
         <button id="btn-lang" class="hud-btn">${getLocaleLabel(locale)}</button>
       </div>
       <div class="hud-subrow">
@@ -407,9 +483,11 @@ export function buildHudHtml(rawCtx: HudRenderContext): string {
     <div class="bottom-stack">
       ${depotSheetHtml}
       ${roadDepotSheetHtml}
+      ${shipDepotSheetHtml}
       ${fleetSheetHtml}
       ${trainSheetHtml}
       ${roadVehicleSheetHtml}
+      ${shipSheetHtml}
       ${financeSheetHtml}
       ${notificationSheetHtml}
       ${entitySheetHtml}
