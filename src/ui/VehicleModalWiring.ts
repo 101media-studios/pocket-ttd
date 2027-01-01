@@ -4,7 +4,9 @@ import type { SignalGrid } from '../core/rail/SignalGrid';
 import type { Depot, StationGrid } from '../core/rail/StationGrid';
 import type { RoadDepot, RoadDepotGrid } from '../core/road/RoadDepotGrid';
 import type { RoadVehicleSystem } from '../core/vehicles/RoadVehicleSystem';
+import type { ShipSystem } from '../core/vehicles/ShipSystem';
 import type { TrainSystem } from '../core/vehicles/TrainSystem';
+import type { ShipDepot, WaterStructureGrid } from '../core/water/WaterStructureGrid';
 import type { BridgeGrid } from '../core/world/BridgeGrid';
 import type { TerrainGrid } from '../core/world/TerrainGrid';
 import type { TunnelGrid } from '../core/world/TunnelGrid';
@@ -17,6 +19,7 @@ export function wireFleetModal(
   setTab: (tab: TransportCategory) => void,
   openTrainModal: (id: number) => void,
   openRoadVehicleModal: (id: number) => void,
+  openShipModal: (id: number) => void,
   renderHud: () => void
 ): void {
   if (!isOpen) return;
@@ -45,6 +48,102 @@ export function wireFleetModal(
   uiRoot.querySelectorAll<HTMLButtonElement>('[data-open-fleet-road]').forEach((btn) => {
     btn.addEventListener('click', () => {
       openRoadVehicleModal(Number(btn.dataset.openFleetRoad));
+    });
+  });
+
+  uiRoot.querySelectorAll<HTMLButtonElement>('[data-open-fleet-ship]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      openShipModal(Number(btn.dataset.openFleetShip));
+    });
+  });
+}
+
+export interface ShipModalWiringDeps {
+  uiRoot: HTMLElement;
+  isOpen: boolean;
+  selectedShipId: number | null;
+  shipSystem: ShipSystem;
+  waterGrid: WaterStructureGrid;
+  backToFleet: () => void;
+  closeModal: () => void;
+  openShipDepotFromShip: (depot: ShipDepot) => void;
+  toggleOrderPickMode: () => void;
+  renderHud: () => void;
+}
+
+export function wireShipModal(d: ShipModalWiringDeps): void {
+  if (!d.isOpen) return;
+
+  document.getElementById('btn-back-fleet-ship')?.addEventListener('click', () => {
+    d.backToFleet();
+    d.renderHud();
+  });
+
+  document.getElementById('btn-close-ship')?.addEventListener('click', () => {
+    d.closeModal();
+    d.renderHud();
+  });
+
+  d.uiRoot.querySelectorAll<HTMLButtonElement>('[data-open-ship-depot]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const dep = d.waterGrid.getShipDepotById(Number(btn.dataset.openShipDepot));
+      if (dep) {
+        d.openShipDepotFromShip(dep);
+        d.renderHud();
+      }
+    });
+  });
+
+  d.uiRoot.querySelectorAll<HTMLButtonElement>('[data-ship-toggle-stop]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      d.shipSystem.toggleStopped(Number(btn.dataset.shipToggleStop));
+      d.renderHud();
+    });
+  });
+
+  d.uiRoot.querySelectorAll<HTMLButtonElement>('[data-ship-skip]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      d.shipSystem.skipToNextOrder(Number(btn.dataset.shipSkip));
+      d.renderHud();
+    });
+  });
+
+  d.uiRoot.querySelectorAll<HTMLButtonElement>('[data-ship-depot]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      d.shipSystem.sendToDepot(Number(btn.dataset.shipDepot));
+      d.renderHud();
+    });
+  });
+
+  document.getElementById('btn-ship-order-pick')?.addEventListener('click', () => {
+    d.toggleOrderPickMode();
+    d.renderHud();
+  });
+
+  d.uiRoot.querySelectorAll<HTMLButtonElement>('[data-add-ship-order]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (d.selectedShipId === null) return;
+      d.shipSystem.addOrder(d.selectedShipId, Number(btn.dataset.addShipOrder));
+      d.renderHud();
+    });
+  });
+
+  d.uiRoot.querySelectorAll<HTMLButtonElement>('[data-cycle-ship-order]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (d.selectedShipId === null) return;
+      d.shipSystem.cycleOrderAction(
+        d.selectedShipId,
+        Number(btn.dataset.cycleShipOrder)
+      );
+      d.renderHud();
+    });
+  });
+
+  d.uiRoot.querySelectorAll<HTMLButtonElement>('[data-del-ship-order]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (d.selectedShipId === null) return;
+      d.shipSystem.removeOrder(d.selectedShipId, Number(btn.dataset.delShipOrder));
+      d.renderHud();
     });
   });
 }
