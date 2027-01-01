@@ -105,6 +105,7 @@ export function buildHudBadgeState(c: HudRenderContext): HudBadgeState {
         badgeText = `⚡ ${t('power.lineTool')} (${c.pendingPowerPlan.tiles.length}) · ${formatCurrency(c.pendingPowerPlan.totalCost)}`;
       }
     } else if (c.powerStartTile) {
+      showConfirmBar = true;
       badgeClass = 'tile-badge cost';
       badgeText = t('power.selectEndTile');
     }
@@ -294,7 +295,13 @@ export function buildHudBadgeState(c: HudRenderContext): HudBadgeState {
   } else if (c.toolMode === 'demolish' && c.pendingRoadDepotDemolish) {
     showConfirmBar = true;
     confirmLabel = `💣 ${t('hud.demolish')}`;
-    if (!c.finance.canAfford(ECONOMY.demolish.depot)) {
+    const parkedCount = c.roadVehicleSystem.getVehiclesInDepot(
+      c.pendingRoadDepotDemolish.id
+    ).length;
+    if (parkedCount > 0) {
+      badgeClass = 'tile-badge error';
+      badgeText = `🏭 ${t('roads.depotHasVehicles', { count: parkedCount })}`;
+    } else if (!c.finance.canAfford(ECONOMY.demolish.depot)) {
       badgeClass = 'tile-badge error';
       badgeText = `${formatCurrency(ECONOMY.demolish.depot)} · ${t('hud.notEnoughCash')}`;
     } else {
@@ -366,6 +373,7 @@ export function buildHudBadgeState(c: HudRenderContext): HudBadgeState {
         badgeText = `🛣 ${t('tools.road')} · ${formatCurrency(c.pendingRoadPlan.totalCost)}`;
       }
     } else if (c.roadStartTile) {
+      showConfirmBar = true;
       badgeClass = 'tile-badge cost';
       badgeText = t('hud.selectRoadEndTile');
     }
@@ -381,7 +389,9 @@ export function buildHudBadgeState(c: HudRenderContext): HudBadgeState {
               ? 'hud.blockedBridge'
               : c.pendingRailPlan.reason === 'building'
                 ? 'hud.blockedBuilding'
-                : 'hud.blockedWater';
+                : c.pendingRailPlan.reason === 'road'
+                  ? 'hud.blockedRoad'
+                  : 'hud.blockedWater';
         badgeText = t(reasonKey);
       } else if (!c.finance.canAfford(c.pendingRailPlan.totalCost)) {
         badgeClass = 'tile-badge error';
@@ -392,6 +402,7 @@ export function buildHudBadgeState(c: HudRenderContext): HudBadgeState {
         badgeText = `🛤 ${t('tools.rail')} · ${formatCurrency(c.pendingRailPlan.totalCost)}`;
       }
     } else if (c.railStartTile) {
+      showConfirmBar = true;
       badgeClass = 'tile-badge cost';
       badgeText = t('hud.selectEndTile');
     }
