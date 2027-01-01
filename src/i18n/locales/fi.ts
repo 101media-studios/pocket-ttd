@@ -80,6 +80,17 @@ export const fi: TranslationDict = {
     tabBuses: 'Bussit',
     tabTrucks: 'Rekat',
   },
+  water: {
+  menu: 'Vesistö',
+  dockTool: 'Satama',
+  depotTool: 'Telakka',
+  buoyTool: 'Poiju',
+  needShore: 'Sijoita satama rantaruudulle veden viereen',
+  needWater: 'Sijoita avoveteen vapaalla uloskäynnillä',
+  demolishDock: 'Pura satama',
+  demolishDepot: 'Pura telakka',
+  demolishBuoy: 'Pura poiju'
+},
   notifications: {
   title: 'Ilmoitukset',
   empty: 'Ei ilmoituksia vielä.',
