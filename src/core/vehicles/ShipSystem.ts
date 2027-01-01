@@ -4,15 +4,18 @@ import {
   getCargoWeightPerUnit,
   getVehicleRunningCost
 } from '../../data/economy';
+import { getIndustryDef } from '../../data/industries';
 import { getShipSpec, type ShipCategory } from '../../data/vehicles';
-import type { IndustrySystem } from '../economy/IndustrySystem';
+import type { IndustryInstance, IndustrySystem } from '../economy/IndustrySystem';
 import type {
   CargoCarrierSlot,
   StationCargoSystem
 } from '../economy/StationCargoSystem';
 import {
+  isMarineSiteRef,
   isWaterBuoyRef,
   isWaterDockRef,
+  MARINE_SITE_REF_OFFSET,
   WATER_BUOY_REF_OFFSET,
   WATER_DOCK_REF_OFFSET
 } from '../economy/TerminalRegistry';
@@ -22,11 +25,11 @@ import type { RoadStopGrid } from '../road/RoadStopGrid';
 import { findWaterRoute, type WaterWaypoint } from '../water/ShipPathfinder';
 import type { ShipDepot, WaterStructureGrid } from '../water/WaterStructureGrid';
 import type { TerrainGrid } from '../world/TerrainGrid';
-import { nextOrderAction, type OrderAction } from './Orders';
+import { nextOrderAction, type CargoLot, type OrderAction } from './Orders';
 
 export interface ShipOrder {
   uid: number;
-  /** Dock ref (WATER_DOCK_REF_OFFSET + dock.id) or Buoy ref (WATER_BUOY_REF_OFFSET + buoy.id) */
+  /** Dock ref, Buoy ref, or Offshore Marine Site ref (MARINE_SITE_REF_OFFSET + ind.id) */
   stopRefId: number;
   action: OrderAction;
 }
@@ -49,7 +52,6 @@ export interface Ship {
   powerHp: number;
   totalWeightTons: number;
   overloaded: boolean;
-  /** Cargo compartments (e.g. pax + mail on ferries, fish + tuna on trawlers) */
   holds: CargoCarrierSlot[];
   orders: ShipOrder[];
   currentOrderIndex: number;
@@ -89,6 +91,64 @@ export function getShipTotalCapacity(ship: Ship): number {
   let sum = 0;
   for (const h of ship.holds) sum += h.capacity;
   return sum;
+}
+
+function loadFromMarineIndustry(
+  ship: Ship,
+  ind: IndustryInstance,
+  currentDay: number
+): { loadedUnits: number; isFull: boolean } {
+  const def = getIndustryDef(ind.defId);
+  if (!def || ind.closed) {
+    return { loadedUnits: 0, isFull: true };
+  }
+
+  const siteRef = MARINE_SITE_REF_OFFSET + ind.id;
+  let loadedUnits = 0;
+  let matchingCap = 0;
+  let matchingLoaded = 0;
+
+  for (const slot of ship.holds) {
+    if (!def.produces.includes(slot.cargoType)) continue;
+    matchingCap += slot.capacity;
+
+    const available = ind.storedOutput[slot.cargoType] ?? 0;
+    const space = Math.max(0, slot.capacity - slot.cargoAmount);
+    const take = Math.min(space, available);
+
+    if (take > 0) {
+      ind.storedOutput[slot.cargoType] = available - take;
+      const lot: CargoLot = {
+        cargo: slot.cargoType,
+        amount: take,
+        originPoolId: siteRef,
+        originX: ind.tx,
+        originY: ind.ty,
+        loadedDay: currentDay,
+        boardedPoolId: siteRef,
+        boardedX: ind.tx,
+        boardedY: ind.ty,
+        feederPaid: 0
+      };
+
+      const tail = slot.lots[slot.lots.length - 1];
+      if (tail && tail.originPoolId === siteRef && tail.loadedDay === currentDay) {
+        tail.amount += take;
+      } else {
+        slot.lots.push(lot);
+      }
+
+      slot.cargoAmount += take;
+      loadedUnits += take;
+    }
+
+    matchingLoaded += slot.cargoAmount;
+  }
+
+  return {
+    loadedUnits,
+    isFull: matchingCap === 0 || matchingLoaded >= matchingCap
+  };
 }
 
 export class ShipSystem {
@@ -282,6 +342,10 @@ export class ShipSystem {
     const ship = this.ships.get(shipId);
     const ord = ship?.orders[orderIndex];
     if (!ord || isWaterBuoyRef(ord.stopRefId)) return;
+    if (isMarineSiteRef(ord.stopRefId)) {
+      ord.action = ord.action === 'full_load' ? 'normal' : 'full_load';
+      return;
+    }
     ord.action = nextOrderAction(ord.action);
   }
 
@@ -433,29 +497,46 @@ export class ShipSystem {
         continue;
       }
 
-      // 1. Loading / unloading dwell at dock
+      // 1. Loading / harvesting dwell at dock or offshore marine site
       if (ship.loadingTimer > 0) {
         ship.speed = 0;
         ship.pendingMonthlyCost += secRate * op.costMultiplierIdle * simDt;
         ship.loadingTimer -= simDt;
 
         const ord = ship.orders[ship.currentOrderIndex];
-        if (ord && ord.action === 'full_load' && isWaterDockRef(ord.stopRefId)) {
-          ship.fullLoadWaitTimer += simDt;
-          const loadRes = stationCargo.loadCarrierSlotsAtTerminal(
-            ship.holds,
-            ord.stopRefId,
-            stationGrid,
-            roadStopGrid,
-            true,
-            currentDay
-          );
-          if (
-            !loadRes.isFull &&
-            ship.fullLoadWaitTimer < ECONOMY.stationCargo.fullLoadMaxWaitSeconds
-          ) {
-            ship.loadingTimer = Math.max(ship.loadingTimer, 0.45);
-            continue;
+        if (ord && ord.action === 'full_load') {
+          if (isWaterDockRef(ord.stopRefId)) {
+            ship.fullLoadWaitTimer += simDt;
+            const loadRes = stationCargo.loadCarrierSlotsAtTerminal(
+              ship.holds,
+              ord.stopRefId,
+              stationGrid,
+              roadStopGrid,
+              true,
+              currentDay
+            );
+            if (
+              !loadRes.isFull &&
+              ship.fullLoadWaitTimer < ECONOMY.stationCargo.fullLoadMaxWaitSeconds
+            ) {
+              ship.loadingTimer = Math.max(ship.loadingTimer, 0.45);
+              continue;
+            }
+          } else if (isMarineSiteRef(ord.stopRefId)) {
+            const ind = industrySystem.getIndustryById(
+              ord.stopRefId - MARINE_SITE_REF_OFFSET
+            );
+            if (ind && !ind.closed) {
+              ship.fullLoadWaitTimer += simDt;
+              const loadRes = loadFromMarineIndustry(ship, ind, currentDay);
+              if (
+                !loadRes.isFull &&
+                ship.fullLoadWaitTimer < ECONOMY.stationCargo.fullLoadMaxWaitSeconds
+              ) {
+                ship.loadingTimer = Math.max(ship.loadingTimer, 0.45);
+                continue;
+              }
+            }
           }
         }
 
@@ -471,7 +552,7 @@ export class ShipSystem {
         continue;
       }
 
-      // 2. Resolve target tile (home shipyard OR active order dock/buoy)
+      // 2. Resolve target tile (shipyard, dock, buoy, or offshore marine site)
       let goalX = -1;
       let goalY = -1;
       let activeOrder: ShipOrder | null = null;
@@ -504,6 +585,18 @@ export class ShipSystem {
           if (buoy) {
             goalX = buoy.tx;
             goalY = buoy.ty;
+          }
+        } else if (isMarineSiteRef(activeOrder.stopRefId)) {
+          const ind = industrySystem.getIndustryById(
+            activeOrder.stopRefId - MARINE_SITE_REF_OFFSET
+          );
+          if (ind && !ind.closed) {
+            goalX = ind.tx;
+            goalY = ind.ty;
+          } else {
+            // Skip closed/exhausted whale pod or rig automatically
+            this.onWaterStopRemoved(activeOrder.stopRefId);
+            continue;
           }
         }
       }
@@ -577,8 +670,17 @@ export class ShipSystem {
 
         if (activeOrder) {
           if (isWaterBuoyRef(activeOrder.stopRefId)) {
-            // Buoys are pass-through waypoints (zero stop delay)
             ship.currentOrderIndex = (ship.currentOrderIndex + 1) % ship.orders.length;
+          } else if (isMarineSiteRef(activeOrder.stopRefId)) {
+            const ind = industrySystem.getIndustryById(
+              activeOrder.stopRefId - MARINE_SITE_REF_OFFSET
+            );
+            if (ind && !ind.closed) {
+              loadFromMarineIndustry(ship, ind, currentDay);
+            }
+            ship.loadingTimer = 1.35;
+            ship.fullLoadWaitTimer = 0;
+            ship.speed = 0;
           } else if (isWaterDockRef(activeOrder.stopRefId)) {
             const unloadRes = stationCargo.unloadCarrierSlotsAtTerminal(
               ship.holds,
@@ -594,12 +696,6 @@ export class ShipSystem {
               ship.incomeThisYear += unloadRes.revenue;
               ship.totalCargoDelivered +=
                 unloadRes.deliveredUnits + unloadRes.transferredUnits;
-              const dock = waterGrid.getDockById(
-                activeOrder.stopRefId - WATER_DOCK_REF_OFFSET
-              );
-              if (dock && unloadRes.deliveredUnits > 0) {
-                // Local town delivery tax bonus handled by GameSession callback
-              }
               onDeliveryRevenue(unloadRes.revenue);
             }
 
