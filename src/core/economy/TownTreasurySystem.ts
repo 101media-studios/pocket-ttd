@@ -1,6 +1,16 @@
 import { ECONOMY, getIndustryEconomy } from '../../data/economy';
-import { getDepositDef } from '../../data/deposits';
-import { getAvailableIndustries, getIndustryDef, type IndustryDef } from '../../data/industries';
+import {
+  getDepositDef,
+  getSpacingScale,
+  INDUSTRY_SPACING,
+  type DepositKind
+} from '../../data/deposits';
+import {
+  getAvailableIndustries,
+  getIndustryDef,
+  type IndustryDef
+} from '../../data/industries';
+import { getMapScaleBalance } from '../../data/worldGen';
 import type { TerrainGrid } from '../world/TerrainGrid';
 import type { TreeSystem } from '../world/TreeSystem';
 import type { IndustryInstance, IndustrySystem } from './IndustrySystem';
@@ -47,7 +57,6 @@ export class TownTreasurySystem {
     town.treasury = next;
   }
 
-  /** Credit nearby town treasury when cargo/passengers are delivered in the area */
   public creditDeliveryNear(
     tx: number,
     ty: number,
@@ -86,6 +95,13 @@ export class TownTreasurySystem {
     const events: TownInvestmentEvent[] = [];
     let step = 1;
 
+    const availableTypes = Math.max(1, getAvailableIndustries(year).length);
+    const baseTarget =
+      getMapScaleBalance(industrySystem.width).industriesPerType * availableTypes;
+    const maxActiveIndustries = Math.round(
+      baseTarget * INDUSTRY_SPACING.maxMapIndustryMultiplier
+    );
+
     for (const town of townSystem.getAllTowns()) {
       const tax =
         cfg.baseMonthlyTax +
@@ -101,11 +117,13 @@ export class TownTreasurySystem {
       }
 
       if (balance < cfg.autoInvestThreshold) continue;
+      if (industrySystem.getActiveIndustryCount() >= maxActiveIndustries) continue;
 
       const built = this.tryTownAutonomousInvestment(
         town,
         year,
         seed + step++,
+        townSystem,
         industrySystem,
         depositSystem,
         terrain,
@@ -139,6 +157,7 @@ export class TownTreasurySystem {
     town: Town,
     year: number,
     seed: number,
+    townSystem: TownSystem,
     industrySystem: IndustrySystem,
     depositSystem: ResourceDepositSystem,
     terrain: TerrainGrid,
@@ -146,8 +165,10 @@ export class TownTreasurySystem {
     isBlockedTile: (tx: number, ty: number) => boolean
   ): IndustryInstance | null {
     const cfg = ECONOMY.townTreasury;
+    const isTownHouse = (x: number, y: number): boolean =>
+      townSystem.hasTownBuildingAt(x, y);
 
-    // 1. Prefer developing a nearby unclaimed mineral deposit if one exists
+    // 1. Prefer developing a nearby unclaimed mineral deposit if it respects spacing
     const deposit = depositSystem.findNearestDevelopableDeposit(
       town.centerX,
       town.centerY,
@@ -159,15 +180,19 @@ export class TownTreasurySystem {
       if (indDef && year >= indDef.introYear) {
         const placed = this.placeNearPoint(
           indDef,
-          deposit.tx,
-          deposit.ty,
-          4,
+          deposit.tx - Math.floor(indDef.width * 0.5),
+          deposit.ty - Math.floor(indDef.height * 0.5),
+          0,
+          3,
           seed,
           deposit.kind,
+          deposit.id,
           industrySystem,
+          depositSystem,
           terrain,
           trees,
-          isBlockedTile
+          isBlockedTile,
+          isTownHouse
         );
         if (placed) {
           depositSystem.claimDeposit(deposit.id, placed.id);
@@ -176,7 +201,7 @@ export class TownTreasurySystem {
       }
     }
 
-    // 2. Otherwise invest in a processing plant or renewable primary industry near the town
+    // 2. Otherwise invest in a processing plant or forest in an outer ring around the town
     const candidates = getAvailableIndustries(year).filter(
       (d) => d.category === 'processing' || d.id === 'forest'
     );
@@ -185,7 +210,7 @@ export class TownTreasurySystem {
     const preferProcessing =
       town.archetype === 'industrial' ||
       town.archetype === 'market' ||
-      hashRand(seed, 3) < 0.72;
+      hashRand(seed, 3) < 0.78;
 
     const pool = candidates.filter((d) =>
       preferProcessing ? d.category === 'processing' : true
@@ -197,13 +222,17 @@ export class TownTreasurySystem {
       chosen,
       town.centerX,
       town.centerY,
-      16,
+      INDUSTRY_SPACING.townInvestMinRadius,
+      INDUSTRY_SPACING.townInvestMaxRadius,
       seed + 19,
       null,
+      undefined,
       industrySystem,
+      depositSystem,
       terrain,
       trees,
-      isBlockedTile
+      isBlockedTile,
+      isTownHouse
     );
   }
 
@@ -211,24 +240,56 @@ export class TownTreasurySystem {
     def: IndustryDef,
     cx: number,
     cy: number,
-    radius: number,
+    minRadius: number,
+    maxRadius: number,
     seed: number,
-    depositKind: 'coal' | 'iron_ore' | 'gold' | 'silver' | 'crude_oil' | null,
+    depositKind: DepositKind | null,
+    claimingDepositId: number | undefined,
     industrySystem: IndustrySystem,
+    depositSystem: ResourceDepositSystem,
     terrain: TerrainGrid,
     trees: TreeSystem,
-    isBlockedTile: (tx: number, ty: number) => boolean
+    isBlockedTile: (tx: number, ty: number) => boolean,
+    isTownBuildingAt: (tx: number, ty: number) => boolean
   ): IndustryInstance | null {
+    const scale = getSpacingScale(industrySystem.width, industrySystem.height);
+    const depositClearance = INDUSTRY_SPACING.minDepositToIndustryDist * scale;
     let step = 1;
-    for (let attempt = 0; attempt < 90; attempt++) {
-      const ox = Math.floor((hashRand(seed, step++) * 2 - 1) * radius);
-      const oy = Math.floor((hashRand(seed, step++) * 2 - 1) * radius);
-      const tx = cx + ox;
-      const ty = cy + oy;
 
-      if (!industrySystem.canPlaceIndustry(def, tx, ty, terrain, isBlockedTile)) {
+    for (let attempt = 0; attempt < 140; attempt++) {
+      const angle = hashRand(seed, step++) * Math.PI * 2;
+      const dist =
+        minRadius + hashRand(seed, step++) * Math.max(0, maxRadius - minRadius);
+      const tx = Math.round(cx + Math.cos(angle) * dist);
+      const ty = Math.round(cy + Math.sin(angle) * dist);
+
+      // Keep non-mine factories away from unclaimed mineral deposits
+      const centerX = tx + def.width * 0.5;
+      const centerY = ty + def.height * 0.5;
+      if (
+        depositSystem.hasAvailableDepositNear(
+          centerX,
+          centerY,
+          depositClearance,
+          claimingDepositId
+        )
+      ) {
         continue;
       }
+
+      if (
+        !industrySystem.canPlaceIndustry(
+          def,
+          tx,
+          ty,
+          terrain,
+          isBlockedTile,
+          isTownBuildingAt
+        )
+      ) {
+        continue;
+      }
+
       return industrySystem.placeIndustry(def, tx, ty, terrain, trees, {
         depositKind,
         seed: seed + attempt
