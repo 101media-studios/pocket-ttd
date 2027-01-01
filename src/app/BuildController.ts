@@ -120,6 +120,7 @@ export function clearPendingAll(s: GameSession): void {
   s.selectedStation = null;
   s.selectedRoadStop = null;
   s.selectedTown = null;
+  s.selectedDeposit = null;
   s.lastStationWaiting = -1;
 
   s.fleetModalOpen = false;
