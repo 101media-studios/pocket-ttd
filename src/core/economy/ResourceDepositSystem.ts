@@ -1,6 +1,15 @@
-import { DEPOSIT_DEFS, getDepositDef, type DepositDef, type DepositKind } from '../../data/deposits';
+import {
+  DEPOSIT_DEFS,
+  getDepositDef,
+  getSpacingScale,
+  INDUSTRY_SPACING,
+  type DepositDef,
+  type DepositKind
+} from '../../data/deposits';
 import { getMapScaleBalance } from '../../data/worldGen';
 import type { TerrainGrid } from '../world/TerrainGrid';
+import type { IndustrySystem } from './IndustrySystem';
+import type { TownSystem } from './TownSystem';
 
 export interface ResourceDeposit {
   id: number;
@@ -67,21 +76,47 @@ export class ResourceDepositSystem {
     return undefined;
   }
 
+  public hasAvailableDepositNear(
+    wx: number,
+    wy: number,
+    minDist: number,
+    ignoreDepositId?: number
+  ): boolean {
+    for (const dep of this.deposits.values()) {
+      if (dep.exhausted || dep.claimedByIndustryId !== null) continue;
+      if (ignoreDepositId !== undefined && dep.id === ignoreDepositId) continue;
+      if (Math.hypot(dep.tx + 0.5 - wx, dep.ty + 0.5 - wy) < minDist) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   public populateDeposits(
     terrain: TerrainGrid,
     seed: number,
+    industrySystem: IndustrySystem,
+    townSystem: TownSystem,
     isBlockedTile: (tx: number, ty: number) => boolean
   ): void {
     this.clear();
-    const scale = getMapScaleBalance(this.width);
-    const targetCount = Math.max(6, scale.industriesPerType * 3);
-    const margin = 5;
+    const mapBalance = getMapScaleBalance(this.width);
+    const targetCount = Math.max(4, Math.round(mapBalance.industriesPerType * 1.8));
+    const scale = getSpacingScale(this.width, this.height);
+    const margin = 6;
+    const houseBuf = INDUSTRY_SPACING.depositTownHouseBuffer;
+
+    const towns = townSystem.getAllTowns();
+    const industries = industrySystem.getAllIndustries();
 
     let step = 1;
     let placed = 0;
-    for (let attempt = 0; attempt < 1800 && placed < targetCount; attempt++) {
-      const tx = margin + Math.floor(hashRand(seed, step++) * Math.max(1, this.width - margin * 2));
-      const ty = margin + Math.floor(hashRand(seed, step++) * Math.max(1, this.height - margin * 2));
+
+    for (let attempt = 0; attempt < 2600 && placed < targetCount; attempt++) {
+      const tx =
+        margin + Math.floor(hashRand(seed, step++) * Math.max(1, this.width - margin * 2));
+      const ty =
+        margin + Math.floor(hashRand(seed, step++) * Math.max(1, this.height - margin * 2));
 
       if (!terrain.isValidTile(tx, ty) || terrain.isWaterTile(tx, ty)) continue;
       if (terrain.getSlopeMask(tx, ty) !== 0) continue;
@@ -91,14 +126,63 @@ export class ResourceDepositSystem {
       const def = pickDepositDefForElev(elev, hashRand(seed, step++));
       if (!def) continue;
 
-      let tooClose = false;
-      for (const other of this.deposits.values()) {
-        if (Math.abs(other.tx - tx) + Math.abs(other.ty - ty) < 10) {
-          tooClose = true;
+      const cx = tx + 0.5;
+      const cy = ty + 0.5;
+
+      // 1. Keep away from town centers and residential houses
+      let nearTown = false;
+      const minTownDist = INDUSTRY_SPACING.minDepositToTownCenterDist * scale;
+      for (const town of towns) {
+        if (Math.hypot(town.centerX + 0.5 - cx, town.centerY + 0.5 - cy) < minTownDist) {
+          nearTown = true;
           break;
         }
       }
-      if (tooClose) continue;
+      if (nearTown) continue;
+
+      for (let dy = -houseBuf; dy <= houseBuf && !nearTown; dy++) {
+        for (let dx = -houseBuf; dx <= houseBuf; dx++) {
+          if (townSystem.hasTownBuildingAt(tx + dx, ty + dy)) {
+            nearTown = true;
+            break;
+          }
+        }
+      }
+      if (nearTown) continue;
+
+      // 2. Keep away from existing industries (extra distance from matching mines!)
+      let nearIndustry = false;
+      for (const ind of industries) {
+        const ix = ind.tx + ind.width * 0.5;
+        const iy = ind.ty + ind.height * 0.5;
+        const isSameChain =
+          def.industryDefId !== null && ind.defId === def.industryDefId;
+        const reqDist =
+          (isSameChain
+            ? INDUSTRY_SPACING.minDepositToMatchingIndustryDist
+            : INDUSTRY_SPACING.minDepositToIndustryDist) * scale;
+
+        if (Math.hypot(ix - cx, iy - cy) < reqDist) {
+          nearIndustry = true;
+          break;
+        }
+      }
+      if (nearIndustry) continue;
+
+      // 3. Keep away from other deposits (extra distance between identical deposits)
+      let nearOtherDeposit = false;
+      for (const other of this.deposits.values()) {
+        const reqDist =
+          (other.kind === def.id
+            ? INDUSTRY_SPACING.minSameDepositDist
+            : INDUSTRY_SPACING.minDepositToDepositDist) * scale;
+
+        if (Math.hypot(other.tx + 0.5 - cx, other.ty + 0.5 - cy) < reqDist) {
+          nearOtherDeposit = true;
+          break;
+        }
+      }
+      if (nearOtherDeposit) continue;
 
       const id = this.nextId++;
       this.deposits.set(id, {
