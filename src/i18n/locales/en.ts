@@ -87,8 +87,20 @@ export const en = {
   needWater: 'Place on open water with clear exit',
   demolishDock: 'Demolish Dock',
   demolishDepot: 'Demolish Shipyard',
-  demolishBuoy: 'Demolish Buoy'
-},
+  demolishBuoy: 'Demolish Buoy',
+  depotEmpty: 'No ships moored in this shipyard.',
+  atSea: 'At Sea',
+  tabFerries: 'Ferries',
+  tabCargo: 'Cargo',
+  tabFishing: 'Fishing',
+  noShips: 'No ships in fleet yet.',
+  waypointTag: 'Waypoint',
+  statusInDepot: 'Moored in Shipyard #{id}',
+  statusNoRoute: 'No water route to destination!',
+  statusSailing: 'Sailing at {speed} kn',
+  statusOverloaded: 'Overloaded catch/cargo ({speed} kn)',
+  depotHasShips: 'Sell or launch {count} ship(s) inside first'
+  },
   notifications: {
   title: 'Notifications',
   empty: 'No alerts yet.',
@@ -136,7 +148,11 @@ export const en = {
     coal: 'Coal',
     passengers: 'Passengers',
     mail: 'Mail',
-    goods: 'Goods'
+    goods: 'Goods',
+    fish: 'Fish',
+    tuna: 'Tuna',
+    whale: 'Whale',
+    crudeOil: 'Crude Oil',
   },
   deposits: {
     coal: 'Coal Seam',
@@ -165,7 +181,15 @@ export const en = {
     timberTruck1930: '1930s Timber Truck',
     coalTruck1930: '1930s Coal Truck',
     goodsTruck1930: '1930s Goods Van',
-    loggingTruck1935: '1935 Logging Truck'
+    loggingTruck1935: '1935 Logging Truck',
+    shipFerry1930: 'Steam Ferry S/S Aalto',
+    shipTimberBarge1930: 'Timber Barge',
+    shipCoalBarge1930: 'Coal Collier Barge',
+    shipGoodsFreighter1930: 'Coastal Freighter',
+    shipCoastalTrawler1930: 'Coastal Trawler',
+    shipWhaler1935: 'Steam Whaler',
+    shipOceanTrawler1938: 'Deep-Sea Trawler',
+    shipOilTanker1950: 'Coastal Oil Tanker'
   },
   industries: {
     forest: 'Logging Forest',
