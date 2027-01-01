@@ -3,6 +3,7 @@ import { TerrainGrid, WATER_LEVEL } from '../world/TerrainGrid';
 import { TreeSystem } from '../world/TreeSystem';
 import type { TunnelGrid } from '../world/TunnelGrid';
 import { ECONOMY } from '../../data/economy';
+import { ROAD_E, ROAD_N, ROAD_S, ROAD_W, type RoadGrid } from '../road/RoadGrid';
 import { StationGrid } from './StationGrid';
 import {
   RailGrid,
@@ -31,7 +32,7 @@ export interface PlannedTrackTile {
 
 export interface RailPlan {
   valid: boolean;
-  reason?: 'water' | 'slope' | 'bridge' | 'building';
+  reason?: 'water' | 'slope' | 'bridge' | 'building' | 'road';
   tracks: PlannedTrackTile[];
   bridges: Array<Omit<BridgeSpan, 'id'>>;
   trackCost: number;
@@ -225,6 +226,28 @@ function canPlaceTrackOnSlope(grid: TerrainGrid, tx: number, ty: number, bit: Tr
   }
 }
 
+function canPlaceTrackOnRoad(
+  tx: number,
+  ty: number,
+  bit: TrackBit,
+  terrain: TerrainGrid,
+  railGrid: RailGrid,
+  roadGrid?: RoadGrid
+): boolean {
+  if (!roadGrid || !roadGrid.hasRoad(tx, ty)) return true;
+  if (terrain.getSlopeMask(tx, ty) !== 0) return false;
+  if (bit !== TRACK_X && bit !== TRACK_Y) return false;
+
+  const existingRail = railGrid.getBits(tx, ty);
+  if (existingRail !== 0 && existingRail !== bit) return false;
+
+  const roadMask = roadGrid.getBits(tx, ty);
+  if (bit === TRACK_X) {
+    return (roadMask & (ROAD_E | ROAD_W)) === 0;
+  }
+  return (roadMask & (ROAD_N | ROAD_S)) === 0;
+}
+
 function isShoreOrWater(grid: TerrainGrid, tx: number, ty: number): boolean {
   return grid.getTileMinHeight(tx, ty) <= WATER_LEVEL;
 }
@@ -234,10 +257,12 @@ function canUseDryTileBit(
   ty: number,
   bit: TrackBit,
   terrain: TerrainGrid,
+  railGrid: RailGrid,
   bridgeGrid: BridgeGrid,
   stationGrid: StationGrid,
   isExternalBuildingAt?: (tx: number, ty: number) => boolean,
-  tunnelGrid?: TunnelGrid
+  tunnelGrid?: TunnelGrid,
+  roadGrid?: RoadGrid
 ): boolean {
   if (!terrain.isValidTile(tx, ty)) return false;
   if (terrain.isWaterTile(tx, ty)) return false;
@@ -250,6 +275,7 @@ function canUseDryTileBit(
   }
 
   if (!canPlaceTrackOnSlope(terrain, tx, ty, bit)) return false;
+  if (!canPlaceTrackOnRoad(tx, ty, bit, terrain, railGrid, roadGrid)) return false;
   if (bridgeGrid.hasBridgeAt(tx, ty)) return false;
   if (stationGrid.hasStructureAt(tx, ty)) {
     const st = stationGrid.getStationAt(tx, ty);
@@ -267,12 +293,14 @@ function pickConnectionEdge(
   travelDir: EdgeDir,
   currentMask: number,
   terrain: TerrainGrid,
+  railGrid: RailGrid,
   bridgeGrid: BridgeGrid,
   stationGrid: StationGrid,
   tx: number,
   ty: number,
   isExternalBuildingAt?: (tx: number, ty: number) => boolean,
-  tunnelGrid?: TunnelGrid
+  tunnelGrid?: TunnelGrid,
+  roadGrid?: RoadGrid
 ): EdgeDir {
   const portal = tunnelGrid?.getPortalAt(tx, ty);
   if (portal) {
@@ -288,10 +316,12 @@ function pickConnectionEdge(
       ty,
       pairToTrackBit(e, travelDir),
       terrain,
+      railGrid,
       bridgeGrid,
       stationGrid,
       isExternalBuildingAt,
-      tunnelGrid
+      tunnelGrid,
+      roadGrid
     )
   );
 
@@ -311,10 +341,12 @@ function pickConnectionEdge(
       ty,
       pairToTrackBit(straight, travelDir),
       terrain,
+      railGrid,
       bridgeGrid,
       stationGrid,
       isExternalBuildingAt,
-      tunnelGrid
+      tunnelGrid,
+      roadGrid
     )
   ) {
     return straight;
@@ -328,10 +360,12 @@ function pickConnectionEdge(
         ty,
         pairToTrackBit(e, travelDir),
         terrain,
+        railGrid,
         bridgeGrid,
         stationGrid,
         isExternalBuildingAt,
-        tunnelGrid
+        tunnelGrid,
+        roadGrid
       )
   );
   return anyValid ?? straight;
@@ -467,7 +501,8 @@ function findSmartRailPath(
   trees: TreeSystem,
   stationGrid: StationGrid,
   isExternalBuildingAt?: (tx: number, ty: number) => boolean,
-  tunnelGrid?: TunnelGrid
+  tunnelGrid?: TunnelGrid,
+  roadGrid?: RoadGrid
 ): AStarRouteResult | null {
   if (terrain.isWaterTile(startX, startY) || terrain.isWaterTile(endX, endY)) {
     return null;
@@ -586,12 +621,14 @@ function findSmartRailPath(
               cur.enterEdge,
               endMask,
               terrain,
+              railGrid,
               bridgeGrid,
               stationGrid,
               endX,
               endY,
               isExternalBuildingAt,
-              tunnelGrid
+              tunnelGrid,
+              roadGrid
             );
 
       const endBit = pairToTrackBit(cur.enterEdge, endOutDir);
@@ -601,10 +638,12 @@ function findSmartRailPath(
           endY,
           endBit,
           terrain,
+          railGrid,
           bridgeGrid,
           stationGrid,
           isExternalBuildingAt,
-          tunnelGrid
+          tunnelGrid,
+          roadGrid
         )
       ) {
         continue;
@@ -651,10 +690,12 @@ function findSmartRailPath(
           cur.ty,
           curBit,
           terrain,
+          railGrid,
           bridgeGrid,
           stationGrid,
           isExternalBuildingAt,
-          tunnelGrid
+          tunnelGrid,
+          roadGrid
         )
       ) {
         continue;
@@ -668,6 +709,9 @@ function findSmartRailPath(
         tileStepCost = 0.65;
       } else {
         tileStepCost = 1.0 + (trees.getClearCost(cur.tx, cur.ty) > 0 ? 0.06 : 0);
+      }
+      if (roadGrid?.hasRoad(cur.tx, cur.ty)) {
+        tileStepCost += 0.35;
       }
       if (isCurve) tileStepCost += 0.18;
 
@@ -791,7 +835,8 @@ function evaluatePath(
   isExternalBuildingAt?: (tx: number, ty: number) => boolean,
   explicitStartInDir?: EdgeDir,
   explicitEndOutDir?: EdgeDir,
-  tunnelGrid?: TunnelGrid
+  tunnelGrid?: TunnelGrid,
+  roadGrid?: RoadGrid
 ): RailPlan {
   const items: Array<{
     tx: number;
@@ -822,10 +867,12 @@ function evaluatePath(
             cur.ty,
             b,
             terrain,
+            railGrid,
             bridgeGrid,
             stationGrid,
             isExternalBuildingAt,
-            tunnelGrid
+            tunnelGrid,
+            roadGrid
           )
         ) ?? TRACK_X;
     } else if (i === 0) {
@@ -849,12 +896,14 @@ function evaluatePath(
           outDir,
           railGrid.getBits(cur.tx, cur.ty),
           terrain,
+          railGrid,
           bridgeGrid,
           stationGrid,
           cur.tx,
           cur.ty,
           isExternalBuildingAt,
-          tunnelGrid
+          tunnelGrid,
+          roadGrid
         );
       bit = pairToTrackBit(inDir, outDir);
 
@@ -889,12 +938,14 @@ function evaluatePath(
           inDir,
           railGrid.getBits(cur.tx, cur.ty),
           terrain,
+          railGrid,
           bridgeGrid,
           stationGrid,
           cur.tx,
           cur.ty,
           isExternalBuildingAt,
-          tunnelGrid
+          tunnelGrid,
+          roadGrid
         );
       bit = pairToTrackBit(inDir, outDir);
     } else {
@@ -1042,6 +1093,9 @@ function evaluatePath(
     if (!canPlaceTrackOnSlope(terrain, item.tx, item.ty, item.bit)) {
       valid = false;
       reason = 'slope';
+    } else if (!canPlaceTrackOnRoad(item.tx, item.ty, item.bit, terrain, railGrid, roadGrid)) {
+      valid = false;
+      reason = 'road';
     } else if (bridgeGrid.hasBridgeAt(item.tx, item.ty)) {
       valid = false;
       reason = 'bridge';
@@ -1098,7 +1152,8 @@ export function planRailRoute(
   trees: TreeSystem,
   stationGrid: StationGrid,
   isExternalBuildingAt?: (tx: number, ty: number) => boolean,
-  tunnelGrid?: TunnelGrid
+  tunnelGrid?: TunnelGrid,
+  roadGrid?: RoadGrid
 ): RailPlan {
   const empty: RailPlan = {
     valid: false,
@@ -1128,11 +1183,16 @@ export function planRailRoute(
       isExternalBuildingAt,
       undefined,
       undefined,
-      tunnelGrid
+      tunnelGrid,
+      roadGrid
     );
   }
 
-  if (dx + dy === 1 && !tunnelGrid?.hasPortalAt(startX, startY) && !tunnelGrid?.hasPortalAt(endX, endY)) {
+  if (
+    dx + dy === 1 &&
+    !tunnelGrid?.hasPortalAt(startX, startY) &&
+    !tunnelGrid?.hasPortalAt(endX, endY)
+  ) {
     const directPlan = evaluatePath(
       [
         { tx: startX, ty: startY },
@@ -1146,7 +1206,8 @@ export function planRailRoute(
       isExternalBuildingAt,
       undefined,
       undefined,
-      tunnelGrid
+      tunnelGrid,
+      roadGrid
     );
     if (directPlan.valid) {
       return directPlan;
@@ -1164,7 +1225,8 @@ export function planRailRoute(
     trees,
     stationGrid,
     isExternalBuildingAt,
-    tunnelGrid
+    tunnelGrid,
+    roadGrid
   );
 
   if (smart) {
@@ -1178,7 +1240,8 @@ export function planRailRoute(
       isExternalBuildingAt,
       smart.startInDir,
       smart.endOutDir,
-      tunnelGrid
+      tunnelGrid,
+      roadGrid
     );
     if (smartPlan.valid) {
       return smartPlan;
@@ -1231,7 +1294,8 @@ export function planRailRoute(
     isExternalBuildingAt,
     undefined,
     undefined,
-    tunnelGrid
+    tunnelGrid,
+    roadGrid
   );
 }
 
