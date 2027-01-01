@@ -655,3 +655,107 @@ body {
   font-size: 11px;
   color: #94a3b8;
 }
+/* Map Nameplates Overlay & Floating Cost Popups (v0.6.1) */
+#ui-root {
+  z-index: 10;
+}
+
+.hud-subrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hud-mini-toggle {
+  pointer-events: auto;
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: rgba(20, 26, 24, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hud-mini-toggle.active {
+  border-color: var(--accent-ghost);
+  color: #e0f2fe;
+}
+
+.map-labels-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.map-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  white-space: nowrap;
+  font-family: inherit;
+  border-radius: 999px;
+  transition: border-color 0.15s ease;
+  will-change: transform;
+}
+
+.map-labels-layer.interactive .map-label {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.map-label-primary {
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #f8fafc;
+  background: rgba(15, 23, 22, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+.map-label-town {
+  border-color: rgba(56, 189, 248, 0.48);
+}
+
+.map-label-primary.is-alert {
+  border-color: rgba(248, 113, 113, 0.85);
+  background: rgba(127, 29, 29, 0.86);
+  color: #fef2f2;
+}
+
+.map-label-secondary {
+  padding: 1px 7px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #cbd5e1;
+  background: rgba(30, 41, 59, 0.68);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 6px;
+}
+
+.floating-text-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.cost-popup {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-size: 13px;
+  font-weight: 800;
+  color: #f87171;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+  white-space: nowrap;
+  will-change: transform, opacity;
+}
