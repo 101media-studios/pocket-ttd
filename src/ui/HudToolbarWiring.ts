@@ -104,6 +104,11 @@ export function wireHudToolbarButtons(
     setLocale(getNextLocale());
   });
 
+  document.getElementById('btn-labels')?.addEventListener('click', () => {
+    s.labelsVisible = !s.labelsVisible;
+    render();
+  });
+
   document.getElementById('btn-rail-menu')?.addEventListener('click', () => {
     s.railMenuOpen = !s.railMenuOpen;
     if (s.railMenuOpen) {
