@@ -30,13 +30,17 @@ export function buildHudToolbarsHtml(c: HudRenderContext, badge: HudBadgeState):
     c.toolMode === 'depot' ||
     c.toolMode === 'road_depot' ||
     (c.toolMode === 'road_stop' && c.roadStopKind === 'freight_bay') ||
+    c.toolMode === 'ship_depot' ||
+    c.toolMode === 'dock' ||
     c.toolMode === 'signal';
   const showLenBtn = c.toolMode === 'station';
 
   const axisLabel =
     c.toolMode === 'depot' ||
     c.toolMode === 'road_depot' ||
-    c.toolMode === 'road_stop'
+    c.toolMode === 'road_stop' ||
+    c.toolMode === 'ship_depot' ||
+    c.toolMode === 'dock'
       ? c.depotDir
       : c.toolMode === 'signal'
         ? formatSignalModeButtonLabel(
@@ -92,6 +96,15 @@ export function buildHudToolbarsHtml(c: HudRenderContext, badge: HudBadgeState):
         : ''
     }
     ${
+      c.waterMenuOpen
+        ? `<div class="hud-row">
+            <button id="btn-dock" class="hud-btn ${c.toolMode === 'dock' ? 'active' : ''}">⚓ ${t('water.dockTool')}</button>
+            <button id="btn-ship-depot" class="hud-btn ${c.toolMode === 'ship_depot' ? 'active' : ''}">🏭 ${t('water.depotTool')}</button>
+            <button id="btn-buoy" class="hud-btn ${c.toolMode === 'buoy' ? 'active' : ''}">🛟 ${t('water.buoyTool')}</button>
+          </div>`
+        : ''
+    }
+    ${
       c.powerMenuOpen
         ? `<div class="hud-row">
             <button id="btn-power-line" class="hud-btn ${c.toolMode === 'power_line' ? 'active' : ''}">⚡ ${t('power.lineTool')}</button>
@@ -114,6 +127,7 @@ export function buildHudToolbarsHtml(c: HudRenderContext, badge: HudBadgeState):
     <div class="toolbar-scroll">
       <button id="btn-rail-menu" class="hud-btn ${c.railMenuOpen ? 'active' : ''}">🛤 ${t('tools.rail')}</button>
       <button id="btn-road-menu" class="hud-btn ${c.roadMenuOpen ? 'active' : ''}">🛣 ${t('tools.road')}</button>
+      <button id="btn-water-menu" class="hud-btn ${c.waterMenuOpen ? 'active' : ''}">⚓ ${t('water.menu')}</button>
       <button id="btn-power-menu" class="hud-btn ${c.powerMenuOpen ? 'active' : ''}">⚡ ${t('power.menu')}</button>
       <button id="btn-town-menu" class="hud-btn ${c.townMenuOpen ? 'active' : ''}">🏙 ${t('tools.town')}</button>
       <button id="btn-demolish" class="hud-btn ${c.toolMode === 'demolish' ? 'active' : ''}">💣</button>
