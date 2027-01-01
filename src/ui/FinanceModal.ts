@@ -71,6 +71,7 @@ export function renderFinanceSheetHtml(finance: FinanceSystem): string {
           <tbody>
             ${buildRow(t('finance.deliveryIncome'), (l) => l.deliveryIncome, 'fin-group')}
             ${incomeSubRows}
+            ${buildRow(`⚡ ${t('finance.utilityIncome')}`, (l) => l.utilityIncome, 'fin-group')}
             ${buildRow(t('finance.construction'), (l) => l.construction)}
             ${buildRow(t('finance.vehicles'), (l) => l.vehicles)}
             ${buildRow(t('finance.runningCosts'), (l) => l.runningCosts)}
