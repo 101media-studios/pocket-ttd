@@ -3,6 +3,23 @@
 Kaikki **Pocket Transport Tycoon (`PocketTTD`)** -pelin merkittävät muutokset kirjataan tähän tiedostoon.
 Versiointi noudattaa [Semantic Versioning](https://semver.org/) -mallia (`PÄÄ.OMINAISUUS.KORJAUS`).
 
+## [0.6.1] - 2027-01-01
+
+### Lisätty
+- **Piilotettu kaupunginhallitus (`TownCouncil.ts`) ja kaupunkien omistajuus (`ownerTownId`):** Kaupungit omistavat paikalliset laitokset ja ansaitsevat tuotantokatteen niiden tuotannosta. Tyhjät jalostamot kuluttavat omistajakaupungin kassaa (`$0`-lattia): vauraat kaupungit tukevat tehdasta kassastaan arkkityypin kärsivällisyysrajaan asti (voimalaitos aina ykkösprioriteettina), kun taas kassakriisissä olevan kaupungin tehtaat sulkeutuvat `2×` nopeammin. Pelaajan lahjoitus kaupungille laukaisee välittömän kriisiarvion.
+- **Tehtaan suoja-aika kuljetusrakennuksesta:** Aseman, pysäkin tai varikon rakentaminen jalostamon läheisyyteen nollaa ja tauottaa tehtaan sulkemislaskurin.
+- **Alueellinen purkutyökalu (`AreaDemolish.ts`):** Purkutyökalu tukee nyt kahden napautuksen suorakaidevalintaa yhteishinnalla sekä suojattujen ja varattujen kohteiden turvallista ohitusta.
+- **Yläpalkin ilmoitusloki (`NotificationLog.ts`, `NotificationModal.ts`):** Uusi `🔔`-painike lukemattomien laskurilla kerää kolarit, ehtyvät kaivokset, sulkeutuvat tehtaat ja kaupunginhallituksen päätökset selattavaan lokiin.
+- **Kaksitasoiset nimipalkit kartalle (`MapLabelsOverlay.ts`) ja kelluvat kustannustekstit (`FloatingTextOverlay.ts`):** Kaupungit ja teollisuuslaitokset saivat zoomiin mukautuvat, klikattavat nimipalkit tilamerkkeineen, asemat ja pysäkit pienemmän oman nimipalkkinsa (`🏷️`-kytkin yläpalkissa), ja kaikki rahaa kuluttavat toiminnot näyttävät punaisen `-$summa`-tekstin tapahtumakohdassa.
+
+### Korjattu ja parannettu
+- **Työkalujen nollaus ja `X`-peruutus:** Alavalikon vaihtaminen nollaa toisen valikon aktiivisen työkalun, ja `X`-peruutus toimii johdonmukaisesti myös voimalinjan, raiteen ja tien ensimmäisen pisteen jälkeen.
+- **Purun siivoukset ja turvarajat:** Moniruutuisen juna-aseman tai varikon purkaminen siivoaa nyt kaikki sen alla olleet kiskot, ja autovarikon purkaminen estetään varoituksella, jos sisällä on pysäköityjä ajoneuvoja.
+- **Junarata tien päälle -esto:** Kiskoja ei voi enää vetää samansuuntaisesti olemassa olevan tien päälle; vain kohtisuorat tasoristeykset tasamaalla ovat sallittuja.
+- **Välitön maanmuokkaus (`Raise` / `Lower`):** Kulman nosto ja lasku tapahtuvat nyt välittömästi yhdellä napautuksella.
+- **Voimalinjojen pientarekaista:** Radan ja tien kanssa samassa ruudussa olevat sähköpylväät siirtyvät pientareelle (`±0.34`), ja reititin välttää tarpeetonta rinnakkaiskulkua.
+- **HUD- ja varikkoviimeistely:** `Cargo Delivered` -ilmoitus siirretty ylös keskelle, `FinanceModal` erittelee `Power & Utilities` -pääotsikon alle `⚡ Power` -rivin samalla logiikalla kuin `Cargo Income`, ja `RoadDepotModal` on yhtenäistetty junavarikon työnkulkuun (välilehdet, suora reitti-ikkunan avaus ja myyntihyvitys).
+
 ## [0.6.0] - 2027-01-01
 
 ### Lisätty
