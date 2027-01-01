@@ -62,6 +62,7 @@ export interface Town {
   mailMultiplier: number;
   monthlyPassengerOutput: number;
   monthlyMailOutput: number;
+  treasury?: number;
 }
 
 export interface TownStructurePlan {
