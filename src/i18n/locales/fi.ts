@@ -114,6 +114,13 @@ export const fi: TranslationDict = {
     mail: 'Posti',
     goods: 'Tavara'
   },
+  deposits: {
+    coal: 'Hiilisuoni',
+    ironOre: 'Rautamalmiesiintymä',
+    crudeOil: 'Öljykenttä',
+    silver: 'Hopeasuoni',
+    gold: 'Kultasuoni'
+  },
   vehicles: {
     steamPioneer: 'K3 Höyryveturi',
     steamHeavy: 'Hr1 Raskas höyryveturi',
@@ -137,7 +144,17 @@ export const fi: TranslationDict = {
     production: 'Tuotanto & varasto',
     none: 'Ei mitään',
     monthlyOutput: '{n} / kk',
-    powerSinkHint: 'Kuluttaa toimitettua hiiltä alueen sähköistykseen.'
+    powerSinkHint: 'Kuluttaa toimitettua hiiltä alueen sähköistykseen.',
+    reservesLabel: 'Esiintymän varannot',
+    reservesRemaining: '{rem} / {max} t jäljellä',
+    statusClosed: 'Suljettu — aluetta puretaan',
+    closingWarning: 'Toimeton! Suljetaan {months} kk kuluttua',
+    subsidyHint: 'Osta +{months} kk ylläpitotuki',
+    subsidyActive: 'Ylläpitotuki voimassa ({months} kk)',
+    toastMineLow: 'Kaivoksen {name} varannot käyvät vähiin!',
+    toastMineDepleted: '{name} on ehtynyt ja suljettu!',
+    toastFactoryWarn: '{name} varoittaa: suljetaan {months} kk päästä ilman kuljetuksia!',
+    toastFactoryClosed: '{name} suljettiin käyttämättömänä!'
   },
   stations: {
     waiting: 'Odottava rahti',
@@ -157,7 +174,11 @@ export const fi: TranslationDict = {
     archetypeMountain: 'Vuorikaupunki',
     archetypeIndustrial: 'Teollisuuskaupunki',
     archetypeMarket: 'Kauppakaupunki',
-    archetypeWoodland: 'Metsäkylä'
+    archetypeWoodland: 'Metsäkylä',
+    treasuryLabel: 'Kaupungin kassa & uudet laitokset',
+    treasuryBalance: 'Kassa: {amount} / {goal}',
+    donateBtn: 'Lahjoita +{amount}',
+    toastInvestedIndustry: '{town} rakennutti uuden laitoksen: {industry}!'
   },
   depot: {
     title: 'Veturivarikko',
