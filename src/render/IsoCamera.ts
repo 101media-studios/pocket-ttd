@@ -40,6 +40,10 @@ export class IsoCamera {
     this.setMapBounds(mapWidth, mapHeight);
   }
 
+  public getFrustumSize(): number {
+    return this.frustumSize;
+  }
+
   public setMapBounds(mapWidth: number, mapHeight: number): void {
     this.mapWidth = mapWidth;
     this.mapHeight = mapHeight;
