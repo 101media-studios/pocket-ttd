@@ -341,6 +341,7 @@ export class HudController {
           );
           if (el) el.textContent = formatRoadVehicleLiveStatus(v);
         }
+        const marineSites = s.industrySystem.getMarineIndustries();
         for (const sh of currentShips) {
           const el = this.uiRoot.querySelector<HTMLElement>(
             `[data-fleet-ship-status="${sh.id}"]`
@@ -349,7 +350,8 @@ export class HudController {
             el.textContent = formatShipLiveStatus(
               sh,
               s.waterGrid.getAllDocks(),
-              s.waterGrid.getAllBuoys()
+              s.waterGrid.getAllBuoys(),
+              marineSites
             );
           }
         }
@@ -378,7 +380,8 @@ export class HudController {
               statusEl.textContent = formatShipLiveStatus(
                 sh,
                 s.waterGrid.getAllDocks(),
-                s.waterGrid.getAllBuoys()
+                s.waterGrid.getAllBuoys(),
+                s.industrySystem.getMarineIndustries()
               );
             }
           }
