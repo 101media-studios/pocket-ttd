@@ -1,21 +1,21 @@
 import type { CargoId } from '../../data/cargos';
 import type { StationGrid } from '../rail/StationGrid';
 import type { RoadStopGrid } from '../road/RoadStopGrid';
+import type { WaterStructureGrid } from '../water/WaterStructureGrid';
 
-/**
- * Extensible transport modes. Future docks ('water'), airports ('air'),
- * trams, or heliports simply emit TerminalFacility descriptors with their mode.
- */
 export type TransportMode = 'rail' | 'road' | 'water' | 'air';
 
 export type TerminalCargoProfile = 'all' | 'pax_mail' | 'freight';
 
+/** Dedicated positive ID namespace for water docks so they never collide with rail stations */
+export const WATER_DOCK_REF_OFFSET = 1_000_000;
+
 export interface TerminalFacility {
   /**
    * Globally unique terminal reference ID across all modes:
-   *  - rail stations: +station.id  (1 .. 999_999)
-   *  - road stops:    -stop.id     (-1 .. -999_999)
-   *  - future water docks / airports can use dedicated ranges or negative/positive namespaces
+   *  - rail stations: +station.id               (1 .. 999_999)
+   *  - road stops:    -stop.id                  (-1 .. -999_999)
+   *  - water docks:   WATER_DOCK_REF_OFFSET + dock.id
    */
   refId: number;
   mode: TransportMode;
@@ -80,10 +80,27 @@ export function createRoadTerminalProvider(roadStopGrid: RoadStopGrid): Terminal
   };
 }
 
-/**
- * Helper to collect all facilities from rail, road, and any future registered providers
- * (e.g. water docks, airports).
- */
+/** Built-in adapter for Water Docks (`WaterStructureGrid`). */
+export function createWaterTerminalProvider(
+  waterGrid: WaterStructureGrid
+): TerminalProvider {
+  return {
+    mode: 'water',
+    collectFacilities(): TerminalFacility[] {
+      return waterGrid.getAllDocks().map((dock) => ({
+        refId: WATER_DOCK_REF_OFFSET + dock.id,
+        mode: 'water',
+        cargoProfile: 'all',
+        x: dock.shoreX,
+        y: dock.shoreY,
+        w: 1,
+        h: 1,
+        name: dock.name
+      }));
+    }
+  };
+}
+
 export function collectAllTerminalFacilities(
   stationGrid: StationGrid,
   roadStopGrid?: RoadStopGrid,
