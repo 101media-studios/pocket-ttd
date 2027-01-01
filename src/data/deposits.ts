@@ -14,6 +14,46 @@ export interface DepositDef {
   accentColor: number;
 }
 
+/**
+ * Central spatial spacing rules (in Euclidean tiles on a standard 128x128 map).
+ * Automatically scaled down slightly on 64x64 maps and up on 256x256 / 512x512 maps.
+ */
+export const INDUSTRY_SPACING = {
+  /** Minimum center-to-center distance between ANY two industries */
+  minIndustryDist: 18,
+  /** Minimum center-to-center distance between two industries of the SAME type */
+  minSameIndustryDist: 28,
+  /** Empty tile buffer kept clear between any industry footprint and town houses */
+  industryTownHouseBuffer: 4,
+
+  /** Minimum distance between two different resource deposits */
+  minDepositToDepositDist: 18,
+  /** Minimum distance between two deposits of the SAME resource kind */
+  minSameDepositDist: 26,
+  /** Minimum distance from a deposit to any unrelated industry */
+  minDepositToIndustryDist: 16,
+  /** Minimum distance from a deposit to an industry of its own chain (e.g. coal <-> coal_mine) */
+  minDepositToMatchingIndustryDist: 26,
+  /** Minimum distance from a deposit to a town center */
+  minDepositToTownCenterDist: 11,
+  /** Empty tile buffer between a deposit marker and town houses */
+  depositTownHouseBuffer: 5,
+
+  /** Search ring around town center when a wealthy town builds a non-mine factory */
+  townInvestMinRadius: 9,
+  townInvestMaxRadius: 26,
+  /** Cap on total active industries relative to initial map target count (prevents overcrowding) */
+  maxMapIndustryMultiplier: 1.5
+} as const;
+
+export function getSpacingScale(mapWidth: number, mapHeight: number): number {
+  const minDim = Math.min(mapWidth, mapHeight);
+  if (minDim <= 64) return 0.68;
+  if (minDim <= 128) return 1.0;
+  if (minDim <= 256) return 1.28;
+  return 1.45;
+}
+
 export const DEPOSIT_DEFS: readonly DepositDef[] = [
   {
     id: 'coal',
