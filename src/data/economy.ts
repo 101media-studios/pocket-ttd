@@ -182,7 +182,7 @@ export const ECONOMY = {
     costMultiplierStalled: 1.1,
     pathfinderUphillPenalty: 0.65
   },
-  / Ship weight-to-power propulsion curve & overload fuel penalty /
+  /* Ship weight-to-power propulsion curve & overload fuel penalty */
   shipOperation: {
   /* Required horsepower per metric ton (hull + cargo) to cruise at 100% maxSpeed */
   powerPerTonIdeal: 2.4,
