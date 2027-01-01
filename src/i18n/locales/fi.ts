@@ -79,6 +79,14 @@ export const fi: TranslationDict = {
     tabBuses: 'Bussit',
     tabTrucks: 'Rekat',
   },
+  notifications: {
+  title: 'Ilmoitukset',
+  empty: 'Ei ilmoituksia vielä.',
+  markAllRead: 'Merkitse luetuksi',
+  clearAll: 'Tyhjennä',
+  criticalTag: 'Hälytys',
+  infoTag: 'Tiedote'
+},
   tunnels: {
     needSlope: 'Napauta suoraa rinneruutua kaivaaksesi tunnelin',
     noExit: 'Vuoren vastakkaisella puolella ei ole sopivaa rinnettä',
