@@ -169,7 +169,9 @@ export const fi: TranslationDict = {
     developReady: 'Varakas lähikaupunki voi perustaa tähän laitoksen: {industry}.',
     developFutureIndustry: '{industry} avautuu käyttöön vuonna {year}.',
     developFutureTech: 'Hyödyntävä teollisuus avautuu noin vuonna {year}.',
-    toastDiscovered: 'Geologinen löytö ({year}): {resource} havaittu kartalla!'
+    toastDiscovered: 'Geologinen löytö ({year}): {resource} havaittu kartalla!',
+    offshoreOil: 'Merenalainen öljykenttä', 
+    whalePod: 'Valaiden vaellusalue', 
   },
   vehicles: {
     steamPioneer: 'K3 Höyryveturi',
@@ -214,6 +216,11 @@ export const fi: TranslationDict = {
     toastFactoryWarn: '{name} varoittaa: suljetaan {months} kk päästä ilman kuljetuksia!',
     toastFactoryClosed: '{name} suljettiin käyttämättömänä!',
     transportGraceActive: 'Sulkeminen tauotettu {months} kk (kuljetusrakennus lähellä)',
+    coastalFishery: 'Rannikon kalastusapaja',
+    tunaGrounds: 'Avomeren tonnikalaparvi',
+    whaleGrounds: 'Valasapaja',
+    oilRig: 'Öljynporauslautta',
+    oilRefinery: 'Öljynjalostamo',
   },
   stations: {
     waiting: 'Odottava rahti',
