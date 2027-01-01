@@ -113,6 +113,8 @@ export function clearPendingAll(s: GameSession): void {
   s.pendingTownStructPlan = null;
   s.townMesh.clearGhost();
 
+  s.demolishStartTile = null;
+  s.pendingAreaDemolish = null;
   s.pendingDemolish = null;
   s.pendingSignalDemolish = null;
   s.pendingTunnelDemolish = null;
@@ -495,10 +497,29 @@ export function previewCorner(s: GameSession, cx: number, cy: number): void {
   );
 }
 
+export function applyImmediateTerraform(
+  s: GameSession,
+  cx: number,
+  cy: number,
+  renderHud: () => void
+): void {
+  previewCorner(s, cx, cy);
+  if (
+    s.pendingTerraform &&
+    s.pendingTerraform.valid &&
+    s.finance.canAfford(s.pendingTerraformCost)
+  ) {
+    commitTerraform(s, renderHud);
+    return;
+  }
+  renderHud();
+}
+
 export function commitTerraform(s: GameSession, renderHud: () => void): void {
   if (!s.pendingTerraform || !s.pendingTerraform.valid || !s.pendingCorner) return;
   if (!s.finance.recordConstruction(s.pendingTerraformCost)) return;
 
+  const { cx, cy } = s.pendingCorner;
   for (const tile of s.pendingTerraform.affectedTiles) {
     s.treeSystem.clearTile(tile.tx, tile.ty);
   }
@@ -507,14 +528,17 @@ export function commitTerraform(s: GameSession, renderHud: () => void): void {
   s.treeMesh.rebuild(s.terrainGrid, s.treeSystem);
   s.railMesh.rebuild(s.terrainGrid, s.railGrid, s.bridgeGrid);
   s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
-  s.powerMesh.rebuild(s.terrainGrid, s.powerGrid);
+  s.powerMesh.rebuild(s.terrainGrid, s.powerGrid, s.railGrid, s.roadGrid);
   s.signalMesh.rebuild(
     s.terrainGrid,
     s.signalGrid,
     s.terrainMesh.terrainSurface
   );
 
-  previewCorner(s, s.pendingCorner.cx, s.pendingCorner.cy);
+  s.pendingTerraform = null;
+  s.pendingTerraformCost = 0;
+  s.pendingTerraformBlockReason = null;
+  s.terrainMesh.highlightCorner(cx, cy, true);
   renderHud();
 }
 
@@ -527,6 +551,7 @@ export function commitRail(s: GameSession, renderHud: () => void): void {
   s.treeMesh.rebuild(s.terrainGrid, s.treeSystem);
   s.railMesh.rebuild(s.terrainGrid, s.railGrid, s.bridgeGrid);
   s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
+  s.powerMesh.rebuild(s.terrainGrid, s.powerGrid, s.railGrid, s.roadGrid);
   s.refreshSignals();
 
   const lastTrack = s.pendingRailPlan.tracks[s.pendingRailPlan.tracks.length - 1];
@@ -563,6 +588,13 @@ export function commitPowerLine(s: GameSession, renderHud: () => void): void {
   s.powerStartTile = lastTile ? { tx: lastTile.tx, ty: lastTile.ty } : null;
   s.treeMesh.rebuild(s.terrainGrid, s.treeSystem);
   s.refreshPowerPreviewState();
-  s.powerMesh.setGhostLinePlan(s.terrainGrid, null, s.powerStartTile, true);
+  s.powerMesh.setGhostLinePlan(
+    s.terrainGrid,
+    null,
+    s.powerStartTile,
+    true,
+    s.railGrid,
+    s.roadGrid
+  );
   renderHud();
 }
