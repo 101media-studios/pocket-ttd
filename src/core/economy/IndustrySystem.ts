@@ -28,7 +28,6 @@ export interface IndustryInstance {
   width: number;
   height: number;
   elevation: number;
-  powered?: boolean;
   lastMonthProduced: Partial<Record<CargoId, number>>;
   producedThisMonth: Partial<Record<CargoId, number>>;
   storedOutput: Partial<Record<CargoId, number>>;
@@ -43,6 +42,8 @@ export interface IndustryInstance {
   receivedInputThisMonth: boolean;
   closureWarned: boolean;
   subsidyMonthsRemaining: number;
+  /** True when supplied with electricity from a connected substation */
+  powered?: boolean;
   /** True while closed and awaiting footprint removal */
   closed: boolean;
   closedMonthsRemaining: number;
@@ -189,7 +190,6 @@ export class IndustrySystem {
     startY: number,
     terrain: TerrainGrid,
     trees: TreeSystem,
-    powered: false,
     options?: PlaceIndustryOptions
   ): IndustryInstance {
     const id = this.nextId++;
@@ -238,6 +238,7 @@ export class IndustrySystem {
       receivedInputThisMonth: false,
       closureWarned: false,
       subsidyMonthsRemaining: 0,
+      powered: false,
       closed: false,
       closedMonthsRemaining: 0
     };
