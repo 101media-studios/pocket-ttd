@@ -1,5 +1,12 @@
 import { CARGOS } from '../data/cargos';
-import { ECONOMY, getTownStructureEconomy } from '../data/economy';
+import { getDepositDef } from '../data/deposits';
+import {
+  ECONOMY,
+  getDepositReserveMultiplier,
+  getEstimatedDepositReserves,
+  getTownStructureEconomy
+} from '../data/economy';
+import type { ResourceDeposit } from '../core/economy/ResourceDepositSystem';
 import { getIndustryDef } from '../data/industries';
 import {
   getAvailableTownStructures,
@@ -294,6 +301,65 @@ export function renderTownSheetHtml(
         <div class="depot-section-label">${t('towns.buildNewService')}</div>
         <div class="catalog-list">
           ${buildRows}
+        </div>
+      </div>
+    </div>
+  `;
+}
+export function renderDepositSheetHtml(
+  deposit: ResourceDeposit,
+  currentYear: number
+): string {
+  const def = getDepositDef(deposit.kind);
+  const mult = getDepositReserveMultiplier(deposit.kind);
+  const est = getEstimatedDepositReserves(deposit.kind);
+  const indDef = def.industryDefId ? getIndustryDef(def.industryDefId) : undefined;
+
+  let developmentHint: string;
+  if (indDef && currentYear >= indDef.introYear) {
+    developmentHint = `🏗️ ${t('deposits.developReady', {
+      industry: t(indDef.nameKey)
+    })}`;
+  } else if (indDef) {
+    developmentHint = `⏳ ${t('deposits.developFutureIndustry', {
+      industry: t(indDef.nameKey),
+      year: indDef.introYear
+    })}`;
+  } else {
+    developmentHint = `🔬 ${t('deposits.developFutureTech', {
+      year: def.industryUnlockYear
+    })}`;
+  }
+
+  return `
+    <div class="depot-sheet">
+      <div class="depot-header">
+        <strong>${def.icon} ${t(def.nameKey)}</strong>
+        <button id="btn-close-entity" class="hud-btn">✕</button>
+      </div>
+      <div class="depot-body">
+        <div class="train-status-banner">
+          🧭 ${t('deposits.discoveredSince', { year: def.discoveryYear })} · ${t('hud.tileInfo', {
+            x: deposit.tx,
+            y: deposit.ty,
+            h: deposit.elevation
+          })}
+        </div>
+        <div class="depot-section-label">⛏️ ${t('industries.reservesLabel')}</div>
+        <div class="catalog-list">
+          <div class="catalog-row">
+            <div class="catalog-info">
+              <strong>${t('deposits.estimatedYield', {
+                min: est.min,
+                max: est.max
+              })}</strong>
+              <span>${t('deposits.multiplierInfo', { mult })}</span>
+            </div>
+            <strong>~${est.typical} t</strong>
+          </div>
+        </div>
+        <div class="depot-hint" style="margin-top:8px;">
+          ${developmentHint}
         </div>
       </div>
     </div>
