@@ -66,6 +66,7 @@ Pocket Transport Tycoon (`PocketTTD`) is a mobile-first isometric low-poly 3D tr
 - `ModelCache.ts`: Shared `GLTFLoader` asset cache and footprint-fitting helper for `.glb` 3D models.
 - `TerrainMesh.ts`: Orthographic terrain surface with submerged `h <= 1` waterbeds, green grassy riverbanks, and water plane aligned above `WATER_LEVEL`.
 - `IsoCamera.ts`, `TreeMesh.ts`, `RailMesh.ts`, `RoadMesh.ts`, `RoadStopMesh.ts`, `RoadVehicleMesh.ts`, `TunnelMesh.ts`, `StationMesh.ts`, `SignalMesh.ts`, `TrainMesh.ts`, `CrashMesh.ts`, `IndustryMesh.ts`, `TownMesh.ts`.
+- `src/render/TerrainSkirtBuilder.ts` — Diorama perimeter soil/bedrock cross-section walls & tile-scoped water surface mesh builder.
 
 ### `src/ui/` — Mobile Bottom-Sheet HUD
 - `HudController.ts`, `HudView.ts`, `ModalWiring.ts`, `MapTapHandler.ts`, `TouchController.ts`.
