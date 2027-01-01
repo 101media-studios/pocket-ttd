@@ -323,5 +323,6 @@ export const fi: TranslationDict = {
     repay: 'Lyhennä -{amount}',
     deliveredToast: 'Toimitus +{amount}',
     utilityIncome: 'Sähkö & verkot',
+    incomePower: 'Sähkö',
   }
 };
