@@ -80,6 +80,17 @@ export const fa: TranslationDict = {
     tabBuses: 'اتوبوس‌ها',
     tabTrucks: 'کامیون‌ها',
   },
+  water: {
+  menu: 'دریایی',
+  dockTool: 'بندر',
+  depotTool: 'تعمیرگاه کشتی',
+  buoyTool: 'بویه',
+  needShore: 'بندر را در ساحل کنار آب قرار دهید',
+  needWater: 'در آب آزاد با خروجی باز قرار دهید',
+  demolishDock: 'تخریب بندر',
+  demolishDepot: 'تخریب تعمیرگاه کشتی',
+  demolishBuoy: 'تخریب بویه'
+},
   notifications: {
   title: 'اعلان‌ها',
   empty: 'هنوز اعلانی وجود ندارد.',
