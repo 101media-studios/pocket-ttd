@@ -134,9 +134,11 @@ export function clearPendingAll(s: GameSession): void {
   s.selectedDepot = null;
   s.selectedDepotTrainId = null;
   s.selectedRoadDepot = null;
+  s.selectedShipDepot = null;
   s.selectedIndustry = null;
   s.selectedStation = null;
   s.selectedRoadStop = null;
+  s.selectedDock = null;
   s.selectedTown = null;
   s.selectedDeposit = null;
   s.selectedSubstation = null;
@@ -148,6 +150,8 @@ export function clearPendingAll(s: GameSession): void {
   s.trainNotice = null;
   s.roadVehicleModalOpen = false;
   s.roadOrderPickMode = false;
+  s.shipModalOpen = false;
+  s.shipOrderPickMode = false;
   s.financeModalOpen = false;
   s.notificationsModalOpen = false;
   s.terrainMesh.clearTileHighlight();
@@ -477,6 +481,7 @@ export function commitBuilding(s: GameSession, renderHud: () => void): void {
       s.pendingDockPlan.shoreX,
       s.pendingDockPlan.shoreY
     );
+    s.refreshNamesAndCatchments();
     s.waterMesh.rebuild(s.waterGrid);
     s.waterMesh.clearGhost();
     s.terrainMesh.clearTileHighlight();
