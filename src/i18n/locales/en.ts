@@ -276,6 +276,21 @@ export const en = {
     shortCoalMine: 'Mine',
     shortPowerPlant: 'Plant'
   },
+  power: {
+    menu: 'Power',
+    lineTool: 'Power Line',
+    substationTool: 'Substation',
+    selectEndTile: 'Tap destination tile or substation for power line',
+    waterTooWide: 'Water crossing too wide for power pylons',
+    electrified: 'Electrified',
+    substationTitle: 'Substation #{id}',
+    statusLive: 'Grid active: supplying {gen} / {demand} MW',
+    statusNoFuel: 'No power — connected power plant needs coal/fuel deliveries!',
+    statusNoConsumers: 'Plant ready ({cap} MW) — connect line to a town or factory substation',
+    gridFlow: 'Delivered / Demand',
+    monthlySales: 'Monthly Electricity Sales',
+    substationHint: 'Place one substation next to a power plant and another next to a town or factory, then connect them with a Power Line.'
+  },
   finance: {
     title: 'Company Finances',
     cash: 'Cash',
@@ -294,7 +309,8 @@ export const en = {
     netTotal: 'Net Profit',
     borrow: 'Borrow +{amount}',
     repay: 'Repay -{amount}',
-    deliveredToast: 'Cargo delivered +{amount}'
+    deliveredToast: 'Cargo delivered +{amount}',
+    utilityIncome: 'Power & Utilities',
   }
 } as const;
 
