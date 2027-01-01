@@ -274,11 +274,14 @@ export class GameSession {
       this.treeSystem,
       this.mapSeed,
       this.currentYear,
-      (tx, ty) => this.townSystem.hasTownBuildingAt(tx, ty) || this.roadGrid.hasRoad(tx, ty)
+      (tx, ty) => this.townSystem.hasTownBuildingAt(tx, ty) || this.roadGrid.hasRoad(tx, ty),
+      (tx, ty) => this.townSystem.hasTownBuildingAt(tx, ty)
     );
     this.depositSystem.populateDeposits(
       this.terrainGrid,
       this.mapSeed + 409,
+      this.industrySystem,
+      this.townSystem,
       this.isBlockedForWorldGrowth
     );
     this.townTreasury.syncTownFields(this.townSystem);
