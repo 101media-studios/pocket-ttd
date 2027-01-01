@@ -70,6 +70,7 @@ import { TreeMesh } from '../render/TreeMesh';
 import { TunnelMesh } from '../render/TunnelMesh';
 import type { DepotCatalogTab } from '../ui/DepotModal';
 import type { ToolMode } from '../ui/HudView';
+import type { AreaDemolishPlan } from './AreaDemolish';
 import { runMonthlySessionTick } from './MonthlyTickRunner';
 import { refreshSessionNamesAndCatchments } from './SessionNaming';
 
@@ -217,6 +218,8 @@ export class GameSession {
   } | null = null;
   public pendingTownStructPlan: TownStructurePlan | null = null;
 
+  public demolishStartTile: { tx: number; ty: number } | null = null;
+  public pendingAreaDemolish: AreaDemolishPlan | null = null;
   public pendingDemolish: DemolishPlan | null = null;
   public pendingSignalDemolish: Signal | null = null;
   public pendingTunnelDemolish: TunnelSpan | null = null;
@@ -254,7 +257,7 @@ export class GameSession {
     this.terrainMesh = new TerrainMesh(this.terrainGrid);
     this.treeMesh = new TreeMesh(this.terrainGrid, this.treeSystem);
     this.depositMesh.rebuild(this.terrainGrid, this.depositSystem);
-    this.powerMesh.rebuild(this.terrainGrid, this.powerGrid);
+    this.powerMesh.rebuild(this.terrainGrid, this.powerGrid, this.railGrid, this.roadGrid);
     this.roadMesh.rebuild(this.terrainGrid, this.roadGrid, this.bridgeGrid);
     this.industryMesh.rebuild(this.industrySystem);
     this.townMesh.rebuild(this.townSystem);
@@ -378,7 +381,7 @@ export class GameSession {
       this.roadGrid,
       false
     );
-    this.powerMesh.rebuild(this.terrainGrid, this.powerGrid);
+    this.powerMesh.rebuild(this.terrainGrid, this.powerGrid, this.railGrid, this.roadGrid);
   }
 
   public donateToTown(townId: number, amount: number): boolean {
@@ -536,7 +539,7 @@ export class GameSession {
     this.terrainMesh.setGridVisible(keepGridVisible);
     this.treeMesh = new TreeMesh(this.terrainGrid, this.treeSystem);
     this.depositMesh.rebuild(this.terrainGrid, this.depositSystem);
-    this.powerMesh.rebuild(this.terrainGrid, this.powerGrid);
+    this.powerMesh.rebuild(this.terrainGrid, this.powerGrid, this.railGrid, this.roadGrid);
     this.railMesh.rebuild(this.terrainGrid, this.railGrid, this.bridgeGrid);
     this.roadMesh.rebuild(this.terrainGrid, this.roadGrid, this.bridgeGrid);
     this.roadStopMesh.rebuild(this.roadStopGrid);
@@ -561,6 +564,8 @@ export class GameSession {
     this.pendingSubstationValid = false;
     this.pendingSubstationDemolish = null;
     this.pendingPowerLineDemolish = null;
+    this.demolishStartTile = null;
+    this.pendingAreaDemolish = null;
     this.selectedTrainId = null;
     this.selectedRoadVehicleId = null;
     onBeforeHud();
