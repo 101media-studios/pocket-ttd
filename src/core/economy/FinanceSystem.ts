@@ -13,6 +13,8 @@ export interface YearLedger {
   year: number;
   deliveryIncome: number;
   incomeByCategory: Record<TransportCategory, number>;
+  /** Monthly utility sales income (electricity & future water networks) */
+  utilityIncome: number;
   construction: number;
   vehicles: number;
   runningCosts: number;
@@ -29,6 +31,7 @@ function createEmptyLedger(year: number): YearLedger {
       ship: 0,
       air: 0
     },
+    utilityIncome: 0,
     construction: 0,
     vehicles: 0,
     runningCosts: 0,
@@ -126,6 +129,12 @@ export class FinanceSystem {
     ledger.incomeByCategory[category] += amount;
   }
 
+  public recordUtilityIncome(amount: number): void {
+    if (amount <= 0) return;
+    this.cash += amount;
+    this.getCurrentLedger().utilityIncome += amount;
+  }
+
   public recordRunningCosts(amount: number): void {
     if (amount <= 0) return;
     this.cash -= amount;
@@ -165,6 +174,7 @@ export class FinanceSystem {
   public getNetTotal(ledger: YearLedger): number {
     return (
       ledger.deliveryIncome +
+      ledger.utilityIncome +
       ledger.construction +
       ledger.vehicles +
       ledger.runningCosts +
