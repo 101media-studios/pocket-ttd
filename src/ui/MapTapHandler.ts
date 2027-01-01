@@ -5,6 +5,10 @@ import {
   previewBuilding
 } from '../app/BuildController';
 import type { GameSession } from '../app/GameSession';
+import {
+  WATER_BUOY_REF_OFFSET,
+  WATER_DOCK_REF_OFFSET
+} from '../core/economy/TerminalRegistry';
 import { planPowerLineRoute } from '../core/power/PowerPlanner';
 import { stepTile } from '../core/rail/Pathfinder';
 import { planRailRoute } from '../core/rail/RailPlanner';
@@ -335,6 +339,21 @@ export function handleMapTap(
     return;
   }
 
+  if (s.shipModalOpen && s.shipOrderPickMode && s.selectedShipId !== null) {
+    const tappedDock = s.waterGrid.getDockAt(tx, ty);
+    const tappedBuoy = s.waterGrid.getBuoyAt(tx, ty);
+    if (tappedDock) {
+      s.shipSystem.addOrder(s.selectedShipId, WATER_DOCK_REF_OFFSET + tappedDock.id);
+      s.terrainMesh.highlightTile(tappedDock.shoreX, tappedDock.shoreY);
+      hud.render();
+    } else if (tappedBuoy) {
+      s.shipSystem.addOrder(s.selectedShipId, WATER_BUOY_REF_OFFSET + tappedBuoy.id);
+      s.terrainMesh.highlightTile(tx, ty);
+      hud.render();
+    }
+    return;
+  }
+
   const hitTrain = s.trainSystem.findTrainNearWorldPoint(wx, wz, 0.8, s.tunnelGrid);
   if (hitTrain) {
     hud.openTrainModal(hitTrain.id);
@@ -352,9 +371,17 @@ export function handleMapTap(
     return;
   }
 
+  const hitShip = s.shipSystem.findShipNearWorldPoint(wx, wz, 0.85);
+  if (hitShip) {
+    hud.openShipModal(hitShip.id);
+    return;
+  }
+
   s.selectedTile = { tx, ty };
   const tappedDepot = s.stationGrid.getDepotAt(tx, ty) ?? null;
   const tappedRoadDepot = s.roadDepotGrid.getDepotAt(tx, ty) ?? null;
+  const tappedShipDepot = s.waterGrid.getShipDepotAt(tx, ty) ?? null;
+  const tappedDock = s.waterGrid.getDockAt(tx, ty) ?? null;
   const tappedSubstation = s.powerGrid.getSubstationAt(tx, ty) ?? null;
   const tappedRoadStop = s.roadStopGrid.getStopAt(tx, ty) ?? null;
   const tappedStation = s.stationGrid.getStationAt(tx, ty) ?? null;
@@ -376,6 +403,13 @@ export function handleMapTap(
   } else if (tappedRoadDepot) {
     clearPendingAll(s);
     s.selectedRoadDepot = tappedRoadDepot;
+  } else if (tappedShipDepot) {
+    clearPendingAll(s);
+    s.selectedShipDepot = tappedShipDepot;
+  } else if (tappedDock) {
+    clearPendingAll(s);
+    s.selectedDock = tappedDock;
+    s.lastStationWaiting = -1;
   } else if (tappedSubstation) {
     clearPendingAll(s);
     s.selectedSubstation = tappedSubstation;
@@ -399,6 +433,8 @@ export function handleMapTap(
   } else {
     s.selectedDepot = null;
     s.selectedRoadDepot = null;
+    s.selectedShipDepot = null;
+    s.selectedDock = null;
     s.selectedSubstation = null;
     s.selectedRoadStop = null;
     s.selectedStation = null;
