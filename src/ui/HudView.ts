@@ -394,6 +394,7 @@ export function buildHudHtml(rawCtx: HudRenderContext): string {
           selectedShip: activeSelectedShip,
           docks: c.waterGrid.getAllDocks(),
           buoys: c.waterGrid.getAllBuoys(),
+          marineSites: session?.industrySystem.getMarineIndustries() ?? [],
           orderPickMode: c.shipOrderPickMode ?? false
         })
       : '';
