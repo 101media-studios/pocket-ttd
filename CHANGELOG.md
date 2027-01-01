@@ -3,6 +3,15 @@
 Kaikki **Pocket Transport Tycoon (`PocketTTD`)** -pelin merkittävät muutokset kirjataan tähän tiedostoon.
 Versiointi noudattaa [Semantic Versioning](https://semver.org/) -mallia (`PÄÄ.OMINAISUUS.KORJAUS`).
 
+## [0.6.0] - 2027-01-01
+
+### Lisätty
+- **Sähköverkko, muuntamot ja voimalinjat (`PowerGrid.ts`, `PowerPlanner.ts`, `PowerSimulation.ts`, `PowerMesh.ts`):** Rakenna muuntamo voimalaitoksen viereen ja toinen kaupunkiin tai jalostamon viereen ja vedä niiden välille rinteet, tiet ja kiskot ylittävä voimalinja.
+- **Polttoaineriippuvainen sähköntuotanto ja kuukausitulot:** Voimalaitos tuottaa sähköä vain sinne toimitetusta hiilestä/polttoaineesta. Sähköistetyt kaupungit maksavat kuukausittaista sähkölaskua (`⚡ Sähkö & verkot` talousnäkymässä) ja kasvavat nopeammin, ja sähköistetyt tehtaat saavat +25 % tuotantobonuksen.
+
+### Pilkottu pienempiin moduuleihin
+- `HudController.ts` jaettu kahteen osaan (`HudController.ts` ja `HudToolbarWiring.ts`).
+
 ## [0.5.0] - 2027-01-01
 
 ### Lisätty
