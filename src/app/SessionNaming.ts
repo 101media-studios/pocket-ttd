@@ -6,6 +6,7 @@ import {
   type CompassDir,
   type NamingFormatter
 } from '../core/economy/NamingSystem';
+import { WATER_DOCK_REF_OFFSET } from '../core/economy/TerminalRegistry';
 import { t } from '../i18n';
 import type { GameSession } from './GameSession';
 
@@ -117,5 +118,34 @@ export function refreshSessionNamesAndCatchments(s: GameSession): void {
     usedStopNames.add(name);
     clusterNames.set(poolId, name);
     s.roadStopGrid.setStopName(sp.id, name);
+  }
+
+  for (const dock of s.waterGrid.getAllDocks()) {
+    const refId = WATER_DOCK_REF_OFFSET + dock.id;
+    const poolId = s.stationCargo.getCanonicalPoolId(refId);
+    const existingClusterName = clusterNames.get(poolId);
+    if (existingClusterName) {
+      s.waterGrid.setDockName(dock.id, existingClusterName);
+      continue;
+    }
+    const name = formatRoadStopName(
+      {
+        id: dock.id,
+        name: dock.name,
+        kind: 'freight_bay',
+        tx: dock.shoreX,
+        ty: dock.shoreY,
+        dir: dock.dir,
+        elevation: dock.elevation
+      },
+      s.townSystem,
+      industries,
+      getIndustryDef,
+      usedStopNames,
+      namingFormatter
+    );
+    usedStopNames.add(name);
+    clusterNames.set(poolId, name);
+    s.waterGrid.setDockName(dock.id, name);
   }
 }
