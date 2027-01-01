@@ -15,6 +15,7 @@ import {
 import type { IndustryInstance } from '../core/economy/IndustrySystem';
 import type { ResourceDeposit } from '../core/economy/ResourceDepositSystem';
 import type { StationCargoPool } from '../core/economy/StationCargoSystem';
+import type { TownFiscalSummary } from '../core/economy/TownCouncil';
 import type { PlacedTownStructure, Town } from '../core/economy/TownSystem';
 import type { PowerGrid, Substation } from '../core/power/PowerGrid';
 import type { Station } from '../core/rail/StationGrid';
@@ -59,7 +60,7 @@ function renderIndustryLifecycleHtml(ind: IndustryInstance): string {
     `;
   }
 
-  // Processing factory idle status & emergency subsidy button
+  // Processing factory idle status, transport grace & emergency subsidy button
   if (def.category === 'processing') {
     if (ind.subsidyMonthsRemaining > 0) {
       return `
@@ -68,8 +69,15 @@ function renderIndustryLifecycleHtml(ind: IndustryInstance): string {
         </div>
       `;
     }
+    if (ind.transportGraceMonthsRemaining > 0) {
+      return `
+        <div class="train-status-banner">
+          🚉 ${t('industries.transportGraceActive', { months: ind.transportGraceMonthsRemaining })}
+        </div>
+      `;
+    }
     if (ind.idleMonths >= cfg.factoryIdleWarningMonths) {
-      const monthsLeft = Math.max(1, cfg.factoryIdleCloseMonths - ind.idleMonths);
+      const monthsLeft = Math.max(1, Math.ceil(cfg.factoryIdleCloseMonths - ind.idleMonths));
       return `
         <div class="catalog-row" style="border-color:#f59e0b;">
           <div class="catalog-info">
@@ -91,7 +99,10 @@ function renderIndustryLifecycleHtml(ind: IndustryInstance): string {
   return '';
 }
 
-export function renderIndustrySheetHtml(ind: IndustryInstance): string {
+export function renderIndustrySheetHtml(
+  ind: IndustryInstance,
+  ownerTownName?: string
+): string {
   const def = getIndustryDef(ind.defId);
   if (!def) return '';
 
@@ -105,6 +116,7 @@ export function renderIndustrySheetHtml(ind: IndustryInstance): string {
     !genSpec && ind.powered
       ? ` · ⚡ ${t('power.electrified')} (+${Math.round((ECONOMY.power.poweredFactoryOutputMultiplier - 1) * 100)}%)`
       : '';
+  const ownerTag = ownerTownName ? ` · 🏘️ ${ownerTownName}` : '';
 
   let producesRows: string;
   if (genSpec) {
@@ -150,7 +162,7 @@ export function renderIndustrySheetHtml(ind: IndustryInstance): string {
       </div>
       <div class="depot-body">
         <div class="train-status-banner">
-          📥 ${t('industries.accepts')}: ${acceptsText}${powerTag}
+          📥 ${t('industries.accepts')}: ${acceptsText}${powerTag}${ownerTag}
         </div>
         ${renderIndustryLifecycleHtml(ind)}
         <div class="depot-section-label">📤 ${t('industries.production')}</div>
@@ -244,7 +256,8 @@ export function renderTownSheetHtml(
   town: Town,
   structures: readonly PlacedTownStructure[],
   year: number,
-  activeBuildDefId: string | null
+  activeBuildDefId: string | null,
+  fiscal?: TownFiscalSummary
 ): string {
   const available = getAvailableTownStructures(year);
   const archDef = getTownArchetypeDef(town.archetype);
@@ -255,6 +268,29 @@ export function renderTownSheetHtml(
     Math.round((treasury / Math.max(1, tCfg.autoInvestThreshold)) * 100)
   );
   const powerBadge = town.powered ? ` · ⚡ ${t('power.electrified')}` : '';
+
+  const fiscalNotes: string[] = [];
+  if (fiscal && fiscal.monthlyOwnerIncome > 0) {
+    fiscalNotes.push(`+${formatCurrency(fiscal.monthlyOwnerIncome)}/${t('towns.mo')}`);
+  }
+  if (fiscal && fiscal.monthlyIdleDrain > 0) {
+    fiscalNotes.push(
+      `-${formatCurrency(fiscal.monthlyIdleDrain)}/${t('towns.mo')} (${t('towns.idleFactoryDrain')})`
+    );
+  }
+  const fiscalLineHtml =
+    fiscalNotes.length > 0
+      ? `<div style="font-size:0.78rem;opacity:0.85;">${fiscalNotes.join(' · ')}</div>`
+      : '';
+
+  const crisisHtml =
+    fiscal?.inCrisis || treasury <= 0
+      ? `<div style="font-size:0.8rem;color:#fca5a5;">⚠️ ${t('towns.cashCrisisHint')}</div>`
+      : fiscal && fiscal.supportedIdleCount > 0
+        ? `<div style="font-size:0.8rem;color:#fde68a;">🏛️ ${t('towns.councilSupportingHint', {
+            count: fiscal.supportedIdleCount
+          })}</div>`
+        : '';
 
   const builtList =
     structures.length === 0
@@ -309,8 +345,10 @@ export function renderTownSheetHtml(
             <strong>${investPct}%</strong>
           </div>
           <div style="height:7px;background:rgba(255,255,255,0.12);border-radius:4px;overflow:hidden;">
-            <div style="width:${investPct}%;height:100%;background:#34d399;"></div>
+            <div style="width:${investPct}%;height:100%;background:${treasury <= 0 ? '#ef4444' : '#34d399'};"></div>
           </div>
+          ${fiscalLineHtml}
+          ${crisisHtml}
           <div style="display:flex;gap:8px;justify-content:flex-end;">
             <button class="hud-btn build" data-donate-town="${town.id}:${tCfg.donationSmall}">
               ${t('towns.donateBtn', { amount: formatCurrency(tCfg.donationSmall) })}
