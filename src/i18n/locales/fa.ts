@@ -119,7 +119,15 @@ export const fa: TranslationDict = {
     ironOre: 'رگه سنگ آهن',
     crudeOil: 'میدان نفتی',
     silver: 'رگه نقره',
-    gold: 'رگه طلا'
+    gold: 'رگه طلا',
+    lithium: 'ذخیره لیتیوم',
+    discoveredSince: 'کشف‌شده در {year}',
+    estimatedYield: 'تخمین {min} تا {max} تن',
+    multiplierInfo: 'ضریب ذخیره ×{mult}',
+    developReady: 'شهرهای ثروتمند نزدیک می‌توانند در اینجا {industry} بسازند.',
+    developFutureIndustry: 'فناوری {industry} در سال {year} باز می‌شود.',
+    developFutureTech: 'صنعت استخراج حدود سال {year} باز می‌شود.',
+    toastDiscovered: 'کشف زمین‌شناسی ({year}): {resource} در نقشه پیدا شد!'
   },
   vehicles: {
     steamPioneer: 'لوکوموتیو بخار K3',
