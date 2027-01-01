@@ -212,7 +212,12 @@ export const ECONOMY = {
     forest: { fundCost: 9000, baseMonthlyOutput: 36, inputMultiplier: 0 },
     sawmill: { fundCost: 11000, baseMonthlyOutput: 0, inputMultiplier: 0.85 },
     coal_mine: { fundCost: 10500, baseMonthlyOutput: 40, inputMultiplier: 0 },
-    power_plant: { fundCost: 12500, baseMonthlyOutput: 0, inputMultiplier: 0 }
+    power_plant: { fundCost: 12500, baseMonthlyOutput: 0, inputMultiplier: 0 },
+    coastal_fishery: { fundCost: 6500, baseMonthlyOutput: 30, inputMultiplier: 0 },
+    tuna_grounds: { fundCost: 8500, baseMonthlyOutput: 22, inputMultiplier: 0 },
+    whale_grounds: { fundCost: 11500, baseMonthlyOutput: 12, inputMultiplier: 0 },
+    oil_rig: { fundCost: 16500, baseMonthlyOutput: 44, inputMultiplier: 0 },
+    oil_refinery: { fundCost: 14500, baseMonthlyOutput: 0, inputMultiplier: 1.15 }
   } satisfies Record<string, IndustryEconomySpec>,
 
   /**
@@ -229,6 +234,8 @@ export const ECONOMY = {
       coal: 1.25,
       iron_ore: 1.0,
       crude_oil: 0.9,
+      offshore_oil: 1.35,
+      whale_pod: 0.22,
       silver: 0.45,
       gold: 0.3,
       lithium: 0.5
