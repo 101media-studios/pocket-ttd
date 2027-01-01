@@ -12,13 +12,80 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Prepare files and rename .ts to .ts.txt
+      - name: Prepare and chunk files for Google Drive
         run: |
-          mkdir -p sync_staging
-          cp -r ./src ./sync_staging/src
-          find ./sync_staging/src -type f -name "*.ts" -exec mv "{}" "{}.txt" \;
-          [ -f ./ARCHITECTURE.md ] && cp ./ARCHITECTURE.md ./sync_staging/
-          [ -f ./CHANGELOG.md ] && cp ./CHANGELOG.md ./sync_staging/
+          python3 - << 'EOF'
+          import shutil
+          from pathlib import Path
+
+          OUT_DIR = Path("sync_staging")
+          if OUT_DIR.exists():
+              shutil.rmtree(OUT_DIR)
+          OUT_DIR.mkdir(parents=True)
+
+          MAX_LINES = 280
+          MAX_BYTES = 11000
+
+          ROOT_FILES = ["ARCHITECTURE.md", "CHANGELOG.md"]
+          TEXT_EXTS = {".ts", ".tsx", ".js", ".css", ".html", ".json", ".md"}
+
+          def write_maybe_chunked(src_path: Path, rel_path: Path):
+              ext = src_path.suffix.lower()
+              out_rel = rel_path
+              if ext in {".ts", ".tsx"}:
+                  out_rel = rel_path.with_name(rel_path.name + ".txt")
+
+              dest = OUT_DIR / out_rel
+              dest.parent.mkdir(parents=True, exist_ok=True)
+
+              if ext not in TEXT_EXTS:
+                  shutil.copy2(src_path, dest)
+                  return
+
+              text = src_path.read_text(encoding="utf-8", errors="replace")
+              lines = text.splitlines(keepends=True)
+
+              if len(lines) <= MAX_LINES and len(text.encode("utf-8")) <= MAX_BYTES:
+                  dest.write_text(text, encoding="utf-8")
+                  return
+
+              chunks = []
+              cur_lines = []
+              cur_bytes = 0
+              start_line = 1
+
+              for idx, line in enumerate(lines, start=1):
+                  line_bytes = len(line.encode("utf-8"))
+                  if cur_lines and (len(cur_lines) >= MAX_LINES or cur_bytes + line_bytes > MAX_BYTES):
+                      chunks.append((start_line, idx - 1, "".join(cur_lines)))
+                      cur_lines = []
+                      cur_bytes = 0
+                      start_line = idx
+                  cur_lines.append(line)
+                  cur_bytes += line_bytes
+
+              if cur_lines:
+                  chunks.append((start_line, len(lines), "".join(cur_lines)))
+
+              total = len(chunks)
+              base_name = rel_path.name
+              for part_idx, (s_line, e_line, body) in enumerate(chunks, start=1):
+                  part_name = f"{base_name}.part{part_idx}.txt"
+                  part_dest = dest.parent / part_name
+                  header = f"// [Part {part_idx}/{total} — {rel_path.as_posix()} (lines {s_line}-{e_line})]\n"
+                  part_dest.write_text(header + body, encoding="utf-8")
+
+          for root_file in ROOT_FILES:
+              p = Path(root_file)
+              if p.is_file():
+                  write_maybe_chunked(p, p)
+
+          src_root = Path("src")
+          if src_root.exists():
+              for path in sorted(src_root.rglob("*")):
+                  if path.is_file():
+                      write_maybe_chunked(path, path)
+          EOF
 
       - name: Setup rclone
         uses: AnimMouse/setup-rclone@v1
