@@ -72,6 +72,13 @@ export const ECONOMY = {
     stationTile: 110,
     depot: 240
   },
+  water: {
+    dock: 480,
+    depot: 520,
+    buoy: 45,
+    dockUpkeepPerYear: 48,
+    depotUpkeepPerYear: 60
+  },
 
   terrain: {
     terraformCorner: 80,
@@ -90,7 +97,10 @@ export const ECONOMY = {
     townHouse: 220,
     playerTownStructure: 140,
     powerLineTile: 12,
-    substation: 90
+    substation: 90,
+    dock: 120,
+    shipDepot: 110,
+    buoy: 15
   },
 
   /** Power grid infrastructure, fuel-to-MW conversion, sales tariffs & upkeep */
