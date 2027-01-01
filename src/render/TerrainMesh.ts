@@ -17,7 +17,6 @@ function pickTileColor(
   const checker = ((tx + ty) & 1) === 0 ? 0.018 : -0.018;
 
   if (maxH <= WATER_LEVEL) {
-    // Submerged sand / riverbed
     const c = new THREE.Color(minH === 0 ? 0x2b4c59 : 0x6e6a53);
     c.offsetHSL(0, 0, checker * 0.5);
     return c;
@@ -30,7 +29,6 @@ function pickTileColor(
   if (steep) {
     hex = maxH >= 7 ? 0x64686e : 0x6d4c34;
   } else if (minH <= WATER_LEVEL && maxH > WATER_LEVEL) {
-    // Shoreline slope bank
     hex = 0x687b3e;
   } else if (maxH >= 9) {
     hex = 0xdbe2e8;
@@ -109,10 +107,6 @@ export class TerrainMesh {
     );
   }
 
-  /**
-   * Disposes of all WebGL resources allocated by the terrain mesh
-   * and its diorama skirt. Fixes GameSession.ts L570 build error.
-   */
   public dispose(): void {
     this.group.remove(
       this.terrainSurface,
@@ -145,25 +139,43 @@ export class TerrainMesh {
   }
 
   public highlightTile(tx: number, ty: number): void {
-    if (!this.grid.isValidTile(tx, ty)) {
+    this.highlightArea(tx, ty, tx, ty, 0xfef08a);
+  }
+
+  public highlightArea(
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    colorHex = 0xf87171
+  ): void {
+    const minX = Math.max(0, Math.min(x0, x1));
+    const maxX = Math.min(this.grid.width - 1, Math.max(x0, x1));
+    const minY = Math.max(0, Math.min(y0, y1));
+    const maxY = Math.min(this.grid.height - 1, Math.max(y0, y1));
+
+    if (minX > maxX || minY > maxY) {
       this.cursorLines.visible = false;
       return;
     }
 
-    const { nw, ne, se, sw } = this.grid.getTileCorners(tx, ty);
-    const lift = 0.04;
-    const positions = new Float32Array([
-      tx, nw * HEIGHT_SCALE + lift, ty,
-      tx + 1, ne * HEIGHT_SCALE + lift, ty,
-      tx + 1, se * HEIGHT_SCALE + lift, ty + 1,
-      tx, sw * HEIGHT_SCALE + lift, ty + 1
-    ]);
+    const lift = 0.045;
+    const pts: number[] = [];
+    const pushCorner = (cx: number, cy: number): void => {
+      pts.push(cx, this.grid.getCorner(cx, cy) * HEIGHT_SCALE + lift, cy);
+    };
+
+    for (let cx = minX; cx <= maxX + 1; cx++) pushCorner(cx, minY);
+    for (let cy = minY + 1; cy <= maxY + 1; cy++) pushCorner(maxX + 1, cy);
+    for (let cx = maxX; cx >= minX; cx--) pushCorner(cx, maxY + 1);
+    for (let cy = maxY; cy > minY; cy--) pushCorner(minX, cy);
 
     this.cursorLines.geometry.setAttribute(
       'position',
-      new THREE.BufferAttribute(positions, 3)
+      new THREE.Float32BufferAttribute(pts, 3)
     );
     this.cursorLines.geometry.computeBoundingSphere();
+    (this.cursorLines.material as THREE.LineBasicMaterial).color.setHex(colorHex);
     this.cursorLines.visible = true;
   }
 
