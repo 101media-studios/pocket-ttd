@@ -35,6 +35,7 @@ export const fi: TranslationDict = {
     blockedRail: 'Radan ylitys vain suorassa 90° tasoristeyksessä',
     blockedRoad: 'Rataa ei voi vetää tien päälle (ylitä kohtisuoraan)',
     demolishArea: 'Alue {w}×{h} ({count} kohdetta)',
+    labels: 'Nimet',
   },
   tools: {
     inspect: 'Tutki',
