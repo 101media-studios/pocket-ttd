@@ -278,6 +278,21 @@ export const fa: TranslationDict = {
     shortCoalMine: 'معدن',
     shortPowerPlant: 'نیروگاه'
   },
+  power: {
+    menu: 'برق',
+    lineTool: 'خط برق',
+    substationTool: 'پست برق',
+    selectEndTile: 'مقصد خط برق یا پست برق را انتخاب کنید',
+    waterTooWide: 'عبور از آب برای دکل برق بیش از حد عریض است',
+    electrified: 'برق‌رسانی‌شده',
+    substationTitle: 'پست برق #{id}',
+    statusLive: 'شبکه فعال: تأمین {gen} از {demand} مگاوات',
+    statusNoFuel: 'بدون برق — نیروگاه به حمل زغال‌سنگ نیاز دارد!',
+    statusNoConsumers: 'نیروگاه آماده ({cap} مگاوات) — خط را به پست برق شهر یا کارخانه وصل کنید',
+    gridFlow: 'تولید / مصرف',
+    monthlySales: 'فروش ماهانه برق',
+    substationHint: 'یک پست برق کنار نیروگاه و یکی کنار شهر یا کارخانه بسازید و آن‌ها را با خط برق وصل کنید.'
+  },
   finance: {
     title: 'مالی شرکت',
     cash: 'پول نقد',
@@ -296,6 +311,7 @@ export const fa: TranslationDict = {
     netTotal: 'سود خالص',
     borrow: 'وام +{amount}',
     repay: 'بازپرداخت -{amount}',
-    deliveredToast: 'بار تحویل شد +{amount}'
+    deliveredToast: 'بار تحویل شد +{amount}',
+    utilityIncome: 'برق و خدمات شهری',
   }
 };
