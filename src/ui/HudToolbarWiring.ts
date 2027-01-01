@@ -19,6 +19,29 @@ import { MAX_STATION_LENGTH, MIN_STATION_LENGTH } from '../core/rail/StationGrid
 import { getNextLocale, setLocale } from '../i18n';
 import type { ToolMode } from './HudView';
 
+const RAIL_TOOLS: ReadonlySet<ToolMode> = new Set([
+  'rail',
+  'tunnel',
+  'station',
+  'depot',
+  'signal'
+]);
+const ROAD_TOOLS: ReadonlySet<ToolMode> = new Set([
+  'road',
+  'road_depot',
+  'road_stop',
+  'road_tunnel',
+  'crossing_light'
+]);
+const POWER_TOOLS: ReadonlySet<ToolMode> = new Set(['power_line', 'substation']);
+
+function resetToolIfOutside(s: GameSession, allowed: ReadonlySet<ToolMode>): void {
+  if (!allowed.has(s.toolMode)) {
+    s.toolMode = 'inspect';
+    clearPendingAll(s);
+  }
+}
+
 export function wireHudToolbarButtons(
   uiRoot: HTMLElement,
   s: GameSession,
@@ -71,15 +94,8 @@ export function wireHudToolbarButtons(
       s.roadMenuOpen = false;
       s.powerMenuOpen = false;
       s.townMenuOpen = false;
-    }
-    if (
-      !s.railMenuOpen &&
-      (s.toolMode === 'rail' ||
-        s.toolMode === 'tunnel' ||
-        s.toolMode === 'station' ||
-        s.toolMode === 'depot' ||
-        s.toolMode === 'signal')
-    ) {
+      resetToolIfOutside(s, RAIL_TOOLS);
+    } else if (RAIL_TOOLS.has(s.toolMode)) {
       s.toolMode = 'inspect';
       clearPendingAll(s);
     }
@@ -92,15 +108,8 @@ export function wireHudToolbarButtons(
       s.railMenuOpen = false;
       s.powerMenuOpen = false;
       s.townMenuOpen = false;
-    }
-    if (
-      !s.roadMenuOpen &&
-      (s.toolMode === 'road' ||
-        s.toolMode === 'road_depot' ||
-        s.toolMode === 'road_stop' ||
-        s.toolMode === 'road_tunnel' ||
-        s.toolMode === 'crossing_light')
-    ) {
+      resetToolIfOutside(s, ROAD_TOOLS);
+    } else if (ROAD_TOOLS.has(s.toolMode)) {
       s.toolMode = 'inspect';
       clearPendingAll(s);
     }
@@ -113,11 +122,8 @@ export function wireHudToolbarButtons(
       s.railMenuOpen = false;
       s.roadMenuOpen = false;
       s.townMenuOpen = false;
-    }
-    if (
-      !s.powerMenuOpen &&
-      (s.toolMode === 'power_line' || s.toolMode === 'substation')
-    ) {
+      resetToolIfOutside(s, POWER_TOOLS);
+    } else if (POWER_TOOLS.has(s.toolMode)) {
       s.toolMode = 'inspect';
       clearPendingAll(s);
     }
@@ -245,6 +251,7 @@ export function wireHudToolbarButtons(
   });
 
   document.getElementById('btn-cancel')?.addEventListener('click', () => {
+    s.toolMode = 'inspect';
     clearPendingAll(s);
     render();
   });
