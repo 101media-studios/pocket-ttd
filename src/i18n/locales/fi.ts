@@ -89,8 +89,20 @@ export const fi: TranslationDict = {
   needWater: 'Sijoita avoveteen vapaalla uloskäynnillä',
   demolishDock: 'Pura satama',
   demolishDepot: 'Pura telakka',
-  demolishBuoy: 'Pura poiju'
-},
+  demolishBuoy: 'Pura poiju',
+  depotEmpty: 'Ei aluksia telakalla.',
+  atSea: 'Merellä',
+  tabFerries: 'Lautat',
+  tabCargo: 'Rahti',
+  tabFishing: 'Kalastus',
+  noShips: 'Laivastossa ei ole vielä aluksia.',
+  waypointTag: 'Reittipiste',
+  statusInDepot: 'Telakalla #{id}',
+  statusNoRoute: 'Ei vesireittiä kohteeseen!',
+  statusSailing: 'Purjehtii ({speed} kn)',
+  statusOverloaded: 'Raskas lasti hidastaa ({speed} kn)',
+  depotHasShips: 'Myy tai lähetä ensin telakan {count} alus(ta)'
+  },
   notifications: {
   title: 'Ilmoitukset',
   empty: 'Ei ilmoituksia vielä.',
@@ -138,7 +150,11 @@ export const fi: TranslationDict = {
     coal: 'Hiili',
     passengers: 'Matkustajat',
     mail: 'Posti',
-    goods: 'Tavara'
+    goods: 'Tavara',
+    fish: 'Kala', 
+    tuna: 'Tonnikala', 
+    whale: 'Valas', 
+    crudeOil: 'Raakaöljy',
   },
    deposits: {
     coal: 'Hiilisuoni',
@@ -167,8 +183,16 @@ export const fi: TranslationDict = {
     timberTruck1930: '1930-luvun tukkiauto',
     coalTruck1930: '1930-luvun hiiliauto',
     goodsTruck1930: '1930-luvun tavara-auto',
-    loggingTruck1935: '1935 Tukki-auto'
-  },
+    loggingTruck1935: '1935 Tukki-auto',
+    shipFerry1930: 'Höyrylautta S/S Aalto',
+    shipTimberBarge1930: 'Puutavaraproomu',
+    shipCoalBarge1930: 'Hiiliproomu',
+    shipGoodsFreighter1930: 'Rannikkorahtilaiva',
+    shipCoastalTrawler1930: 'Rannikkotroolari',
+    shipWhaler1935: 'Höyryvalaanpyytäjä',
+    shipOceanTrawler1938: 'Avomeritroolari',
+    shipOilTanker1950: 'Öljytankkeri'
+    },
   industries: {
     forest: 'Talousmetsä',
     sawmill: 'Saha',
