@@ -1,24 +1,13 @@
-import {
-  clearPendingAll,
-  commitBuilding,
-  commitDemolish,
-  commitRail,
-  commitRoad,
-  commitTerraform,
-  previewBuilding
-} from '../app/BuildController';
+import { clearPendingAll } from '../app/BuildController';
 import {
   DEPOT_DIRS,
-  MAP_SIZES,
   SPEEDS,
   type GameSession
 } from '../app/GameSession';
-import { SIGNAL_MODES } from '../core/rail/SignalGrid';
-import { MAX_STATION_LENGTH, MIN_STATION_LENGTH } from '../core/rail/StationGrid';
 import type { RoadVehicle } from '../core/vehicles/RoadVehicleSystem';
 import type { Train } from '../core/vehicles/TrainSystem';
-import { getNextLocale, setLocale } from '../i18n';
 import { formatRoadVehicleLiveStatus } from './FleetModal';
+import { wireHudToolbarButtons } from './HudToolbarWiring';
 import { buildHudHtml, type ToolMode } from './HudView';
 import {
   wireDepotModal,
@@ -59,6 +48,8 @@ export class HudController {
     s.selectedStation = null;
     s.selectedRoadStop = null;
     s.selectedTown = null;
+    s.selectedDeposit = null;
+    s.selectedSubstation = null;
     s.financeModalOpen = false;
     s.fleetModalOpen = false;
     s.roadVehicleModalOpen = false;
@@ -86,6 +77,8 @@ export class HudController {
     s.selectedStation = null;
     s.selectedRoadStop = null;
     s.selectedTown = null;
+    s.selectedDeposit = null;
+    s.selectedSubstation = null;
     s.financeModalOpen = false;
     s.fleetModalOpen = false;
     s.trainModalOpen = false;
@@ -126,6 +119,9 @@ export class HudController {
       s.toolMode !== 'crossing_light'
     ) {
       s.roadMenuOpen = false;
+    }
+    if (s.toolMode !== 'power_line' && s.toolMode !== 'substation') {
+      s.powerMenuOpen = false;
     }
     if (s.toolMode !== 'town_build') {
       s.townMenuOpen = false;
@@ -168,6 +164,7 @@ export class HudController {
       stationLength: s.stationLength,
       railMenuOpen: s.railMenuOpen,
       roadMenuOpen: s.roadMenuOpen,
+      powerMenuOpen: s.powerMenuOpen,
       townMenuOpen: s.townMenuOpen,
       activeTownStructId: s.activeTownStructId,
       selectedTile: s.selectedTile,
@@ -177,10 +174,12 @@ export class HudController {
       railGrid: s.railGrid,
       roadGrid: s.roadGrid,
       roadStopGrid: s.roadStopGrid,
+      powerGrid: s.powerGrid,
       tunnelGrid: s.tunnelGrid,
       stationGrid: s.stationGrid,
       signalGrid: s.signalGrid,
       townSystem: s.townSystem,
+      depositSystem: s.depositSystem,
       stationCargo: s.stationCargo,
       trainSystem: s.trainSystem,
       roadVehicleSystem: s.roadVehicleSystem,
@@ -202,6 +201,8 @@ export class HudController {
       selectedStation: s.selectedStation,
       selectedRoadStop: s.selectedRoadStop,
       selectedTown: s.selectedTown,
+      selectedDeposit: s.selectedDeposit,
+      selectedSubstation: s.selectedSubstation,
       crashToastText: s.crashToastText,
       revenueToastText: s.revenueToastText,
       pendingCorner: s.pendingCorner,
@@ -212,11 +213,14 @@ export class HudController {
       pendingRailPlan: s.pendingRailPlan,
       roadStartTile: s.roadStartTile,
       pendingRoadPlan: s.pendingRoadPlan,
+      powerStartTile: s.powerStartTile,
+      pendingPowerPlan: s.pendingPowerPlan,
       pendingBuildTile: s.pendingBuildTile,
       pendingStationPlan: s.pendingStationPlan,
       pendingDepotValid: s.pendingDepotValid,
       pendingRoadDepotValid: s.pendingRoadDepotValid,
       pendingRoadStopValid: s.pendingRoadStopValid,
+      pendingSubstationValid: s.pendingSubstationValid,
       pendingSignalPlan: s.pendingSignalPlan,
       pendingTunnelPlan: s.pendingTunnelPlan,
       pendingCrossingLight: s.pendingCrossingLight,
@@ -227,7 +231,9 @@ export class HudController {
       pendingRoadDepotDemolish: s.pendingRoadDepotDemolish,
       pendingRoadStopDemolish: s.pendingRoadStopDemolish,
       pendingCrossingLightDemolish: s.pendingCrossingLightDemolish,
-      pendingRoadDemolish: s.pendingRoadDemolish
+      pendingRoadDemolish: s.pendingRoadDemolish,
+      pendingSubstationDemolish: s.pendingSubstationDemolish,
+      pendingPowerLineDemolish: s.pendingPowerLineDemolish
     });
 
     this.wireModals();
@@ -476,12 +482,15 @@ export class HudController {
         s.selectedStation = null;
         s.selectedRoadStop = null;
         s.selectedTown = null;
+        s.selectedDeposit = null;
+        s.selectedSubstation = null;
         s.lastStationWaiting = -1;
       },
       (structId) => {
         s.activeTownStructId = structId;
         s.railMenuOpen = false;
         s.roadMenuOpen = false;
+        s.powerMenuOpen = false;
         s.townMenuOpen = true;
         s.toolMode = 'town_build';
         clearPendingAll(s);
@@ -494,221 +503,12 @@ export class HudController {
   }
 
   private wireToolbarButtons(): void {
-    const s = this.s;
-
-    document.getElementById('btn-finance')?.addEventListener('click', () => {
-      if (s.financeModalOpen) {
-        s.financeModalOpen = false;
-        this.render();
-      } else {
-        s.toolMode = 'inspect';
-        s.railMenuOpen = false;
-        s.roadMenuOpen = false;
-        s.townMenuOpen = false;
-        clearPendingAll(s);
-        s.financeModalOpen = true;
-        this.render();
-      }
-    });
-
-    document.getElementById('btn-speed')?.addEventListener('click', () => {
-      s.speedIndex = (s.speedIndex + 1) % SPEEDS.length;
-      this.render();
-    });
-
-    document.getElementById('btn-fleet')?.addEventListener('click', () => {
-      if (s.fleetModalOpen) {
-        s.fleetModalOpen = false;
-        this.render();
-      } else {
-        s.toolMode = 'inspect';
-        s.railMenuOpen = false;
-        s.roadMenuOpen = false;
-        s.townMenuOpen = false;
-        this.openFleetModal();
-      }
-    });
-
-    document.getElementById('btn-lang')?.addEventListener('click', () => {
-      setLocale(getNextLocale());
-    });
-
-    document.getElementById('btn-rail-menu')?.addEventListener('click', () => {
-      s.railMenuOpen = !s.railMenuOpen;
-      if (s.railMenuOpen) {
-        s.roadMenuOpen = false;
-        s.townMenuOpen = false;
-      }
-      if (
-        !s.railMenuOpen &&
-        (s.toolMode === 'rail' ||
-          s.toolMode === 'tunnel' ||
-          s.toolMode === 'station' ||
-          s.toolMode === 'depot' ||
-          s.toolMode === 'signal')
-      ) {
-        s.toolMode = 'inspect';
-        clearPendingAll(s);
-      }
-      this.render();
-    });
-
-    document.getElementById('btn-road-menu')?.addEventListener('click', () => {
-      s.roadMenuOpen = !s.roadMenuOpen;
-      if (s.roadMenuOpen) {
-        s.railMenuOpen = false;
-        s.townMenuOpen = false;
-      }
-      if (
-        !s.roadMenuOpen &&
-        (s.toolMode === 'road' ||
-          s.toolMode === 'road_depot' ||
-          s.toolMode === 'road_stop' ||
-          s.toolMode === 'road_tunnel' ||
-          s.toolMode === 'crossing_light')
-      ) {
-        s.toolMode = 'inspect';
-        clearPendingAll(s);
-      }
-      this.render();
-    });
-
-    document.getElementById('btn-town-menu')?.addEventListener('click', () => {
-      s.townMenuOpen = !s.townMenuOpen;
-      if (s.townMenuOpen) {
-        s.railMenuOpen = false;
-        s.roadMenuOpen = false;
-        s.toolMode = 'town_build';
-      } else if (s.toolMode === 'town_build') {
-        s.toolMode = 'inspect';
-      }
-      clearPendingAll(s);
-      this.render();
-    });
-
-    this.uiRoot.querySelectorAll<HTMLButtonElement>('[data-town-tool]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const id = btn.dataset.townTool ?? 'park';
-        if (s.toolMode === 'town_build' && s.activeTownStructId === id) {
-          s.toolMode = 'inspect';
-          clearPendingAll(s);
-        } else {
-          s.activeTownStructId = id;
-          s.toolMode = 'town_build';
-          clearPendingAll(s);
-        }
-        this.render();
-      });
-    });
-
-    document.getElementById('btn-rail')?.addEventListener('click', () => this.setTool('rail'));
-    document.getElementById('btn-tunnel')?.addEventListener('click', () => this.setTool('tunnel'));
-    document
-      .getElementById('btn-station')
-      ?.addEventListener('click', () => this.setTool('station'));
-    document.getElementById('btn-depot')?.addEventListener('click', () => this.setTool('depot'));
-    document.getElementById('btn-signal')?.addEventListener('click', () => this.setTool('signal'));
-    document.getElementById('btn-road')?.addEventListener('click', () => this.setTool('road'));
-    document
-      .getElementById('btn-road-stop')
-      ?.addEventListener('click', () => this.setTool('road_stop'));
-    document
-      .getElementById('btn-road-depot')
-      ?.addEventListener('click', () => this.setTool('road_depot'));
-    document
-      .getElementById('btn-road-tunnel')
-      ?.addEventListener('click', () => this.setTool('road_tunnel'));
-    document
-      .getElementById('btn-crossing-light')
-      ?.addEventListener('click', () => this.setTool('crossing_light'));
-    document
-      .getElementById('btn-demolish')
-      ?.addEventListener('click', () => this.setTool('demolish'));
-    document.getElementById('btn-raise')?.addEventListener('click', () => this.setTool('raise'));
-    document.getElementById('btn-lower')?.addEventListener('click', () => this.setTool('lower'));
-
-    document.getElementById('btn-stop-kind')?.addEventListener('click', () => {
-      s.roadStopKind = s.roadStopKind === 'bus_stop' ? 'freight_bay' : 'bus_stop';
-      if (s.pendingBuildTile) {
-        previewBuilding(s, s.pendingBuildTile.tx, s.pendingBuildTile.ty);
-      }
-      this.render();
-    });
-
-    document.getElementById('btn-axis')?.addEventListener('click', () => {
-      if (
-        s.toolMode === 'depot' ||
-        s.toolMode === 'road_depot' ||
-        s.toolMode === 'road_stop'
-      ) {
-        s.depotDirIndex = (s.depotDirIndex + 1) % DEPOT_DIRS.length;
-      } else if (s.toolMode === 'signal') {
-        s.signalModeIndex = (s.signalModeIndex + 1) % SIGNAL_MODES.length;
-      } else {
-        s.buildAxis = s.buildAxis === 'x' ? 'y' : 'x';
-      }
-      if (s.pendingBuildTile) {
-        previewBuilding(s, s.pendingBuildTile.tx, s.pendingBuildTile.ty);
-      }
-      this.render();
-    });
-
-    document.getElementById('btn-len')?.addEventListener('click', () => {
-      s.stationLength =
-        s.stationLength >= MAX_STATION_LENGTH ? MIN_STATION_LENGTH : s.stationLength + 1;
-      if (s.pendingBuildTile) {
-        previewBuilding(s, s.pendingBuildTile.tx, s.pendingBuildTile.ty);
-      }
-      this.render();
-    });
-
-    document.getElementById('btn-build')?.addEventListener('click', () => {
-      if (
-        s.toolMode === 'station' ||
-        s.toolMode === 'depot' ||
-        s.toolMode === 'road_depot' ||
-        s.toolMode === 'road_stop' ||
-        s.toolMode === 'signal' ||
-        s.toolMode === 'tunnel' ||
-        s.toolMode === 'road_tunnel' ||
-        s.toolMode === 'crossing_light' ||
-        s.toolMode === 'town_build'
-      ) {
-        commitBuilding(s, this.render);
-      } else if (s.toolMode === 'demolish') {
-        commitDemolish(s, this.render);
-      } else if (s.toolMode === 'rail') {
-        commitRail(s, this.render);
-      } else if (s.toolMode === 'road') {
-        commitRoad(s, this.render);
-      } else {
-        commitTerraform(s, this.render);
-      }
-    });
-
-    document.getElementById('btn-cancel')?.addEventListener('click', () => {
-      clearPendingAll(s);
-      this.render();
-    });
-
-    document.getElementById('btn-rotate')?.addEventListener('click', () => {
-      s.isoCamera.rotate90();
-    });
-
-    document.getElementById('btn-grid')?.addEventListener('click', () => {
-      s.terrainMesh.setGridVisible(!s.terrainMesh.isGridVisible());
-      this.render();
-    });
-
-    document.getElementById('btn-size')?.addEventListener('click', () => {
-      s.mapSizeIndex = (s.mapSizeIndex + 1) % MAP_SIZES.length;
-      s.rebuildMap(s.mapSeed, () => clearPendingAll(s));
-      this.render();
-    });
-
-    document.getElementById('btn-newmap')?.addEventListener('click', () => {
-      s.rebuildMap(Math.floor(Math.random() * 999999), () => clearPendingAll(s));
-      this.render();
-    });
+    wireHudToolbarButtons(
+      this.uiRoot,
+      this.s,
+      (tool) => this.setTool(tool),
+      this.openFleetModal,
+      this.render
+    );
   }
 }
