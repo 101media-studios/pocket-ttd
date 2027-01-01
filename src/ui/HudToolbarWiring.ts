@@ -33,6 +33,7 @@ const ROAD_TOOLS: ReadonlySet<ToolMode> = new Set([
   'road_tunnel',
   'crossing_light'
 ]);
+const WATER_TOOLS: ReadonlySet<ToolMode> = new Set(['dock', 'ship_depot', 'buoy']);
 const POWER_TOOLS: ReadonlySet<ToolMode> = new Set(['power_line', 'substation']);
 
 function resetToolIfOutside(s: GameSession, allowed: ReadonlySet<ToolMode>): void {
@@ -57,6 +58,7 @@ export function wireHudToolbarButtons(
       s.toolMode = 'inspect';
       s.railMenuOpen = false;
       s.roadMenuOpen = false;
+      s.waterMenuOpen = false;
       s.powerMenuOpen = false;
       s.townMenuOpen = false;
       clearPendingAll(s);
@@ -73,6 +75,7 @@ export function wireHudToolbarButtons(
       s.toolMode = 'inspect';
       s.railMenuOpen = false;
       s.roadMenuOpen = false;
+      s.waterMenuOpen = false;
       s.powerMenuOpen = false;
       s.townMenuOpen = false;
       clearPendingAll(s);
@@ -94,6 +97,7 @@ export function wireHudToolbarButtons(
       s.toolMode = 'inspect';
       s.railMenuOpen = false;
       s.roadMenuOpen = false;
+      s.waterMenuOpen = false;
       s.powerMenuOpen = false;
       s.townMenuOpen = false;
       openFleetModal();
@@ -113,6 +117,7 @@ export function wireHudToolbarButtons(
     s.railMenuOpen = !s.railMenuOpen;
     if (s.railMenuOpen) {
       s.roadMenuOpen = false;
+      s.waterMenuOpen = false;
       s.powerMenuOpen = false;
       s.townMenuOpen = false;
       resetToolIfOutside(s, RAIL_TOOLS);
@@ -127,10 +132,26 @@ export function wireHudToolbarButtons(
     s.roadMenuOpen = !s.roadMenuOpen;
     if (s.roadMenuOpen) {
       s.railMenuOpen = false;
+      s.waterMenuOpen = false;
       s.powerMenuOpen = false;
       s.townMenuOpen = false;
       resetToolIfOutside(s, ROAD_TOOLS);
     } else if (ROAD_TOOLS.has(s.toolMode)) {
+      s.toolMode = 'inspect';
+      clearPendingAll(s);
+    }
+    render();
+  });
+
+  document.getElementById('btn-water-menu')?.addEventListener('click', () => {
+    s.waterMenuOpen = !s.waterMenuOpen;
+    if (s.waterMenuOpen) {
+      s.railMenuOpen = false;
+      s.roadMenuOpen = false;
+      s.powerMenuOpen = false;
+      s.townMenuOpen = false;
+      resetToolIfOutside(s, WATER_TOOLS);
+    } else if (WATER_TOOLS.has(s.toolMode)) {
       s.toolMode = 'inspect';
       clearPendingAll(s);
     }
@@ -142,6 +163,7 @@ export function wireHudToolbarButtons(
     if (s.powerMenuOpen) {
       s.railMenuOpen = false;
       s.roadMenuOpen = false;
+      s.waterMenuOpen = false;
       s.townMenuOpen = false;
       resetToolIfOutside(s, POWER_TOOLS);
     } else if (POWER_TOOLS.has(s.toolMode)) {
@@ -156,6 +178,7 @@ export function wireHudToolbarButtons(
     if (s.townMenuOpen) {
       s.railMenuOpen = false;
       s.roadMenuOpen = false;
+      s.waterMenuOpen = false;
       s.powerMenuOpen = false;
       s.toolMode = 'town_build';
     } else if (s.toolMode === 'town_build') {
@@ -198,6 +221,12 @@ export function wireHudToolbarButtons(
     .getElementById('btn-crossing-light')
     ?.addEventListener('click', () => setTool('crossing_light'));
 
+  document.getElementById('btn-dock')?.addEventListener('click', () => setTool('dock'));
+  document
+    .getElementById('btn-ship-depot')
+    ?.addEventListener('click', () => setTool('ship_depot'));
+  document.getElementById('btn-buoy')?.addEventListener('click', () => setTool('buoy'));
+
   document
     .getElementById('btn-power-line')
     ?.addEventListener('click', () => setTool('power_line'));
@@ -221,7 +250,9 @@ export function wireHudToolbarButtons(
     if (
       s.toolMode === 'depot' ||
       s.toolMode === 'road_depot' ||
-      s.toolMode === 'road_stop'
+      s.toolMode === 'road_stop' ||
+      s.toolMode === 'dock' ||
+      s.toolMode === 'ship_depot'
     ) {
       s.depotDirIndex = (s.depotDirIndex + 1) % DEPOT_DIRS.length;
     } else if (s.toolMode === 'signal') {
@@ -250,6 +281,9 @@ export function wireHudToolbarButtons(
       s.toolMode === 'depot' ||
       s.toolMode === 'road_depot' ||
       s.toolMode === 'road_stop' ||
+      s.toolMode === 'dock' ||
+      s.toolMode === 'ship_depot' ||
+      s.toolMode === 'buoy' ||
       s.toolMode === 'signal' ||
       s.toolMode === 'tunnel' ||
       s.toolMode === 'road_tunnel' ||
