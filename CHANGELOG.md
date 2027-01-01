@@ -3,6 +3,15 @@
 Kaikki **Pocket Transport Tycoon (`PocketTTD`)** -pelin merkittävät muutokset kirjataan tähän tiedostoon.
 Versiointi noudattaa [Semantic Versioning](https://semver.org/) -mallia (`PÄÄ.OMINAISUUS.KORJAUS`).
 
+## [0.5.0] - 2027-01-01
+
+### Lisätty
+- **Aikakausittain paljastuvat luonnonvaraesiintymät (`discoveryYear`):** Osa kartan malmi- ja öljyesiintymistä pysyy maan alla piilossa ja paljastuu vasta historiallisen vuosiluvun koittaessa (esim. hopea 1942, öljy 1950, kulta 1960, litium 1985) geologisen löytöilmoituksen kera.
+- **Esiintymien Inspect-näkymä:** Kartalla olevan esiintymämerkin napauttaminen avaa infoikkunan, joka näyttää esiintymän nimen, kartoitusvuoden, arvioidun varantokoon sekä tiedon hyödyntävästä tuotantolaitoksesta ja sen avautumisvuodesta.
+
+### Pilkottu pienempiin moduuleihin
+- `HudView.ts` (807 riviä) jaettu kolmeen selkeään moduuliin: `HudView.ts`, `HudBadgeBuilder.ts` ja `HudToolbarBuilder.ts`.
+
 ## [0.4.1] - 2027-01-01
 
 ### Korjattu ja tasapainotettu
