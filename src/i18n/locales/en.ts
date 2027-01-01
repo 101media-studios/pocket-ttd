@@ -32,6 +32,7 @@ export const en = {
     blockedTrack: 'Track, road or bridge in the way',
     blockedRail: 'Must cross straight flat track at 90°',
     blockedRoad: 'Cannot build rail along a road (cross perpendicularly)',
+    demolishArea: 'Area {w}×{h} ({count} items)',
   },
   tools: {
     inspect: 'Inspect',
