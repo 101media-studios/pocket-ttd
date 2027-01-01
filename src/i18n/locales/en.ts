@@ -72,7 +72,10 @@ export const en = {
     buy: 'Buy',
     launch: 'Launch',
     recall: 'Recall',
-    sell: 'Sell'
+    sell: 'Sell',
+    tabAll: 'All',
+    tabBuses: 'Buses',
+    tabTrucks: 'Trucks',
   },
   tunnels: {
     needSlope: 'Tap a straight hillside slope to bore a tunnel',
