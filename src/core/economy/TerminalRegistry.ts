@@ -7,16 +7,19 @@ export type TransportMode = 'rail' | 'road' | 'water' | 'air';
 
 export type TerminalCargoProfile = 'all' | 'pax_mail' | 'freight';
 
-/** Dedicated positive ID namespace for water docks so they never collide with rail stations */
+/** Dedicated positive ID namespaces for water docks & waypoint buoys */
 export const WATER_DOCK_REF_OFFSET = 1_000_000;
+export const WATER_BUOY_REF_OFFSET = 2_000_000;
+
+export function isWaterDockRef(refId: number): boolean {
+  return refId > WATER_DOCK_REF_OFFSET && refId < WATER_BUOY_REF_OFFSET;
+}
+
+export function isWaterBuoyRef(refId: number): boolean {
+  return refId > WATER_BUOY_REF_OFFSET;
+}
 
 export interface TerminalFacility {
-  /**
-   * Globally unique terminal reference ID across all modes:
-   *  - rail stations: +station.id               (1 .. 999_999)
-   *  - road stops:    -stop.id                  (-1 .. -999_999)
-   *  - water docks:   WATER_DOCK_REF_OFFSET + dock.id
-   */
   refId: number;
   mode: TransportMode;
   cargoProfile: TerminalCargoProfile;
@@ -42,7 +45,6 @@ export function terminalSupportsCargo(
   return true;
 }
 
-/** Built-in adapter for Rail Stations (`StationGrid`). */
 export function createRailTerminalProvider(stationGrid: StationGrid): TerminalProvider {
   return {
     mode: 'rail',
@@ -61,7 +63,6 @@ export function createRailTerminalProvider(stationGrid: StationGrid): TerminalPr
   };
 }
 
-/** Built-in adapter for Road Bus Stops & Freight Bays (`RoadStopGrid`). */
 export function createRoadTerminalProvider(roadStopGrid: RoadStopGrid): TerminalProvider {
   return {
     mode: 'road',
@@ -80,7 +81,6 @@ export function createRoadTerminalProvider(roadStopGrid: RoadStopGrid): Terminal
   };
 }
 
-/** Built-in adapter for Water Docks (`WaterStructureGrid`). */
 export function createWaterTerminalProvider(
   waterGrid: WaterStructureGrid
 ): TerminalProvider {
