@@ -7,6 +7,8 @@ import type {
 } from '../core/economy/ResourceDepositSystem';
 import type { StationCargoSystem } from '../core/economy/StationCargoSystem';
 import type { Town, TownStructurePlan, TownSystem } from '../core/economy/TownSystem';
+import type { PowerGrid, Substation } from '../core/power/PowerGrid';
+import type { PowerLinePlan } from '../core/power/PowerPlanner';
 import type { RailGrid } from '../core/rail/RailGrid';
 import type { RailPlan } from '../core/rail/RailPlanner';
 import type { Signal, SignalGrid, SignalPlan } from '../core/rail/SignalGrid';
@@ -39,6 +41,7 @@ import {
   renderIndustrySheetHtml,
   renderRoadStopSheetHtml,
   renderStationSheetHtml,
+  renderSubstationSheetHtml,
   renderTownSheetHtml
 } from './EntityInfoModal';
 import { renderFinanceSheetHtml } from './FinanceModal';
@@ -61,6 +64,8 @@ export type ToolMode =
   | 'road_stop'
   | 'road_tunnel'
   | 'crossing_light'
+  | 'power_line'
+  | 'substation'
   | 'town_build'
   | 'demolish'
   | 'raise'
@@ -80,6 +85,7 @@ export interface HudRenderContext {
   stationLength: number;
   railMenuOpen: boolean;
   roadMenuOpen: boolean;
+  powerMenuOpen?: boolean;
   townMenuOpen: boolean;
   activeTownStructId: string;
   selectedTile: { tx: number; ty: number } | null;
@@ -90,6 +96,7 @@ export interface HudRenderContext {
   railGrid: RailGrid;
   roadGrid: RoadGrid;
   roadStopGrid: RoadStopGrid;
+  powerGrid?: PowerGrid;
   tunnelGrid: TunnelGrid;
   stationGrid: StationGrid;
   signalGrid: SignalGrid;
@@ -118,6 +125,7 @@ export interface HudRenderContext {
   selectedRoadStop: RoadStop | null;
   selectedTown: Town | null;
   selectedDeposit?: ResourceDeposit | null;
+  selectedSubstation?: Substation | null;
 
   crashToastText: string | null;
   revenueToastText: string | null;
@@ -130,11 +138,14 @@ export interface HudRenderContext {
   pendingRailPlan: RailPlan | null;
   roadStartTile: { tx: number; ty: number } | null;
   pendingRoadPlan: RoadPlan | null;
+  powerStartTile?: { tx: number; ty: number } | null;
+  pendingPowerPlan?: PowerLinePlan | null;
   pendingBuildTile: { tx: number; ty: number } | null;
   pendingStationPlan: StationPlan | null;
   pendingDepotValid: boolean;
   pendingRoadDepotValid: boolean;
   pendingRoadStopValid: boolean;
+  pendingSubstationValid?: boolean;
   pendingSignalPlan: SignalPlan | null;
   pendingTunnelPlan: TunnelPlan | null;
   pendingCrossingLight: {
@@ -151,17 +162,43 @@ export interface HudRenderContext {
   pendingRoadStopDemolish: RoadStop | null;
   pendingCrossingLightDemolish: { tx: number; ty: number } | null;
   pendingRoadDemolish: { tx: number; ty: number } | null;
+  pendingSubstationDemolish?: Substation | null;
+  pendingPowerLineDemolish?: { tx: number; ty: number } | null;
 }
 
 export function buildHudHtml(rawCtx: HudRenderContext): string {
   const session = getActiveGameSession();
   const c: HudRenderContext = {
     ...rawCtx,
+    powerMenuOpen: rawCtx.powerMenuOpen ?? session?.powerMenuOpen ?? false,
+    powerGrid: rawCtx.powerGrid ?? session?.powerGrid,
     depositSystem: rawCtx.depositSystem ?? session?.depositSystem,
     selectedDeposit:
       rawCtx.selectedDeposit !== undefined
         ? rawCtx.selectedDeposit
-        : (session?.selectedDeposit ?? null)
+        : (session?.selectedDeposit ?? null),
+    selectedSubstation:
+      rawCtx.selectedSubstation !== undefined
+        ? rawCtx.selectedSubstation
+        : (session?.selectedSubstation ?? null),
+    powerStartTile:
+      rawCtx.powerStartTile !== undefined
+        ? rawCtx.powerStartTile
+        : (session?.powerStartTile ?? null),
+    pendingPowerPlan:
+      rawCtx.pendingPowerPlan !== undefined
+        ? rawCtx.pendingPowerPlan
+        : (session?.pendingPowerPlan ?? null),
+    pendingSubstationValid:
+      rawCtx.pendingSubstationValid ?? session?.pendingSubstationValid ?? false,
+    pendingSubstationDemolish:
+      rawCtx.pendingSubstationDemolish !== undefined
+        ? rawCtx.pendingSubstationDemolish
+        : (session?.pendingSubstationDemolish ?? null),
+    pendingPowerLineDemolish:
+      rawCtx.pendingPowerLineDemolish !== undefined
+        ? rawCtx.pendingPowerLineDemolish
+        : (session?.pendingPowerLineDemolish ?? null)
   };
 
   const locale = getLocale();
@@ -272,7 +309,9 @@ export function buildHudHtml(rawCtx: HudRenderContext): string {
               )
             : c.toolMode === 'inspect' && c.selectedDeposit
               ? renderDepositSheetHtml(c.selectedDeposit, c.currentYear)
-              : '';
+              : c.toolMode === 'inspect' && c.selectedSubstation && c.powerGrid
+                ? renderSubstationSheetHtml(c.selectedSubstation, c.powerGrid)
+                : '';
 
   return `
     <div class="hud-top">
