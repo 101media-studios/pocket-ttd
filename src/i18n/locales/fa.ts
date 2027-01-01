@@ -34,6 +34,7 @@ export const fa: TranslationDict = {
     blockedTrack: 'ریل، جاده یا پل سر راه است',
     blockedRail: 'عبور از ریل فقط با زاویه ۹۰ درجه مجاز است',
     blockedRoad: 'ساخت ریل در امتداد جاده ممکن نیست (به‌صورت عمود عبور دهید)',
+    demolishArea: 'منطقه {w}×{h} ({count} مورد)',
   },
   tools: {
     inspect: 'بررسی',
