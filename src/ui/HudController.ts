@@ -4,7 +4,9 @@ import {
   SPEEDS,
   type GameSession
 } from '../app/GameSession';
+import { WATER_DOCK_REF_OFFSET } from '../core/economy/TerminalRegistry';
 import type { RoadVehicle } from '../core/vehicles/RoadVehicleSystem';
+import { getShipCargoTotal, type Ship } from '../core/vehicles/ShipSystem';
 import type { Train } from '../core/vehicles/TrainSystem';
 import { formatRoadVehicleLiveStatus } from './FleetModal';
 import { wireHudToolbarButtons } from './HudToolbarWiring';
@@ -16,8 +18,11 @@ import {
   wireNotificationModal,
   wireRoadDepotModal,
   wireRoadVehicleModal,
+  wireShipDepotModal,
+  wireShipModal,
   wireTrainModal
 } from './ModalWiring';
+import { formatShipLiveStatus } from './ShipModal';
 import {
   formatTrainLiveStatus,
   formatTrainLiveUpkeep,
@@ -34,6 +39,32 @@ export class HudController {
     this.uiRoot = uiRoot;
   }
 
+  private resetEntityAndVehicleModals(): void {
+    const s = this.s;
+    s.selectedDepot = null;
+    s.selectedDepotTrainId = null;
+    s.selectedRoadDepot = null;
+    s.selectedShipDepot = null;
+    s.selectedIndustry = null;
+    s.selectedStation = null;
+    s.selectedRoadStop = null;
+    s.selectedDock = null;
+    s.selectedTown = null;
+    s.selectedDeposit = null;
+    s.selectedSubstation = null;
+    s.financeModalOpen = false;
+    s.notificationsModalOpen = false;
+    s.fleetModalOpen = false;
+    s.trainModalOpen = false;
+    s.orderPickMode = false;
+    s.trainNotice = null;
+    s.roadVehicleModalOpen = false;
+    s.roadOrderPickMode = false;
+    s.shipModalOpen = false;
+    s.shipOrderPickMode = false;
+    s.lastStationWaiting = -1;
+  }
+
   public readonly openFleetModal = (): void => {
     clearPendingAll(this.s);
     this.s.fleetModalOpen = true;
@@ -42,24 +73,8 @@ export class HudController {
 
   public readonly openTrainModal = (trainId?: number): void => {
     const s = this.s;
-    s.selectedDepot = null;
-    s.selectedDepotTrainId = null;
-    s.selectedRoadDepot = null;
-    s.selectedIndustry = null;
-    s.selectedStation = null;
-    s.selectedRoadStop = null;
-    s.selectedTown = null;
-    s.selectedDeposit = null;
-    s.selectedSubstation = null;
-    s.financeModalOpen = false;
-    s.notificationsModalOpen = false;
-    s.fleetModalOpen = false;
-    s.roadVehicleModalOpen = false;
-    s.roadOrderPickMode = false;
-    s.lastStationWaiting = -1;
+    this.resetEntityAndVehicleModals();
     s.trainModalOpen = true;
-    s.orderPickMode = false;
-    s.trainNotice = null;
 
     const all = s.trainSystem.getAllTrains();
     if (trainId !== undefined && s.trainSystem.getTrainById(trainId)) {
@@ -72,23 +87,8 @@ export class HudController {
 
   public readonly openRoadVehicleModal = (vehicleId?: number): void => {
     const s = this.s;
-    s.selectedDepot = null;
-    s.selectedDepotTrainId = null;
-    s.selectedRoadDepot = null;
-    s.selectedIndustry = null;
-    s.selectedStation = null;
-    s.selectedRoadStop = null;
-    s.selectedTown = null;
-    s.selectedDeposit = null;
-    s.selectedSubstation = null;
-    s.financeModalOpen = false;
-    s.notificationsModalOpen = false;
-    s.fleetModalOpen = false;
-    s.trainModalOpen = false;
-    s.orderPickMode = false;
-    s.lastStationWaiting = -1;
+    this.resetEntityAndVehicleModals();
     s.roadVehicleModalOpen = true;
-    s.roadOrderPickMode = false;
 
     const all = s.roadVehicleSystem.getAllVehicles();
     if (vehicleId !== undefined && s.roadVehicleSystem.getVehicleById(vehicleId)) {
@@ -98,6 +98,20 @@ export class HudController {
       !s.roadVehicleSystem.getVehicleById(s.selectedRoadVehicleId)
     ) {
       s.selectedRoadVehicleId = all[0]?.id ?? null;
+    }
+    this.render();
+  };
+
+  public readonly openShipModal = (shipId?: number): void => {
+    const s = this.s;
+    this.resetEntityAndVehicleModals();
+    s.shipModalOpen = true;
+
+    const all = s.shipSystem.getAllShips();
+    if (shipId !== undefined && s.shipSystem.getShipById(shipId)) {
+      s.selectedShipId = shipId;
+    } else if (s.selectedShipId === null || !s.shipSystem.getShipById(s.selectedShipId)) {
+      s.selectedShipId = all[0]?.id ?? null;
     }
     this.render();
   };
@@ -144,8 +158,10 @@ export class HudController {
     const s = this.s;
     const allTrains = s.trainSystem.getAllTrains();
     const allRoadVehicles = s.roadVehicleSystem.getAllVehicles();
+    const allShips = s.shipSystem.getAllShips();
     s.lastObservedTrainCount = allTrains.length;
     s.lastObservedRoadCount = allRoadVehicles.length;
+    s.lastObservedShipCount = allShips.length;
 
     if (s.selectedTrainId !== null && !s.trainSystem.getTrainById(s.selectedTrainId)) {
       s.selectedTrainId = allTrains[0]?.id ?? null;
@@ -158,6 +174,11 @@ export class HudController {
     ) {
       s.selectedRoadVehicleId = allRoadVehicles[0]?.id ?? null;
       if (s.selectedRoadVehicleId === null) s.roadOrderPickMode = false;
+    }
+
+    if (s.selectedShipId !== null && !s.shipSystem.getShipById(s.selectedShipId)) {
+      s.selectedShipId = allShips[0]?.id ?? null;
+      if (s.selectedShipId === null) s.shipOrderPickMode = false;
     }
 
     this.uiRoot.innerHTML = buildHudHtml({
@@ -195,11 +216,14 @@ export class HudController {
       stationCargo: s.stationCargo,
       trainSystem: s.trainSystem,
       roadVehicleSystem: s.roadVehicleSystem,
+      shipSystem: s.shipSystem,
       selectedDepot: s.selectedDepot,
       selectedDepotTrainId: s.selectedDepotTrainId,
       depotTab: s.depotTab,
       selectedRoadDepot: s.selectedRoadDepot,
       roadDepotTab: s.roadDepotTab,
+      selectedShipDepot: s.selectedShipDepot,
+      shipDepotTab: s.shipDepotTab,
       fleetModalOpen: s.fleetModalOpen,
       fleetTab: s.fleetTab,
       trainModalOpen: s.trainModalOpen,
@@ -209,11 +233,15 @@ export class HudController {
       roadVehicleModalOpen: s.roadVehicleModalOpen,
       selectedRoadVehicleId: s.selectedRoadVehicleId,
       roadOrderPickMode: s.roadOrderPickMode,
+      shipModalOpen: s.shipModalOpen,
+      selectedShipId: s.selectedShipId,
+      shipOrderPickMode: s.shipOrderPickMode,
       financeModalOpen: s.financeModalOpen,
       notificationsModalOpen: s.notificationsModalOpen,
       selectedIndustry: s.selectedIndustry,
       selectedStation: s.selectedStation,
       selectedRoadStop: s.selectedRoadStop,
+      selectedDock: s.selectedDock,
       selectedTown: s.selectedTown,
       selectedDeposit: s.selectedDeposit,
       selectedSubstation: s.selectedSubstation,
@@ -263,6 +291,7 @@ export class HudController {
     dt: number,
     currentTrains: readonly Train[],
     currentRoadVehicles: readonly RoadVehicle[],
+    currentShips: readonly Ship[],
     signalAspectsChanged: boolean
   ): void {
     const s = this.s;
@@ -276,10 +305,15 @@ export class HudController {
       this.render();
     }
 
-    if ((s.selectedStation || s.selectedRoadStop) && s.toolMode === 'inspect') {
+    if (
+      (s.selectedStation || s.selectedRoadStop || s.selectedDock) &&
+      s.toolMode === 'inspect'
+    ) {
       const refId = s.selectedStation
         ? s.selectedStation.id
-        : -(s.selectedRoadStop?.id ?? 0);
+        : s.selectedRoadStop
+          ? -s.selectedRoadStop.id
+          : WATER_DOCK_REF_OFFSET + (s.selectedDock?.id ?? 0);
       const pool = s.stationCargo.getPool(refId);
       const waitingTotal = Object.values(pool.waiting).reduce(
         (sum, v) => sum + (v ?? 0),
@@ -306,6 +340,48 @@ export class HudController {
             `[data-fleet-road-status="${v.id}"]`
           );
           if (el) el.textContent = formatRoadVehicleLiveStatus(v);
+        }
+        for (const sh of currentShips) {
+          const el = this.uiRoot.querySelector<HTMLElement>(
+            `[data-fleet-ship-status="${sh.id}"]`
+          );
+          if (el) {
+            el.textContent = formatShipLiveStatus(
+              sh,
+              s.waterGrid.getAllDocks(),
+              s.waterGrid.getAllBuoys()
+            );
+          }
+        }
+      }
+    } else if (s.shipModalOpen && s.selectedShipId !== null) {
+      const sh = s.shipSystem.getShipById(s.selectedShipId);
+      if (sh) {
+        const cargoTotal = getShipCargoTotal(sh);
+        if (
+          sh.currentOrderIndex !== s.lastObservedOrderIdx ||
+          sh.inDepot !== s.lastObservedInDepot ||
+          cargoTotal !== s.lastObservedCargoTotal ||
+          sh.overloaded !== s.lastObservedStalled
+        ) {
+          s.lastObservedOrderIdx = sh.currentOrderIndex;
+          s.lastObservedInDepot = sh.inDepot;
+          s.lastObservedCargoTotal = cargoTotal;
+          s.lastObservedStalled = sh.overloaded;
+          this.render();
+        } else {
+          this.uiStatusTimer += dt;
+          if (this.uiStatusTimer >= 0.25) {
+            this.uiStatusTimer = 0;
+            const statusEl = document.getElementById('ship-live-status');
+            if (statusEl) {
+              statusEl.textContent = formatShipLiveStatus(
+                sh,
+                s.waterGrid.getAllDocks(),
+                s.waterGrid.getAllBuoys()
+              );
+            }
+          }
         }
       }
     } else if (s.roadVehicleModalOpen && s.selectedRoadVehicleId !== null) {
@@ -417,6 +493,22 @@ export class HudController {
       renderHud: this.render
     });
 
+    wireShipDepotModal({
+      uiRoot: this.uiRoot,
+      depot: s.selectedShipDepot,
+      finance: s.finance,
+      shipSystem: s.shipSystem,
+      terrainGrid: s.terrainGrid,
+      setShipDepotTab: (tab) => {
+        s.shipDepotTab = tab;
+      },
+      closeShipDepot: () => {
+        s.selectedShipDepot = null;
+      },
+      openShipModal: this.openShipModal,
+      renderHud: this.render
+    });
+
     wireNotificationModal(
       s.notificationsModalOpen,
       s.notifications,
@@ -437,8 +529,36 @@ export class HudController {
       },
       this.openTrainModal,
       this.openRoadVehicleModal,
+      this.openShipModal,
       this.render
     );
+
+    wireShipModal({
+      uiRoot: this.uiRoot,
+      isOpen: s.shipModalOpen,
+      selectedShipId: s.selectedShipId,
+      shipSystem: s.shipSystem,
+      waterGrid: s.waterGrid,
+      backToFleet: () => {
+        s.shipModalOpen = false;
+        s.shipOrderPickMode = false;
+        s.fleetModalOpen = true;
+        s.fleetTab = 'ship';
+      },
+      closeModal: () => {
+        s.shipModalOpen = false;
+        s.shipOrderPickMode = false;
+      },
+      openShipDepotFromShip: (dep) => {
+        s.shipModalOpen = false;
+        s.shipOrderPickMode = false;
+        s.selectedShipDepot = dep;
+      },
+      toggleOrderPickMode: () => {
+        s.shipOrderPickMode = !s.shipOrderPickMode;
+      },
+      renderHud: this.render
+    });
 
     wireRoadVehicleModal({
       uiRoot: this.uiRoot,
@@ -513,6 +633,7 @@ export class HudController {
         s.selectedIndustry = null;
         s.selectedStation = null;
         s.selectedRoadStop = null;
+        s.selectedDock = null;
         s.selectedTown = null;
         s.selectedDeposit = null;
         s.selectedSubstation = null;
