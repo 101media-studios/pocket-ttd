@@ -31,5 +31,5 @@ jobs:
           echo "$GDRIVE_SA_JSON" > sa.json
           rclone sync ./sync_staging :drive: \
             --drive-service-account-file=sa.json \
-            --drive-root-folder-id="$GDRIVE_FOLDER_ID"
+            --drive-team-drive="$GDRIVE_FOLDER_ID"
           rm -f sa.json
