@@ -2,15 +2,26 @@ import { getSellRefund, getVehicleCost, getVehicleRunningCost } from '../economy
 import { RAIL_LOCOMOTIVES } from './railLocomotives';
 import { RAIL_WAGONS } from './railWagons';
 import { ROAD_VEHICLES } from './roadVehicles';
+import { getAvailableShips, getShipSpec, SHIPS, type ShipCategory, type ShipSpec } from './ships';
 import type { TransportDomain, VehicleDef } from './types';
 
 export * from './types';
-export { getSellRefund, getVehicleCost, getVehicleRunningCost };
+export {
+  getAvailableShips,
+  getSellRefund,
+  getShipSpec,
+  getVehicleCost,
+  getVehicleRunningCost,
+  SHIPS,
+  type ShipCategory,
+  type ShipSpec
+};
 
 const ALL_VEHICLES: readonly VehicleDef[] = [
   ...RAIL_LOCOMOTIVES,
   ...RAIL_WAGONS,
-  ...ROAD_VEHICLES
+  ...ROAD_VEHICLES,
+  ...SHIPS
 ];
 
 const VEHICLE_BY_ID = new Map<string, VehicleDef>(ALL_VEHICLES.map((v) => [v.id, v]));
