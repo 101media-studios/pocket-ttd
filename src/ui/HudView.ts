@@ -1,5 +1,5 @@
-import { getActiveGameSession } from '../app/GameSession';
 import type { AreaDemolishPlan } from '../app/AreaDemolish';
+import { getActiveGameSession } from '../app/GameSession';
 import type { FinanceSystem, TransportCategory } from '../core/economy/FinanceSystem';
 import type { IndustryInstance } from '../core/economy/IndustrySystem';
 import type {
@@ -193,14 +193,14 @@ export function buildHudHtml(rawCtx: HudRenderContext): string {
         : (session?.pendingPowerPlan ?? null),
     pendingSubstationValid:
       rawCtx.pendingSubstationValid ?? session?.pendingSubstationValid ?? false,
-    pendingSubstationDemolish:
-      rawCtx.pendingSubstationDemolish !== undefined
-        ? rawCtx.pendingSubstationDemolish
-        : (session?.pendingSubstationDemolish ?? null),
     pendingAreaDemolish:
       rawCtx.pendingAreaDemolish !== undefined
         ? rawCtx.pendingAreaDemolish
         : (session?.pendingAreaDemolish ?? null),
+    pendingSubstationDemolish:
+      rawCtx.pendingSubstationDemolish !== undefined
+        ? rawCtx.pendingSubstationDemolish
+        : (session?.pendingSubstationDemolish ?? null),
     pendingPowerLineDemolish:
       rawCtx.pendingPowerLineDemolish !== undefined
         ? rawCtx.pendingPowerLineDemolish
@@ -291,33 +291,40 @@ export function buildHudHtml(rawCtx: HudRenderContext): string {
       ? renderFinanceSheetHtml(c.finance)
       : '';
 
-  const entitySheetHtml =
-    c.toolMode === 'inspect' && c.selectedIndustry
-      ? renderIndustrySheetHtml(c.selectedIndustry)
-      : c.toolMode === 'inspect' && c.selectedStation
-        ? renderStationSheetHtml(
-            c.selectedStation,
-            c.stationCargo.getPool(c.selectedStation.id),
-            c.stationCargo.isMultimodal(c.selectedStation.id)
-          )
-        : c.toolMode === 'inspect' && c.selectedRoadStop
-          ? renderRoadStopSheetHtml(
-              c.selectedRoadStop,
-              c.stationCargo.getPool(-c.selectedRoadStop.id),
-              c.stationCargo.isMultimodal(-c.selectedRoadStop.id)
-            )
-          : c.toolMode === 'inspect' && c.selectedTown
-            ? renderTownSheetHtml(
-                c.selectedTown,
-                c.townSystem.getStructuresForTown(c.selectedTown.id),
-                c.currentYear,
-                null
-              )
-            : c.toolMode === 'inspect' && c.selectedDeposit
-              ? renderDepositSheetHtml(c.selectedDeposit, c.currentYear)
-              : c.toolMode === 'inspect' && c.selectedSubstation && c.powerGrid
-                ? renderSubstationSheetHtml(c.selectedSubstation, c.powerGrid)
-                : '';
+  let entitySheetHtml = '';
+  if (c.toolMode === 'inspect') {
+    if (c.selectedIndustry) {
+      const ownerTownName =
+        c.selectedIndustry.ownerTownId !== null
+          ? c.townSystem.getTownById(c.selectedIndustry.ownerTownId)?.name
+          : undefined;
+      entitySheetHtml = renderIndustrySheetHtml(c.selectedIndustry, ownerTownName);
+    } else if (c.selectedStation) {
+      entitySheetHtml = renderStationSheetHtml(
+        c.selectedStation,
+        c.stationCargo.getPool(c.selectedStation.id),
+        c.stationCargo.isMultimodal(c.selectedStation.id)
+      );
+    } else if (c.selectedRoadStop) {
+      entitySheetHtml = renderRoadStopSheetHtml(
+        c.selectedRoadStop,
+        c.stationCargo.getPool(-c.selectedRoadStop.id),
+        c.stationCargo.isMultimodal(-c.selectedRoadStop.id)
+      );
+    } else if (c.selectedTown) {
+      entitySheetHtml = renderTownSheetHtml(
+        c.selectedTown,
+        c.townSystem.getStructuresForTown(c.selectedTown.id),
+        c.currentYear,
+        null,
+        session?.townTreasury.getTownFiscalSummary(c.selectedTown.id)
+      );
+    } else if (c.selectedDeposit) {
+      entitySheetHtml = renderDepositSheetHtml(c.selectedDeposit, c.currentYear);
+    } else if (c.selectedSubstation && c.powerGrid) {
+      entitySheetHtml = renderSubstationSheetHtml(c.selectedSubstation, c.powerGrid);
+    }
+  }
 
   return `
     <div class="hud-top">
