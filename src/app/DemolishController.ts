@@ -1,0 +1,176 @@
+import { ECONOMY } from '../data/economy';
+import { applyDemolishPlan } from '../core/world/DemolishSystem';
+import type { GameSession } from './GameSession';
+
+export function commitDemolish(s: GameSession, renderHud: () => void): void {
+  if (s.pendingTunnelDemolish) {
+    if (
+      s.pendingTunnelDemolish.mode === 'rail' &&
+      s.trainSystem.isTunnelOccupied(s.pendingTunnelDemolish.id, s.tunnelGrid)
+    ) {
+      renderHud();
+      return;
+    }
+    const len = s.tunnelGrid.getSpanLength(s.pendingTunnelDemolish);
+    const cost = len * ECONOMY.demolish.tunnelTile;
+    if (!s.finance.recordConstruction(cost)) return;
+    s.tunnelGrid.removeTunnel(s.pendingTunnelDemolish.id);
+    s.pendingTunnelDemolish = null;
+    s.tunnelMesh.rebuild(s.tunnelGrid);
+    s.refreshSignals();
+    s.terrainMesh.clearTileHighlight();
+    renderHud();
+    return;
+  }
+
+  if (s.pendingSignalDemolish) {
+    if (!s.finance.recordConstruction(ECONOMY.demolish.signal)) return;
+    s.signalGrid.removeSignalAt(
+      s.pendingSignalDemolish.tx,
+      s.pendingSignalDemolish.ty
+    );
+    s.pendingSignalDemolish = null;
+    s.refreshSignals();
+    s.terrainMesh.clearTileHighlight();
+    renderHud();
+    return;
+  }
+
+  if (s.pendingSubstationDemolish) {
+    if (!s.finance.recordConstruction(ECONOMY.demolish.substation)) return;
+    const removedId = s.pendingSubstationDemolish.id;
+    s.powerGrid.removePowerAt(
+      s.pendingSubstationDemolish.tx,
+      s.pendingSubstationDemolish.ty
+    );
+    if (s.selectedSubstation?.id === removedId) {
+      s.selectedSubstation = null;
+    }
+    s.pendingSubstationDemolish = null;
+    s.refreshPowerPreviewState();
+    s.terrainMesh.clearTileHighlight();
+    renderHud();
+    return;
+  }
+
+  if (s.pendingPowerLineDemolish) {
+    if (!s.finance.recordConstruction(ECONOMY.demolish.powerLineTile)) return;
+    s.powerGrid.removePowerAt(
+      s.pendingPowerLineDemolish.tx,
+      s.pendingPowerLineDemolish.ty
+    );
+    s.pendingPowerLineDemolish = null;
+    s.refreshPowerPreviewState();
+    s.terrainMesh.clearTileHighlight();
+    renderHud();
+    return;
+  }
+
+  if (s.pendingRoadStopDemolish) {
+    if (!s.finance.recordConstruction(ECONOMY.demolish.station)) return;
+    const removed = s.roadStopGrid.removeStopAt(
+      s.pendingRoadStopDemolish.tx,
+      s.pendingRoadStopDemolish.ty,
+      s.roadGrid
+    );
+    if (removed) {
+      s.roadVehicleSystem.onStopRemoved(-removed.id);
+      s.stationCargo.removeStation(-removed.id);
+      if (s.selectedRoadStop?.id === removed.id) {
+        s.selectedRoadStop = null;
+        s.lastStationWaiting = -1;
+      }
+      s.refreshNamesAndCatchments();
+    }
+    s.pendingRoadStopDemolish = null;
+    s.roadStopMesh.rebuild(s.roadStopGrid);
+    s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
+    s.terrainMesh.clearTileHighlight();
+    renderHud();
+    return;
+  }
+
+  if (s.pendingRoadDepotDemolish) {
+    if (!s.finance.recordConstruction(ECONOMY.demolish.depot)) return;
+    s.roadDepotGrid.removeDepotAt(
+      s.pendingRoadDepotDemolish.tx,
+      s.pendingRoadDepotDemolish.ty,
+      s.roadGrid
+    );
+    s.pendingRoadDepotDemolish = null;
+    s.roadVehicleMesh.rebuildDepots(s.roadDepotGrid);
+    s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
+    s.terrainMesh.clearTileHighlight();
+    renderHud();
+    return;
+  }
+
+  if (s.pendingCrossingLightDemolish) {
+    if (!s.finance.recordConstruction(ECONOMY.demolish.crossingLight)) return;
+    s.roadGrid.removeCrossingLight(
+      s.pendingCrossingLightDemolish.tx,
+      s.pendingCrossingLightDemolish.ty
+    );
+    s.pendingCrossingLightDemolish = null;
+    s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
+    s.terrainMesh.clearTileHighlight();
+    renderHud();
+    return;
+  }
+
+  if (s.pendingRoadDemolish) {
+    if (!s.finance.recordConstruction(ECONOMY.demolish.roadTile)) return;
+    s.roadGrid.removeRoad(s.pendingRoadDemolish.tx, s.pendingRoadDemolish.ty);
+    s.pendingRoadDemolish = null;
+    s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
+    s.refreshPowerPreviewState();
+    s.terrainMesh.clearTileHighlight();
+    renderHud();
+    return;
+  }
+
+  if (!s.pendingDemolish || !s.pendingDemolish.valid) return;
+  if (!s.finance.recordConstruction(s.pendingDemolish.totalCost)) return;
+
+  const removedStationId = s.pendingDemolish.removeStationId;
+  const removedTownBuilding =
+    s.pendingDemolish.removeHouseId !== null ||
+    s.pendingDemolish.removeTownStructId !== null;
+
+  applyDemolishPlan(s.pendingDemolish, {
+    terrain: s.terrainGrid,
+    trees: s.treeSystem,
+    railGrid: s.railGrid,
+    bridgeGrid: s.bridgeGrid,
+    stationGrid: s.stationGrid,
+    industrySystem: s.industrySystem,
+    townSystem: s.townSystem
+  });
+
+  if (removedStationId !== null) {
+    s.trainSystem.onStationRemoved(removedStationId);
+    s.roadVehicleSystem.onStopRemoved(removedStationId);
+    s.stationCargo.removeStation(removedStationId);
+    if (s.selectedStation?.id === removedStationId) {
+      s.selectedStation = null;
+      s.lastStationWaiting = -1;
+    }
+    s.refreshNamesAndCatchments();
+  }
+  if (removedTownBuilding) {
+    s.refreshNamesAndCatchments();
+    s.townMesh.rebuild(s.townSystem);
+    s.refreshPowerPreviewState();
+  }
+
+  s.roadGrid.pruneInvalidCrossingLights(s.railGrid);
+  s.treeMesh.rebuild(s.terrainGrid, s.treeSystem);
+  s.railMesh.rebuild(s.terrainGrid, s.railGrid, s.bridgeGrid);
+  s.roadMesh.rebuild(s.terrainGrid, s.roadGrid, s.bridgeGrid);
+  s.stationMesh.rebuild(s.stationGrid);
+  s.refreshSignals();
+
+  s.pendingDemolish = null;
+  s.terrainMesh.clearTileHighlight();
+  renderHud();
+}
