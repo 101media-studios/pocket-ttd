@@ -212,9 +212,8 @@ function renderOrderPickBarHtml(label: string, orderCount: number): string {
     <div class="order-pick-bar">
       <div class="order-pick-info">
         <strong>🎯 ${label} (${orderCount})</strong>
-        <span>${t('trains.tapStationToAdd')}</span>
       </div>
-      <button id="btn-pick-orders-done" class="hud-btn build">${t('trains.done')}</button>
+      <button id="btn-pick-orders-done" class="hud-btn build">✓ OK</button>
     </div>
   `;
 }
