@@ -198,10 +198,19 @@ export function renderShipSheetHtml(state: ShipModalState): string {
           </div>
         </div>
         <div class="depot-train-actions">
-          <button class="hud-btn order-mini-btn" data-ship-toggle-stop="${s.id}">${s.stopped ? '▶ ' + t('orders.run') : '⏸ ' + t('orders.stop')}</button>
-          <button class="hud-btn order-mini-btn" data-ship-skip="${s.id}">⏭</button>
-          <button class="hud-btn order-mini-btn" data-ship-depot="${s.id}">🏭 ${t('orders.goToDepot')}</button>
-          <button class="hud-btn order-mini-btn" data-open-ship-depot="${s.homeDepotId}">🏠 ${t('orders.openDepot')}</button>
+          ${
+            s.inDepot
+              ? `
+                <button class="hud-btn build order-mini-btn" data-ship-launch="${s.id}">▶ ${t('orders.run')}</button>
+                <button class="hud-btn order-mini-btn" data-open-ship-depot="${s.homeDepotId}">🏠 ${t('orders.openDepot')}</button>
+              `
+              : `
+                <button class="hud-btn order-mini-btn" data-ship-toggle-stop="${s.id}">${s.stopped ? '▶ ' + t('orders.run') : '⏸ ' + t('orders.stop')}</button>
+                <button class="hud-btn order-mini-btn" data-ship-skip="${s.id}">⏭</button>
+                <button class="hud-btn order-mini-btn" data-ship-depot="${s.id}">🏭 ${t('orders.goToDepot')}</button>
+                <button class="hud-btn order-mini-btn" data-open-ship-depot="${s.homeDepotId}">🏠 ${t('orders.openDepot')}</button>
+              `
+          }
         </div>
         <div class="orders-header-row">
           <span class="depot-section-label">${t('orders.ordersTitle')}</span>

@@ -557,6 +557,7 @@ export class HudController {
       selectedShipId: s.selectedShipId,
       shipSystem: s.shipSystem,
       waterGrid: s.waterGrid,
+      terrainGrid: s.terrainGrid,
       backToFleet: () => {
         s.shipModalOpen = false;
         s.shipOrderPickMode = false;
@@ -584,6 +585,8 @@ export class HudController {
       selectedRoadVehicleId: s.selectedRoadVehicleId,
       roadVehicleSystem: s.roadVehicleSystem,
       roadDepotGrid: s.roadDepotGrid,
+      terrainGrid: s.terrainGrid,
+      bridgeGrid: s.bridgeGrid,
       backToFleet: () => {
         s.roadVehicleModalOpen = false;
         s.roadOrderPickMode = false;

@@ -128,10 +128,19 @@ export function renderRoadVehicleSheetHtml(state: RoadVehicleModalState): string
           </div>
         </div>
         <div class="train-actions-row">
-          <button class="hud-btn order-mini-btn" data-road-toggle-stop="${v.id}">${v.stopped ? '▶ ' + t('orders.run') : '⏸ ' + t('orders.stop')}</button>
-          <button class="hud-btn order-mini-btn" data-road-reverse="${v.id}">⇄ ${t('orders.reverse')}</button>
-          <button class="hud-btn order-mini-btn" data-road-depot="${v.id}">🏭 ${t('orders.goToDepot')}</button>
-          <button class="hud-btn order-mini-btn" data-open-road-depot="${v.homeDepotId}">🏠 ${t('orders.openDepot')}</button>
+          ${
+            v.inDepot
+              ? `
+                <button class="hud-btn build order-mini-btn" data-road-launch="${v.id}">▶ ${t('orders.run')}</button>
+                <button class="hud-btn order-mini-btn" data-open-road-depot="${v.homeDepotId}">🏠 ${t('orders.openDepot')}</button>
+              `
+              : `
+                <button class="hud-btn order-mini-btn" data-road-toggle-stop="${v.id}">${v.stopped ? '▶ ' + t('orders.run') : '⏸ ' + t('orders.stop')}</button>
+                <button class="hud-btn order-mini-btn" data-road-reverse="${v.id}">⇄ ${t('orders.reverse')}</button>
+                <button class="hud-btn order-mini-btn" data-road-depot="${v.id}">🏭 ${t('orders.goToDepot')}</button>
+                <button class="hud-btn order-mini-btn" data-open-road-depot="${v.homeDepotId}">🏠 ${t('orders.openDepot')}</button>
+              `
+          }
         </div>
         <div class="depot-section-label">${t('orders.ordersTitle')}</div>
         <div class="order-list">${ordersHtml}</div>

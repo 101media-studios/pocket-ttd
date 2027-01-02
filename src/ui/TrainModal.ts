@@ -140,7 +140,10 @@ export function renderTrainSheetHtml(state: TrainModalState): string {
   const controlButtons = train.crashed
     ? ''
     : train.inDepot
-      ? `<button class="hud-btn build" data-open-train-depot="${train.homeDepotId}">🏭 ${t('orders.openDepot')}</button>`
+      ? `
+        <button class="hud-btn build" data-train-launch="${train.id}">▶ ${t('orders.run')}</button>
+        <button class="hud-btn" data-open-train-depot="${train.homeDepotId}">🏠 ${t('orders.openDepot')}</button>
+      `
       : `
         <button class="hud-btn ${train.stopped ? 'build' : ''}" data-train-toggle-stop="${train.id}">
           ${train.stopped ? `▶ ${t('orders.run')}` : `⏸ ${t('orders.stop')}`}

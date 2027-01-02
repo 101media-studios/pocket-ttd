@@ -64,6 +64,7 @@ export interface ShipModalWiringDeps {
   selectedShipId: number | null;
   shipSystem: ShipSystem;
   waterGrid: WaterStructureGrid;
+  terrainGrid: TerrainGrid;
   backToFleet: () => void;
   closeModal: () => void;
   openShipDepotFromShip: (depot: ShipDepot) => void;
@@ -82,6 +83,17 @@ export function wireShipModal(d: ShipModalWiringDeps): void {
   document.getElementById('btn-close-ship')?.addEventListener('click', () => {
     d.closeModal();
     d.renderHud();
+  });
+
+  d.uiRoot.querySelectorAll<HTMLButtonElement>('[data-ship-launch]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = Number(btn.dataset.shipLaunch);
+      const sh = d.shipSystem.getShipById(id);
+      const dep = sh ? d.waterGrid.getShipDepotById(sh.homeDepotId) : undefined;
+      if (sh && dep && d.shipSystem.launchFromDepot(id, dep, d.terrainGrid)) {
+        d.renderHud();
+      }
+    });
   });
 
   d.uiRoot.querySelectorAll<HTMLButtonElement>('[data-open-ship-depot]').forEach((btn) => {
@@ -154,6 +166,8 @@ export interface RoadVehicleModalWiringDeps {
   selectedRoadVehicleId: number | null;
   roadVehicleSystem: RoadVehicleSystem;
   roadDepotGrid: RoadDepotGrid;
+  terrainGrid: TerrainGrid;
+  bridgeGrid: BridgeGrid;
   backToFleet: () => void;
   closeModal: () => void;
   openRoadDepotFromVehicle: (depot: RoadDepot) => void;
@@ -172,6 +186,21 @@ export function wireRoadVehicleModal(d: RoadVehicleModalWiringDeps): void {
   document.getElementById('btn-close-road-vehicle')?.addEventListener('click', () => {
     d.closeModal();
     d.renderHud();
+  });
+
+  d.uiRoot.querySelectorAll<HTMLButtonElement>('[data-road-launch]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = Number(btn.dataset.roadLaunch);
+      const v = d.roadVehicleSystem.getVehicleById(id);
+      const dep = v ? d.roadDepotGrid.getDepotById(v.homeDepotId) : undefined;
+      if (
+        v &&
+        dep &&
+        d.roadVehicleSystem.launchFromDepot(id, dep, d.terrainGrid, d.bridgeGrid)
+      ) {
+        d.renderHud();
+      }
+    });
   });
 
   d.uiRoot.querySelectorAll<HTMLButtonElement>('[data-open-road-depot]').forEach((btn) => {
@@ -274,6 +303,21 @@ export function wireTrainModal(d: TrainModalWiringDeps): void {
   document.getElementById('btn-close-train')?.addEventListener('click', () => {
     d.closeTrainModal();
     d.renderHud();
+  });
+
+  d.uiRoot.querySelectorAll<HTMLButtonElement>('[data-train-launch]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = Number(btn.dataset.trainLaunch);
+      const tr = d.trainSystem.getTrainById(id);
+      const dep = tr ? d.stationGrid.getDepotById(tr.homeDepotId) : undefined;
+      if (
+        tr &&
+        dep &&
+        d.trainSystem.launchFromDepot(id, dep, d.terrainGrid, d.bridgeGrid)
+      ) {
+        d.renderHud();
+      }
+    });
   });
 
   d.uiRoot.querySelectorAll<HTMLButtonElement>('[data-open-train-depot]').forEach((btn) => {
