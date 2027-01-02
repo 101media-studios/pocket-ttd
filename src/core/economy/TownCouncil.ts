@@ -46,7 +46,8 @@ export function getCouncilPatienceLimit(town: Town): number {
 }
 
 /**
- * Credits owner towns with production margin earned by their owned industries.
+ * Credits owner towns with production margin earned by active processing factories
+ * (industries that actually processed delivered inputs rather than passive primary stock).
  */
 export function creditProductionOwnerMargins(
   townSystem: TownSystem,
@@ -59,6 +60,9 @@ export function creditProductionOwnerMargins(
 
   for (const ind of industrySystem.getAllIndustries()) {
     if (ind.closed || ind.ownerTownId === null) continue;
+    const def = getIndustryDef(ind.defId);
+    if (!def || def.category !== 'processing') continue;
+
     const town = townSystem.getTownById(ind.ownerTownId);
     if (!town) continue;
 
@@ -115,7 +119,7 @@ export function evaluateIdleFactoryWithCouncil(
   const afterCash = Math.max(0, beforeCash - drain);
   store.set(town.id, afterCash);
   town.treasury = afterCash;
-  summary.monthlyIdleDrain += Math.min(beforeCash, drain);
+  summary.monthlyIdleDrain += drain;
 
   // Bankrupt / $0 cash crisis -> accelerate closure
   if (afterCash <= 0) {
@@ -128,7 +132,6 @@ export function evaluateIdleFactoryWithCouncil(
 
   const isPowerPlant = isPowerPlantIndustry(ind);
   if (isPowerPlant) {
-    // Power plants are always #1 priority: council keeps them alive as long as cash > $0
     summary.supportedIdleCount++;
     return {
       idleStep: lCfg.richSubsidyClosureMultiplier,
@@ -136,7 +139,6 @@ export function evaluateIdleFactoryWithCouncil(
     };
   }
 
-  // Wealthy town cross-subsidizes idle factories up to archetype patience cap
   if (afterCash >= tCfg.richCouncilThreshold) {
     const patienceCap = getCouncilPatienceLimit(town);
     ind.councilSupportMonths++;

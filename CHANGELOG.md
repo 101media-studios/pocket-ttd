@@ -3,6 +3,16 @@
 Kaikki **Pocket Transport Tycoon (`PocketTTD`)** -pelin merkittävät muutokset kirjataan tähän tiedostoon.
 Versiointi noudattaa [Semantic Versioning](https://semver.org/) -mallia (`PÄÄ.OMINAISUUS.KORJAUS`).
 
+## [0.7.1] - 2027-01-02
+
+### Korjattu ja parannettu
+- **Mobiilin yläpalkki ja vihreä toast (`style.css`, `HudView.ts`):** Tiivistetty yläpalkin kassa- ja päivämääräasettelu yhdelle riville kapeilla näytöillä ja siirretty `Cargo delivered` -ilmoitus yläpalkin alle niin, ettei se peitä painikkeita.
+- **Reittipisteiden poiminta kartalta mobiilissa (`HudView.ts`, `HudController.ts`):** Junien, autojen ja laivojen ajoneuvoikkuna kutistuu nyt matalaksi poimintapalkiksi `Pick on map` -tilan ajaksi, jolloin koko kartta on vapaana napauttelulle.
+- **Talousikkunan `Borrow` / `Repay` (`FinanceModal.ts`, `HudController.ts`):** Lainapainikkeet kiinnitetty ikkunan kiinteään alaosaan ja modaali-ikkunoiden vierityskohta säilytetään päivitysten yli.
+- **Kaupungin kassanäkymä (`EntityInfoModal.ts`):** Korvattu ylärajalta näyttänyt Treasury-palkki selkeällä kassan saldolla sekä seuraavaan investointiin puuttuvalla summalla.
+- **Kaupunkien vähimmäisetäisyys ja vihervyöhyke (`TownSystem.ts`):** Estetty kahden kaupungin syntyminen ja laajeneminen liian lähekkäin niin, etteivät kadut ja korttelit pääse sulautumaan toisiinsa.
+- **Kaupunkien kassalaskenta (`TownCouncil.ts`, `TownTreasurySystem.ts`):** Tuotantokate maksetaan vain aktiivisista jalostamoista, ja käyttämättömien tehtaiden ylläpitokulut syövät nyt myös kaupungin veropohjaa ilman ulkopuolista kuljetustuloa.
+
 ## [0.7.0] - 2027-01-02
 
 ### Lisätty

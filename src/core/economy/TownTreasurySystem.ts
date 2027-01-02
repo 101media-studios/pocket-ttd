@@ -79,9 +79,6 @@ export class TownTreasurySystem {
     }
   }
 
-  /**
-   * Assigns every unowned industry to its nearest town so owner margins & idle drain work from day 1.
-   */
   public assignInitialOwners(
     townSystem: TownSystem,
     industrySystem: IndustrySystem
@@ -145,10 +142,6 @@ export class TownTreasurySystem {
     this.donateToTown(nearest, bonus);
   }
 
-  /**
-   * Prepares monthly fiscal tracking and returns the hidden Town Council advisor callback
-   * for `IndustrySystem.tickMonthly(...)`.
-   */
   public beginMonthlyCouncilCycle(
     townSystem: TownSystem,
     councilEventsOut: CouncilEvent[]
@@ -187,7 +180,6 @@ export class TownTreasurySystem {
     const events: TownInvestmentEvent[] = [];
     let step = 1;
 
-    // 1. Credit owner towns with margins from actual industry production
     creditProductionOwnerMargins(
       townSystem,
       industrySystem,
@@ -203,14 +195,23 @@ export class TownTreasurySystem {
     );
 
     for (const town of townSystem.getAllTowns()) {
-      const tax =
+      const summary = this.fiscalSummaries.get(town.id);
+      const rawTax =
         cfg.baseMonthlyTax +
         Math.round(town.population * cfg.monthlyTaxPerPop * town.passengerMultiplier);
-      const balance = Math.max(0, this.getTreasury(town.id) + tax);
+
+      // Idle factories erode the local tax base when there is no active production income,
+      // preventing towns with multiple unused factories from growing cash passively.
+      const idleTaxOffset =
+        summary && summary.monthlyIdleDrain > 0 && summary.monthlyOwnerIncome === 0
+          ? Math.min(rawTax, summary.monthlyIdleDrain)
+          : 0;
+      const netTax = Math.max(0, rawTax - idleTaxOffset);
+
+      const balance = Math.max(0, this.getTreasury(town.id) + netTax);
       this.treasuries.set(town.id, balance);
       town.treasury = balance;
 
-      const summary = this.fiscalSummaries.get(town.id);
       if (summary) {
         summary.inCrisis = balance <= 0 || summary.inCrisis;
       }
@@ -221,7 +222,6 @@ export class TownTreasurySystem {
         continue;
       }
 
-      // Council won't fund new industries while any owned factory is in crisis
       if (hasTownCrisisIndustry(town.id, industrySystem)) continue;
       if (balance < cfg.autoInvestThreshold) continue;
       if (industrySystem.getActiveIndustryCount() >= maxActiveIndustries) continue;
@@ -277,7 +277,6 @@ export class TownTreasurySystem {
     const isTownHouse = (x: number, y: number): boolean =>
       townSystem.hasTownBuildingAt(x, y);
 
-    // 1. Prefer developing a nearby unclaimed mineral deposit if it respects spacing
     const deposit = depositSystem.findNearestDevelopableDeposit(
       town.centerX,
       town.centerY,
@@ -312,7 +311,6 @@ export class TownTreasurySystem {
       }
     }
 
-    // 2. Otherwise invest in a processing plant or forest in an outer ring around the town
     const candidates = getAvailableIndustries(year).filter(
       (d) => d.category === 'processing' || d.id === 'forest'
     );

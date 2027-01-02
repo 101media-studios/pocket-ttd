@@ -90,6 +90,8 @@ interface TownStreetPlan {
   allowedStreetTiles?: Set<string>;
 }
 
+const TOWN_GREENBELT_BUFFER = 2;
+
 function hashRand(seed: number, step: number): number {
   let n = Math.imul(seed ^ 0x517cc1b7, 2246822519) + Math.imul(step, 3266489917);
   n = (n ^ (n >>> 15)) | 0;
@@ -120,10 +122,6 @@ interface TerrainSiteProfile {
   primaryAxis: 'x' | 'y';
 }
 
-/**
- * Inspects local water proximity, elevation, slopes, and surrounding trees to assign
- * a terrain-authentic town archetype and primary street orientation.
- */
 function analyzeTownSite(
   cx: number,
   cy: number,
@@ -183,25 +181,20 @@ function analyzeTownSite(
           ? 'x'
           : 'y';
 
-  // 1. Coastal Port Town when shoreline is nearby
   if (nearWater || waterCount >= 6) {
-    // Orient main waterfront avenue parallel to the shoreline
     const primaryAxis: 'x' | 'y' =
       Math.abs(waterVecY) >= Math.abs(waterVecX) ? 'x' : 'y';
     return { archetype: 'coastal', primaryAxis };
   }
 
-  // 2. Mountain Town on highlands or sloped ridges
   if (centerElev >= 4 || (centerElev >= 3 && slopeCount >= 16) || highTileCount >= 14) {
     return { archetype: 'mountain', primaryAxis: defaultAxis };
   }
 
-  // 3. Woodland Village in dense forest clearings
   if (treeCount >= 18) {
     return { archetype: 'woodland', primaryAxis: defaultAxis };
   }
 
-  // 4. First inland city defaults to a grand Market City; subsequent plains towns diversify
   if (townIndex === 1) {
     return { archetype: 'market', primaryAxis: defaultAxis };
   }
@@ -216,14 +209,6 @@ function analyzeTownSite(
   return { archetype: 'woodland', primaryAxis: defaultAxis };
 }
 
-/**
- * Generates structurally distinct per-town street layouts by archetype:
- * - coastal (waterfront): elongated along shoreline with short inland cross-streets
- * - mountain (terrace_spine): main ridge road + staggered irregular side spurs
- * - industrial (dense_grid): compact 1x2..3x2 brick worker blocks
- * - market (boulevard_cross): extended cross-boulevards framing a grand downtown core
- * - woodland (hamlet_branches): airy branching country lanes with open green pockets
- */
 function buildTownStreetPlan(
   townId: number,
   archetype: TownArchetype,
@@ -299,7 +284,6 @@ function buildTownStreetPlan(
       allowed.add(`${d},0`);
       allowed.add(`0,${d}`);
     }
-    // Diamond/chamfered grid around downtown core for a distinctive cross-avenue silhouette
     for (let dy = -extent; dy <= extent; dy++) {
       for (let dx = -extent; dx <= extent; dx++) {
         if (!xs.has(dx) && !ys.has(dy)) continue;
@@ -322,11 +306,9 @@ function buildTownStreetPlan(
     const spineLen = Math.min(maxExtent, baseRadius + 2);
     const maxSpur = Math.max(2, baseRadius - 1);
     const allowed = new Set<string>();
-    // Main ridge road
     for (let d = -spineLen; d <= spineLen; d++) {
       allowed.add(primaryAxis === 'x' ? `${d},0` : `0,${d}`);
     }
-    // Staggered side spurs branching off the ridge
     const branchCoords = Array.from(primaryAxis === 'x' ? xs : ys);
     let step = 1;
     for (const c of branchCoords) {
@@ -355,14 +337,12 @@ function buildTownStreetPlan(
     const laneLen = Math.min(maxExtent, baseRadius + 1);
     const branchMax = Math.max(2, baseRadius);
     const allowed = new Set<string>();
-    // Central village road + cross-lane
     for (let d = -laneLen; d <= laneLen; d++) {
       allowed.add(primaryAxis === 'x' ? `${d},0` : `0,${d}`);
     }
     for (let d = -branchMax; d <= branchMax; d++) {
       allowed.add(primaryAxis === 'x' ? `0,${d}` : `${d},0`);
     }
-    // Asymmetric side branches without closing every outer block
     const branchCoords = Array.from(primaryAxis === 'x' ? xs : ys);
     let step = 1;
     for (const c of branchCoords) {
@@ -386,7 +366,6 @@ function buildTownStreetPlan(
     };
   }
 
-  // dense_grid (industrial)
   return {
     xs,
     ys,
@@ -459,6 +438,41 @@ export class TownSystem {
     );
   }
 
+  /**
+   * Prevents two towns' streets or blocks from merging by keeping a clean greenbelt
+   * buffer around every neighboring town's territory and existing buildings.
+   */
+  private isReservedByOtherTown(townId: number, tx: number, ty: number): boolean {
+    const self = this.towns.get(townId);
+    if (!self) return false;
+
+    const selfDist = Math.max(Math.abs(self.centerX - tx), Math.abs(self.centerY - ty));
+    for (const other of this.towns.values()) {
+      if (other.id === townId) continue;
+      const otherDist = Math.max(
+        Math.abs(other.centerX - tx),
+        Math.abs(other.centerY - ty)
+      );
+      if (otherDist <= selfDist + TOWN_GREENBELT_BUFFER) {
+        return true;
+      }
+    }
+
+    for (let dy = -TOWN_GREENBELT_BUFFER; dy <= TOWN_GREENBELT_BUFFER; dy++) {
+      for (let dx = -TOWN_GREENBELT_BUFFER; dx <= TOWN_GREENBELT_BUFFER; dx++) {
+        const nx = tx + dx;
+        const ny = ty + dy;
+        if (!this.isValid(nx, ny)) continue;
+        const house = this.getHouseAt(nx, ny);
+        if (house && house.townId !== townId) return true;
+        const struct = this.getPlayerStructureAt(nx, ny);
+        if (struct && struct.townId !== townId) return true;
+      }
+    }
+
+    return false;
+  }
+
   public findNearestTown(
     tx: number,
     ty: number,
@@ -490,6 +504,8 @@ export class TownSystem {
     const scale = getMapScaleBalance(this.width);
     const cfg = WORLD_GEN.towns;
     const targetTownCount = scale.townCount;
+    const minSafeChebyshev = cfg.maxGrowthRadius * 2 + TOWN_GREENBELT_BUFFER;
+    const minSafeCenterDist = Math.max(cfg.minCenterSpacing, minSafeChebyshev);
     const usedNames = new Set<string>();
     const archetypeCounts: Record<TownArchetype, number> = {
       coastal: 0,
@@ -513,8 +529,9 @@ export class TownSystem {
 
       let tooClose = false;
       for (const other of this.towns.values()) {
-        const dist = Math.abs(other.centerX - cx) + Math.abs(other.centerY - cy);
-        if (dist < cfg.minCenterSpacing) {
+        const euclid = Math.hypot(other.centerX - cx, other.centerY - cy);
+        const cheb = Math.max(Math.abs(other.centerX - cx), Math.abs(other.centerY - cy));
+        if (euclid < minSafeCenterDist || cheb < minSafeChebyshev) {
           tooClose = true;
           break;
         }
@@ -565,7 +582,6 @@ export class TownSystem {
       const houseTarget =
         range.min + Math.floor(hashRand(seed, step++) * (range.max - range.min + 1));
 
-      // 1. Build structurally distinct archetype street network
       const gridRadius = isLarge ? 6 : isMedium ? 5 : 4;
       const streetPlan = buildTownStreetPlan(
         id,
@@ -579,6 +595,7 @@ export class TownSystem {
 
       if (roadGrid) {
         this.generateInitialRoadGrid(
+          id,
           cx,
           cy,
           streetPlan,
@@ -589,7 +606,6 @@ export class TownSystem {
         );
       }
 
-      // 2. Place an archetype-appropriate central landmark next to the center intersection
       const landmarks = getEligibleHouseDefs(year, 'landmark', archetype);
       let placed = 0;
       if (landmarks.length > 0) {
@@ -625,7 +641,6 @@ export class TownSystem {
         }
       }
 
-      // 3. Populate buildings along streets from downtown core outward
       const spreadRadius = Math.max(
         cfg.initialSpreadRadius,
         streetPlan.extentX,
@@ -639,6 +654,7 @@ export class TownSystem {
             const hx = cx + dx;
             const hy = cy + dy;
             if (roadGrid && !this.isAdjacentToRoad(hx, hy, roadGrid)) continue;
+            if (this.isReservedByOtherTown(id, hx, hy)) continue;
             if (!this.canPlaceBuildingTile(hx, hy, terrain, isBlockedTile, roadGrid)) continue;
 
             const fillChance =
@@ -903,7 +919,6 @@ export class TownSystem {
     }
     if (plan.allowedStreetTiles) {
       if (plan.allowedStreetTiles.has(`${dx},${dy}`)) return true;
-      // Allow future outward growth along the town's primary spine/avenues
       if (town.archetype === 'mountain' || town.archetype === 'woodland') {
         return plan.primaryAxis === 'x' ? dy === 0 : dx === 0;
       }
@@ -913,6 +928,7 @@ export class TownSystem {
   }
 
   private generateInitialRoadGrid(
+    townId: number,
     cx: number,
     cy: number,
     streetPlan: TownStreetPlan,
@@ -926,6 +942,7 @@ export class TownSystem {
       if (terrain.isWaterTile(tx, ty)) return false;
       if (terrain.getSlopeMask(tx, ty) !== 0) return false;
       if (this.hasTownBuildingAt(tx, ty)) return false;
+      if (this.isReservedByOtherTown(townId, tx, ty)) return false;
       if (isBlockedTile?.(tx, ty)) return false;
       return true;
     };
@@ -946,7 +963,6 @@ export class TownSystem {
       }
     }
 
-    // BFS from center (cx, cy) so slopes/rivers never leave disconnected street islands
     const startKey = cy * this.width + cx;
     if (!candidateSet.has(startKey)) return;
 
@@ -1022,6 +1038,7 @@ export class TownSystem {
         continue;
       }
       if (!this.isOnStreetPlan(town, nx, ny)) continue;
+      if (this.isReservedByOtherTown(town.id, nx, ny)) continue;
 
       if (!terrain.isValidTile(nx, ny) || terrain.isWaterTile(nx, ny)) continue;
       if (terrain.getSlopeMask(nx, ny) !== 0) continue;
@@ -1031,7 +1048,6 @@ export class TownSystem {
       roadGrid.addRoad(tx, ty, bitOut);
       let newMask = bitIn;
 
-      // Connect cleanly to any other adjacent planned town road tile to close blocks
       for (const [cx, cy, nOut, nIn] of dirs) {
         const ax = nx + cx;
         const ay = ny + cy;
@@ -1039,6 +1055,7 @@ export class TownSystem {
         if (!roadGrid.hasRoad(ax, ay)) continue;
         if (isRoadStopAt?.(ax, ay)) continue;
         if (!this.isOnStreetPlan(town, ax, ay)) continue;
+        if (this.isReservedByOtherTown(town.id, ax, ay)) continue;
         if (!terrain.isValidTile(ax, ay) || terrain.getSlopeMask(ax, ay) !== 0) continue;
         roadGrid.addRoad(ax, ay, nIn);
         newMask |= nOut;
@@ -1202,6 +1219,9 @@ export class TownSystem {
       for (let dx = 0; dx < w; dx++) {
         const cx = tx + dx;
         const cy = ty + dy;
+        if (this.isReservedByOtherTown(townId, cx, cy)) {
+          return null;
+        }
         if (!this.canPlaceBuildingTile(cx, cy, terrain, isBlockedTile, roadGrid)) {
           return null;
         }
@@ -1256,6 +1276,7 @@ export class TownSystem {
       const ty = town.centerY + dy;
 
       if (roadGrid && !this.isAdjacentToRoad(tx, ty, roadGrid)) continue;
+      if (this.isReservedByOtherTown(town.id, tx, ty)) continue;
       if (!this.canPlaceBuildingTile(tx, ty, terrain, isBlockedTile, roadGrid)) continue;
 
       const dist = Math.max(Math.abs(dx), Math.abs(dy));
@@ -1302,7 +1323,6 @@ export class TownSystem {
       }
     }
 
-    // If no roadside lot was free, extend a town street outward along the town's street plan
     if (roadGrid) {
       return this.tryExtendTownRoad(
         town,
