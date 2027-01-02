@@ -85,11 +85,12 @@ export function renderFinanceSheetHtml(finance: FinanceSystem): string {
             ${buildRow(t('finance.netTotal'), (l) => finance.getNetTotal(l), 'fin-total')}
           </tbody>
         </table>
+      </div>
 
+      <div class="depot-footer">
         <div class="depot-hint">
           🏦 ${t('finance.interestRate', { rate: ratePct })}
         </div>
-
         <div class="depot-train-actions">
           <button id="btn-loan-borrow" class="hud-btn build" ${finance.canBorrow() ? '' : 'disabled'}>
             🏦 ${t('finance.borrow', { amount: stepText })}

@@ -279,11 +279,13 @@ export function renderTownSheetHtml(
   const archDef = getTownArchetypeDef(town.archetype);
   const tCfg = ECONOMY.townTreasury;
   const treasury = town.treasury ?? tCfg.startingTreasury;
-  const investPct = Math.min(
-    100,
-    Math.round((treasury / Math.max(1, tCfg.autoInvestThreshold)) * 100)
-  );
+  const remainingForInvest = Math.max(0, tCfg.autoInvestThreshold - treasury);
   const powerBadge = town.powered ? ` · ⚡ ${t('power.electrified')}` : '';
+
+  const nextDecisionHtml =
+    remainingForInvest > 0
+      ? `<span style="color:#94a3b8;">🎯 -${formatCurrency(remainingForInvest)} (${formatCurrency(tCfg.autoInvestThreshold)})</span>`
+      : `<span style="color:#4ade80;">✅ ${formatCurrency(tCfg.autoInvestThreshold)}+</span>`;
 
   const fiscalNotes: string[] = [];
   if (fiscal && fiscal.monthlyOwnerIncome > 0) {
@@ -353,15 +355,9 @@ export function renderTownSheetHtml(
         </div>
         <div class="depot-section-label">🏦 ${t('towns.treasuryLabel')}</div>
         <div class="catalog-row" style="flex-direction:column;align-items:stretch;gap:8px;">
-          <div style="display:flex;justify-content:space-between;font-size:0.85rem;">
-            <span>${t('towns.treasuryBalance', {
-              amount: formatCurrency(treasury),
-              goal: formatCurrency(tCfg.autoInvestThreshold)
-            })}</span>
-            <strong>${investPct}%</strong>
-          </div>
-          <div style="height:7px;background:rgba(255,255,255,0.12);border-radius:4px;overflow:hidden;">
-            <div style="width:${investPct}%;height:100%;background:${treasury <= 0 ? '#ef4444' : '#34d399'};"></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.86rem;gap:8px;">
+            <strong style="color:${treasury <= 0 ? '#f87171' : '#f8fafc'};">💰 ${formatCurrency(treasury)}</strong>
+            ${nextDecisionHtml}
           </div>
           ${fiscalLineHtml}
           ${crisisHtml}

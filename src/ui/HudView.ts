@@ -207,6 +207,18 @@ export interface HudRenderContext {
   pendingPowerLineDemolish?: { tx: number; ty: number } | null;
 }
 
+function renderOrderPickBarHtml(label: string, orderCount: number): string {
+  return `
+    <div class="order-pick-bar">
+      <div class="order-pick-info">
+        <strong>🎯 ${label} (${orderCount})</strong>
+        <span>${t('trains.tapStationToAdd')}</span>
+      </div>
+      <button id="btn-pick-orders-done" class="hud-btn build">${t('trains.done')}</button>
+    </div>
+  `;
+}
+
 export function buildHudHtml(rawCtx: HudRenderContext): string {
   const session = getActiveGameSession();
   const c: HudRenderContext = {
@@ -282,7 +294,7 @@ export function buildHudHtml(rawCtx: HudRenderContext): string {
 
   const locale = getLocale();
   const cash = c.finance.getCash();
-  const speedLabel = c.speed === 0 ? `⏸ ${t('hud.pause')}` : `${c.speed}x`;
+  const speedLabel = c.speed === 0 ? '⏸' : `${c.speed}x`;
   const allTrains = c.trainSystem.getAllTrains();
   const allRoadVehicles = c.roadVehicleSystem.getAllVehicles();
   const allShips = c.shipSystem?.getAllShips() ?? [];
@@ -366,37 +378,52 @@ export function buildHudHtml(rawCtx: HudRenderContext): string {
 
   const trainSheetHtml =
     c.toolMode === 'inspect' && c.trainModalOpen
-      ? renderTrainSheetHtml({
-          trains: allTrains,
-          selectedTrain: activeSelectedTrain,
-          stations: c.stationGrid.getAllStations(),
-          stationGrid: c.stationGrid,
-          orderPickMode: c.orderPickMode,
-          notice: c.trainNotice
-        })
+      ? c.orderPickMode && activeSelectedTrain
+        ? renderOrderPickBarHtml(
+            `🚂 #${activeSelectedTrain.id}`,
+            activeSelectedTrain.orders.length
+          )
+        : renderTrainSheetHtml({
+            trains: allTrains,
+            selectedTrain: activeSelectedTrain,
+            stations: c.stationGrid.getAllStations(),
+            stationGrid: c.stationGrid,
+            orderPickMode: c.orderPickMode,
+            notice: c.trainNotice
+          })
       : '';
 
   const roadVehicleSheetHtml =
     c.toolMode === 'inspect' && c.roadVehicleModalOpen
-      ? renderRoadVehicleSheetHtml({
-          vehicles: allRoadVehicles,
-          selectedVehicle: activeSelectedRoadVehicle,
-          stations: c.stationGrid.getAllStations(),
-          stops: c.roadStopGrid.getAllStops(),
-          orderPickMode: c.roadOrderPickMode
-        })
+      ? c.roadOrderPickMode && activeSelectedRoadVehicle
+        ? renderOrderPickBarHtml(
+            `🚚 #${activeSelectedRoadVehicle.id}`,
+            activeSelectedRoadVehicle.orders.length
+          )
+        : renderRoadVehicleSheetHtml({
+            vehicles: allRoadVehicles,
+            selectedVehicle: activeSelectedRoadVehicle,
+            stations: c.stationGrid.getAllStations(),
+            stops: c.roadStopGrid.getAllStops(),
+            orderPickMode: c.roadOrderPickMode
+          })
       : '';
 
   const shipSheetHtml =
     c.toolMode === 'inspect' && c.shipModalOpen && c.waterGrid
-      ? renderShipSheetHtml({
-          ships: allShips,
-          selectedShip: activeSelectedShip,
-          docks: c.waterGrid.getAllDocks(),
-          buoys: c.waterGrid.getAllBuoys(),
-          marineSites: session?.industrySystem.getMarineIndustries() ?? [],
-          orderPickMode: c.shipOrderPickMode ?? false
-        })
+      ? c.shipOrderPickMode && activeSelectedShip
+        ? renderOrderPickBarHtml(
+            `🚢 #${activeSelectedShip.id}`,
+            activeSelectedShip.orders.length
+          )
+        : renderShipSheetHtml({
+            ships: allShips,
+            selectedShip: activeSelectedShip,
+            docks: c.waterGrid.getAllDocks(),
+            buoys: c.waterGrid.getAllBuoys(),
+            marineSites: session?.industrySystem.getMarineIndustries() ?? [],
+            orderPickMode: c.shipOrderPickMode ?? false
+          })
       : '';
 
   const financeSheetHtml =
@@ -459,8 +486,8 @@ export function buildHudHtml(rawCtx: HudRenderContext): string {
       <div class="hud-row">
         <div class="hud-pill grow">
           <button id="btn-finance" class="hud-cash-btn ${c.financeModalOpen ? 'active' : ''}">💰 ${formatCurrency(cash)}</button>
-          <span>${formatGameDate(c.currentYear, c.currentMonth)}</span>
-          <button id="btn-speed" class="hud-btn" style="min-height:32px;padding:0 10px;">${speedLabel}</button>
+          <span class="hud-date">${formatGameDate(c.currentYear, c.currentMonth)}</span>
+          <button id="btn-speed" class="hud-btn hud-speed-btn">${speedLabel}</button>
         </div>
         <button id="btn-notifications" class="hud-btn notif-btn ${c.notificationsModalOpen ? 'active' : ''}">🔔${unreadBadgeHtml}</button>
         <button id="btn-fleet" class="hud-btn ${fleetActive ? 'active' : ''}">🚦 ${totalFleetCount}</button>
@@ -470,14 +497,13 @@ export function buildHudHtml(rawCtx: HudRenderContext): string {
         <button id="btn-labels" class="hud-mini-toggle ${(session?.labelsVisible ?? true) ? 'active' : ''}">🏷️ ${t('hud.labels')}</button>
         <div class="version-badge">v${__APP_VERSION__}</div>
       </div>
-    </div>
-
-    <div class="toast-stack">
-      <div id="crash-toast" class="crash-toast ${c.crashToastText ? '' : 'hidden'}">
-        ${c.crashToastText ?? ''}
-      </div>
-      <div id="revenue-toast" class="revenue-toast ${c.revenueToastText ? '' : 'hidden'}">
-        ${c.revenueToastText ?? ''}
+      <div class="toast-stack">
+        <div id="crash-toast" class="crash-toast ${c.crashToastText ? '' : 'hidden'}">
+          ${c.crashToastText ?? ''}
+        </div>
+        <div id="revenue-toast" class="revenue-toast ${c.revenueToastText ? '' : 'hidden'}">
+          ${c.revenueToastText ?? ''}
+        </div>
       </div>
     </div>
 

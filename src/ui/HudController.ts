@@ -156,6 +156,9 @@ export class HudController {
 
   public readonly render = (): void => {
     const s = this.s;
+    const prevSheetBody = this.uiRoot.querySelector<HTMLElement>('.depot-body');
+    const prevScrollTop = prevSheetBody ? prevSheetBody.scrollTop : 0;
+
     const allTrains = s.trainSystem.getAllTrains();
     const allRoadVehicles = s.roadVehicleSystem.getAllVehicles();
     const allShips = s.shipSystem.getAllShips();
@@ -282,6 +285,11 @@ export class HudController {
       pendingSubstationDemolish: s.pendingSubstationDemolish,
       pendingPowerLineDemolish: s.pendingPowerLineDemolish
     });
+
+    if (prevScrollTop > 0) {
+      const nextSheetBody = this.uiRoot.querySelector<HTMLElement>('.depot-body');
+      if (nextSheetBody) nextSheetBody.scrollTop = prevScrollTop;
+    }
 
     this.wireModals();
     this.wireToolbarButtons();
@@ -452,6 +460,13 @@ export class HudController {
 
   private wireModals(): void {
     const s = this.s;
+
+    document.getElementById('btn-pick-orders-done')?.addEventListener('click', () => {
+      s.orderPickMode = false;
+      s.roadOrderPickMode = false;
+      s.shipOrderPickMode = false;
+      this.render();
+    });
 
     wireDepotModal({
       uiRoot: this.uiRoot,
